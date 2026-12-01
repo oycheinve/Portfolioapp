@@ -134,8 +134,10 @@ export default function AlternativesView({ onNavigate }) {
               </span>
               <span className="shrink-0 text-right">
                 <span className="block text-sm font-semibold tabular">{p.qty > 0 ? formatPLN(p.value) : '—'}</span>
-                <span className={`block text-[11px] tabular ${tone(p.qty > 0 ? p.dayChange : p.priceDayPct || 0)}`}>
-                  {p.qty > 0 && p.pl !== null ? `${pctTxt(p.plPct)} · ` : ''}1D {pctTxt(p.qty > 0 ? p.dayPct : p.priceDayPct)}
+                {/* Wynik od zakupu – kolor wg własnego znaku; zmiana dzienna osobno, mniejsza (nie barwi wyniku) */}
+                <span className="block text-[11px] tabular">
+                  {p.qty > 0 && p.pl !== null && <span className={`font-semibold ${tone(p.pl)}`}>{pctTxt(p.plPct)}</span>}
+                  <span className={`ml-1 text-[10px] ${tone(p.qty > 0 ? p.dayChange : p.priceDayPct || 0)}`}>1D {pctTxt(p.qty > 0 ? p.dayPct : p.priceDayPct)}</span>
                 </span>
               </span>
               <ChevronDown size={16} className={`shrink-0 text-stone-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />

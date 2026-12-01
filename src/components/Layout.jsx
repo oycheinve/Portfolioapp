@@ -100,14 +100,17 @@ export function Layout({ view, onNavigate, children }) {
   // Moduły wyłączone w Ustawieniach → Aplikacja i dane → Widoczne moduły – znikają z menu (Pulpit i Ustawienia zawsze widoczne)
   const moduleOn = (n) => !isModuleHidden(state.settings, n.id);
   useNotificationScheduler(state, cloud?.enabled ? cloud.user?.id : null);
-  // IKE - Julka (konto odizolowane): zaległe automatyczne zakupy miesięczne – po cichu, chwilę po starcie
+  // Konto „IKE - Julka” usunięte z aplikacji – jego dane (osobny klucz ustawień) usuwane z urządzenia; przy kolejnej
+  // synchronizacji znikają też z chmury
   useEffect(() => {
-    const t = setTimeout(() => {
-      import('../lib/julkaIke.js')
-        .then((m) => (m.readJulka().autoEnabled ? m.runJulkaAuto(new Date().toISOString().slice(0, 10)) : null))
-        .catch(() => {});
-    }, 6000);
-    return () => clearTimeout(t);
+    try {
+      if (localStorage.getItem('wealth-app-ike-julka-v1') !== null) {
+        localStorage.removeItem('wealth-app-ike-julka-v1');
+        window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: 'wealth-app-ike-julka-v1' } }));
+      }
+    } catch {
+      // brak localStorage
+    }
   }, []);
   // Surowce i Krypto (BETA): świeże notowania przy starcie, gdy są posiadane pozycje (wartość w Majątku Całkowitym)
   const latestState = useRef(state);

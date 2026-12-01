@@ -5,6 +5,8 @@
 import { getClient } from './cloud.js';
 import { MissingTablesError } from './weeklyTasks.js';
 
+import { isScheduled, prevScheduled, readRules } from './taskRules.js';
+
 export const DAILY_LOCAL_KEY = 'wealth-app-daily-tasks-v1';
 
 // ── Dni ──
@@ -33,27 +35,28 @@ export function dayShort(id) {
 
 // ── Widoczność, postęp, historia ──
 // Nawyki: od dnia dodania do dnia zakończenia (wyłącznie); zadania jednodniowe: tylko w swoim dniu
-export function tasksForDay(tasks, day) {
+// rules – reguły cykliczności (taskRules.js; domyślnie z ustawień): zadanie z regułą tylko w zaplanowane dni
+export function tasksForDay(tasks, day, rules = readRules()) {
   return tasks
-    .filter((t) => (t.isRecurring ? t.day <= day && (!t.archivedDay || day < t.archivedDay) : t.day === day))
+    .filter((t) => (t.isRecurring ? t.day <= day && (!t.archivedDay || day < t.archivedDay) && isScheduled(rules[t.id], t.day, day) : t.day === day))
     .sort((a, b) => Number(b.isRecurring) - Number(a.isRecurring) || a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
 }
 
 export const dayKey = (taskId, day) => `${taskId}|${day}`;
 
-export function dayProgress(tasks, doneSet, day) {
-  const list = tasksForDay(tasks, day);
+export function dayProgress(tasks, doneSet, day, rules = readRules()) {
+  const list = tasksForDay(tasks, day, rules);
   const done = list.filter((t) => doneSet.has(dayKey(t.id, day))).length;
   return { total: list.length, done, pct: list.length ? done / list.length : 0 };
 }
 
 // Historia: minione dni z zadaniami (najnowsze najpierw, najwyżej `limit`)
-export function historyDays(tasks, doneSet, today, limit = 14) {
+export function historyDays(tasks, doneSet, today, limit = 14, rules = readRules()) {
   if (!tasks.length) return [];
   const first = tasks.reduce((m, t) => (t.day < m ? t.day : m), today);
   const out = [];
   for (let d = shiftDay(today, -1); d >= first && out.length < limit; d = shiftDay(d, -1)) {
-    const p = dayProgress(tasks, doneSet, d);
+    const p = dayProgress(tasks, doneSet, d, rules);
     if (p.total) out.push({ day: d, ...p });
   }
   return out;
@@ -88,8 +91,12 @@ export function graceStreak(isDone, start, prev, first) {
 }
 
 // Seria nawyku (dni): liczba wykonanych dni w serii; jeden pominięty dzień nie zeruje serii
-export function habitStreakInfo(task, doneSet, day) {
-  return graceStreak((d) => doneSet.has(dayKey(task.id, d)), day, (d) => shiftDay(d, -1), task.day);
+// Zadanie z regułą (np. co 3 dni): seria liczona tylko po zaplanowanych dniach
+export function habitStreakInfo(task, doneSet, day, rules = readRules()) {
+  const rule = rules[task.id];
+  if (!rule) return graceStreak((d) => doneSet.has(dayKey(task.id, d)), day, (d) => shiftDay(d, -1), task.day);
+  const start = isScheduled(rule, task.day, day) ? day : prevScheduled(rule, task.day, day);
+  return graceStreak((d) => doneSet.has(dayKey(task.id, d)), start, (d) => prevScheduled(rule, task.day, d), task.day);
 }
 export function habitStreak(task, doneSet, day) {
   return habitStreakInfo(task, doneSet, day).n;

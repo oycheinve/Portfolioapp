@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Eraser, History, Pencil, Plane, Plus, RotateCcw, ShoppingBag, Split, Trash2, X } from 'lucide-react';
 import { DAILY_KEY, LOG_LIMIT, budgetTotals, isTransferRow, spendingPace, readBudgetLog, writeBudgetLog, dailyAllowance, defaultFoodRow, demoRows, monthKey, newRowId, readBudget, rowLeft, shiftMonth, writeBudget } from '../lib/budget.js';
 import TripsBudget from '../components/budget/TripsBudget.jsx';
@@ -110,6 +110,24 @@ function MonthlyBudget() {
   };
   const [data, setData] = useState(readBudget);
   const [month, setMonth] = useState(() => monthKey());
+  // Aplikacja otwarta w chwili zmiany miesiąca (np. 30.11 → 1.12): widok bieżącego miesiąca przechodzi na nowy
+  // (paragony, ostatnie wpisy i liczniki zaczynają od 0); przeglądany starszy miesiąc zostaje bez zmian
+  const shownCurrent = useRef(monthKey());
+  useEffect(() => {
+    const check = () => {
+      const now = monthKey();
+      if (now === shownCurrent.current) return;
+      setMonth((m) => (m === shownCurrent.current ? now : m));
+      shownCurrent.current = now;
+    };
+    const onVis = () => document.visibilityState === 'visible' && check();
+    document.addEventListener('visibilitychange', onVis);
+    const t = setInterval(check, 60000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      clearInterval(t);
+    };
+  }, []);
   const saved = data[month];
   // Miesiąc bez zapisanego budżetu: przykładowe kategorie (zapisywane przy pierwszej zmianie)
   const template = useMemo(() => demoRows(month), [month]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -187,11 +205,12 @@ function MonthlyBudget() {
   const addPurchase = (idOrParts, amountArg, note = '') => {
     const parts = (Array.isArray(idOrParts) ? idOrParts : [{ id: idOrParts, amount: amountArg }])
       .map((p) => ({ ...p, amount: Math.round(Number(p.amount) * 100) / 100 }))
-      .filter((p) => p.amount > 0 && (rows.some((r) => r.id === p.id) || (p.id === SAVINGS_ID && savingsAcc)));
+      .filter((p) => p.amount !== 0 && Number.isFinite(p.amount) && (rows.some((r) => r.id === p.id) || (p.id === SAVINGS_ID && savingsAcc)));
     if (!parts.length) return null;
     const add = {};
     for (const p of parts) add[p.id] = (add[p.id] || 0) + p.amount;
-    const next = rows.map((r) => (add[r.id] ? { ...r, spent: Math.round((toNum(r.spent) + add[r.id]) * 100) / 100 } : r));
+    // Kwota ujemna (zwrot / korekta) pomniejsza „wydane” – nie poniżej zera
+    const next = rows.map((r) => (add[r.id] ? { ...r, spent: Math.max(0, Math.round((toNum(r.spent) + add[r.id]) * 100) / 100) } : r));
     setRows(next);
     const at = new Date().toISOString();
     const text = String(note || '').trim().slice(0, 80);
@@ -202,10 +221,12 @@ function MonthlyBudget() {
     const monthEnd = `${month}-${String(new Date(yy, mm, 0).getDate()).padStart(2, '0')}`;
     const flowDate = today.slice(0, 7) === month ? today : today < `${month}-01` ? today : monthEnd;
     const cashflowFor = (p) => {
-      if (p.id === SAVINGS_ID) return appActions.upsert('cashflows', { date: flowDate, accountId: savingsAcc.id, type: 'WITHDRAWAL', amount: p.amount, note: `Wydatek z oszczędności${text ? `: ${text}` : ''}`.slice(0, 120), source: 'budget' }).id;
+      // korekta (kwota ujemna) – operacja w przeciwnym kierunku na kwotę dodatnią
+      if (p.id === SAVINGS_ID) return appActions.upsert('cashflows', { date: flowDate, accountId: savingsAcc.id, type: p.amount < 0 ? 'DEPOSIT' : 'WITHDRAWAL', amount: Math.abs(p.amount), note: `Wydatek z oszczędności${text ? `: ${text}` : ''}`.slice(0, 120), source: 'budget' }).id;
       const row = rows.find((r) => r.id === p.id);
       if (!isTransferRow(row) || !app.accounts.some((a) => a.id === row.savings.accountId)) return null;
-      const flow = appActions.upsert('cashflows', { date: flowDate, accountId: row.savings.accountId, type: row.savings.dir === 'in' ? 'DEPOSIT' : 'WITHDRAWAL', amount: p.amount, note: `Budżet: ${row.name}${text ? ` – ${text}` : ''}`.slice(0, 120), source: 'budget' });
+      const dirIn = (row.savings.dir === 'in') !== p.amount < 0;
+      const flow = appActions.upsert('cashflows', { date: flowDate, accountId: row.savings.accountId, type: dirIn ? 'DEPOSIT' : 'WITHDRAWAL', amount: Math.abs(p.amount), note: `Budżet: ${row.name}${text ? ` – ${text}` : ''}`.slice(0, 120), source: 'budget' });
       return flow.id;
     };
     const fresh = parts.map((p) => {
@@ -504,12 +525,30 @@ function AmountInput({ value, onChange, label }) {
 
 const FOOD_DEFAULT = /jedzeni/i;
 const fieldCls = 'h-10 min-w-0 rounded-md border border-stone-200 bg-white px-2 text-sm outline-none focus:border-[#1f3864] focus:ring-1 focus:ring-[#1f3864]/30 disabled:opacity-60 dark:border-white/10 dark:bg-neutral-800';
-const cleanAmount = (v) => v.replace(/[^\d,.]/g, '');
+// Kwota: cyfry, przecinek / kropka i minus na początku (zwrot / korekta pomniejsza „wydane”)
+const cleanAmount = (v) => v.replace(/[−–]/g, '-').replace(/[^\d,.-]/g, '').replace(/(?!^)-/g, '');
 
-function AmountField({ value, onChange, label, className = '' }) {
+// signed – przycisk „±” (klawiatura numeryczna w telefonie często nie ma minusa): kwota ujemna = zwrot / korekta
+function AmountField({ value, onChange, label, className = '', signed = false }) {
+  const negative = String(value || '').startsWith('-');
   return (
-    <label className={`flex h-10 items-center rounded-md border border-stone-200 bg-white pr-2 focus-within:border-[#1f3864] focus-within:ring-1 focus-within:ring-[#1f3864]/30 dark:border-white/10 dark:bg-neutral-800 ${className}`}>
+    <label className={`flex h-10 items-center rounded-md border bg-white pr-2 focus-within:ring-1 dark:bg-neutral-800 ${negative ? 'border-amber-400 focus-within:border-amber-500 focus-within:ring-amber-400/30 dark:border-amber-400/50' : 'border-stone-200 focus-within:border-[#1f3864] focus-within:ring-[#1f3864]/30 dark:border-white/10'} ${className}`}>
       <span className="sr-only">{label}</span>
+      {signed && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            onChange(negative ? String(value).slice(1) : `-${value || ''}`);
+          }}
+          title={negative ? 'Zwrot / korekta – dotknij, aby zmienić na wydatek' : 'Zmień na zwrot / korektę (kwota ujemna)'}
+          aria-label="Zmień znak kwoty (zwrot / korekta)"
+          aria-pressed={negative}
+          className={`ml-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-sm font-semibold ${negative ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300' : 'text-stone-400 hover:bg-stone-100 dark:hover:bg-white/5'}`}
+        >
+          ±
+        </button>
+      )}
       <input value={value} onChange={(e) => onChange(cleanAmount(e.target.value))} inputMode="decimal" placeholder="0,00" aria-label={label} className="h-full min-w-0 flex-1 bg-transparent px-2 text-right text-sm tabular outline-none" />
       <span className="text-sm text-stone-500">zł</span>
     </label>
@@ -532,7 +571,7 @@ function PurchasePanel({ rows, onAdd }) {
   const extra = (split || []).filter((p) => toNum(p.amount) > 0 && options.some((r) => r.id === p.id));
   const extraSum = Math.round(extra.reduce((s, p) => s + toNum(p.amount), 0) * 100) / 100;
   const remainder = Math.round((total - extraSum) * 100) / 100;
-  const over = extraSum > total + 0.004;
+  const over = extra.length > 0 && extraSum > total + 0.004;
 
   useEffect(() => {
     if (!msg) return undefined;
@@ -552,7 +591,8 @@ function PurchasePanel({ rows, onAdd }) {
   const submit = (e) => {
     e.preventDefault();
     if (!selected) return setMsg({ error: true, text: 'Najpierw dodaj kategorię w tabeli.' });
-    if (!(total > 0)) return setMsg({ error: true, text: 'Wpisz kwotę zakupu większą od zera.' });
+    if (!total) return setMsg({ error: true, text: 'Wpisz kwotę zakupu (z minusem – zwrot / korekta).' });
+    if (total < 0 && extra.length) return setMsg({ error: true, text: 'Korektę (kwotę ujemną) wpisz bez podziału na kategorie.' });
     if (over) return setMsg({ error: true, text: `Suma podziału (${zl(extraSum)}) przekracza kwotę paragonu (${zl(total)}).` });
     const parts = [{ id: selected, amount: remainder }, ...extra.map((p) => ({ id: p.id, amount: toNum(p.amount) }))];
     const res = onAdd(parts, null, note);
@@ -562,7 +602,7 @@ function PurchasePanel({ rows, onAdd }) {
     setSplit(null);
     setMsg({
       error: false,
-      text: `${res.parts.length > 1 ? `Dodano ${zl(total)}: ${res.parts.map((p) => `${p.name} ${zl(p.amount)}`).join(' · ')}` : `Dodano ${zl(total)} do „${res.name}”${res.left !== null ? ` · pozostało ${zl(res.left)}` : ''}`}${res.transfer ? ` · odjęto z konta ${res.account ? `„${res.account}”` : 'oszczędnościowego'} (poza budżetem miesięcznym)` : ''}`,
+      text: total < 0 ? `Korekta ${zl(total)} w „${res.name}”${res.left !== null ? ` · pozostało ${zl(res.left)}` : ''}` : `${res.parts.length > 1 ? `Dodano ${zl(total)}: ${res.parts.map((p) => `${p.name} ${zl(p.amount)}`).join(' · ')}` : `Dodano ${zl(total)} do „${res.name}”${res.left !== null ? ` · pozostało ${zl(res.left)}` : ''}`}${res.transfer ? ` · odjęto z konta ${res.account ? `„${res.account}”` : 'oszczędnościowego'} (poza budżetem miesięcznym)` : ''}`,
     });
     return undefined;
   };
@@ -581,7 +621,7 @@ function PurchasePanel({ rows, onAdd }) {
             </option>
           ))}
         </select>
-        <AmountField value={amount} onChange={setAmount} label="Kwota zakupu" />
+        <AmountField value={amount} onChange={setAmount} label="Kwota zakupu (z minusem – zwrot / korekta)" signed />
         <button
           type="submit"
           disabled={options.length === 0}

@@ -45,6 +45,36 @@ const CHART_KEY = 'wealth-app-chart-type';
 // Zapamiętany zakres majątku na wykresach (konta, rodzaje aktywów, wybrane walory) – per użytkownik (urządzenie + chmura)
 const SELECTION_KEY = 'wealth-app-charts-selection-v1';
 const changed = (key) => window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key } }));
+// Pozostałe wybory na wykresach (benchmarki, okres, tryb zysku, opcje dywidend) – jeden zapis per użytkownik
+// (urządzenie + chmura); po ponownym uruchomieniu aplikacja pamięta zaznaczenia
+const VIEW_KEY = 'wealth-app-charts-view-v1';
+const readView = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+};
+function useViewPref(name, initial, valid = () => true) {
+  const [value, setValue] = useState(() => {
+    const v = readView()[name];
+    return v !== undefined && valid(v) ? v : initial;
+  });
+  const set = (next) =>
+    setValue((prev) => {
+      const v = typeof next === 'function' ? next(prev) : next;
+      try {
+        localStorage.setItem(VIEW_KEY, JSON.stringify({ ...readView(), [name]: v }));
+        changed(VIEW_KEY);
+      } catch {
+        // brak localStorage – wybór nie zostanie zapamiętany
+      }
+      return v;
+    });
+  return [value, set];
+}
+
 function readSelection(state) {
   try {
     const v = JSON.parse(localStorage.getItem(SELECTION_KEY) || 'null');
@@ -159,7 +189,7 @@ const SUMMARY_FILTER = 'INVEST';
 export default function ChartsCenter({ param }) {
   const { state, actions, isDark, historyLoading } = useApp();
   const [chart, setChartState] = useState(() => readChart(param));
-  const [range, setRange] = useState('1Y');
+  const [range, setRange] = useViewPref('range', '1Y', (v) => typeof v === 'string');
   const [selection, setSelectionState] = useState(() => readSelection(state));
   // Każda zmiana zakresu majątku zapamiętana (także po zamknięciu aplikacji i na innych urządzeniach)
   const setSelection = (next) =>
@@ -173,14 +203,14 @@ export default function ChartsCenter({ param }) {
       }
       return v;
     });
-  const [benchmarkIds, setBenchmarks] = useState(['SP500', 'CPI']);
+  const [benchmarkIds, setBenchmarks] = useViewPref('benchmarks', ['SP500', 'CPI'], Array.isArray);
   const defs = useMemo(() => benchmarkDefs(state.settings), [state.settings]);
   // Usunięte własne benchmarki znikają z wyboru
   const benchmarks = useMemo(() => benchmarkIds.filter((id) => defs[id]), [benchmarkIds, defs]);
-  const [profitMode, setProfitMode] = useState('PLN');
-  const [divNet, setDivNet] = useState(true);
+  const [profitMode, setProfitMode] = useViewPref('profitMode', 'PLN', (v) => typeof v === 'string');
+  const [divNet, setDivNet] = useViewPref('divNet', true, (v) => typeof v === 'boolean');
   const [divYear, setDivYear] = useState(new Date().getFullYear());
-  const [divCompare, setDivCompare] = useState(true);
+  const [divCompare, setDivCompare] = useViewPref('divCompare', true, (v) => typeof v === 'boolean');
   const option = CHART_OPTIONS.find((c) => c.id === chart) || CHART_OPTIONS[0];
 
   const setChart = (id) => {

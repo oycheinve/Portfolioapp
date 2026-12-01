@@ -37,6 +37,7 @@ export default function CompositionChart() {
     setHiddenState(next);
     try {
       localStorage.setItem(KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: KEY } })); // synchronizacja z kontem
     } catch {
       // brak localStorage – filtr nie zostanie zapamiętany
     }

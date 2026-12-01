@@ -73,7 +73,8 @@ export function resolveRange(state, range, accountIds, today = isoDay(new Date()
 
 function buildGrid(start, end) {
   const span = daysBetween(start, end);
-  const step = span <= 100 ? 1 : span <= 400 ? 3 : 7;
+  // Gęsta siatka dzienna (bez „uśredniania” co 3 / 7 dni): do ~13 mies. co dzień, do ~4 lat co 2 dni, dłużej co 3 dni
+  const step = span <= 400 ? 1 : span <= 1500 ? 2 : 3;
   const out = [];
   for (let d = start; d < end; d = addDays(d, step)) out.push(d);
   out.push(end);
@@ -154,7 +155,9 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
   const full = isFullSelection(selection) && selection.instruments.length === 0;
   const snapsByDate = new Map(state.snapshots.map((sn) => [sn.date, sn]));
   const inRange = state.snapshots.filter((sn) => sn.date > start && sn.date < end).map((sn) => sn.date);
-  const useSnaps = full && inRange.length >= daysBetween(start, end) / 10;
+  // Migawki tylko, gdy pokrywają co najmniej co drugi dzień okresu – przy rzadszych (aplikacja otwierana co kilka dni)
+  // wykres łączyłby odległe punkty i wyglądał na spłaszczony; wtedy gęsta siatka z dziennych kursów Yahoo
+  const useSnaps = full && inRange.length >= daysBetween(start, end) / 2;
   const grid = useSnaps ? [start, ...inRange, end] : buildGrid(start, end);
   const raw = grid.map((d) => {
     const p = pointFor(state, selection, accountIds, d, resolver);

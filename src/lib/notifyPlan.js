@@ -6,6 +6,7 @@
 // Bez zależności od przeglądarki i Reacta.
 import { GENERAL_ID, classifyArticle } from './newsSubject.js';
 import { isNoiseTitle } from './newsFilter.js';
+import { isScheduled } from './taskRules.js';
 
 // Stały tytuł wszystkich powiadomień (zamiast adresu domeny); treść niesie cała wiadomość
 export const NOTIFY_TITLE = 'FinTrack 📊';
@@ -70,10 +71,11 @@ export function previousDay(day) {
 }
 
 // Zadania dzienne widoczne w dniu (nawyki od dnia startu do zakończenia, jednodniowe w swoim dniu), niewykonane
-export function unfinishedDailyTasks({ tasks = [], logs = [] }, day) {
+// rules – reguły cykliczności zadań (np. co 3 dni; taskRules.js) – przypomnienie tylko w zaplanowane dni
+export function unfinishedDailyTasks({ tasks = [], logs = [] }, day, rules = {}) {
   const done = new Set(logs.map((l) => `${l.taskId}|${l.day}`));
   return tasks
-    .filter((t) => (t.isRecurring ? t.day <= day && (!t.archivedDay || day < t.archivedDay) : t.day === day))
+    .filter((t) => (t.isRecurring ? t.day <= day && (!t.archivedDay || day < t.archivedDay) && isScheduled(rules[t.id], t.day, day) : t.day === day))
     .filter((t) => !done.has(`${t.id}|${day}`));
 }
 

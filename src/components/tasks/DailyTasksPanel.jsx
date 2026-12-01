@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck2, Check, ChevronLeft, ChevronRight, Flame, Plus, Repeat, Sun, Trash2 } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { MissingTablesError } from '../../lib/weeklyTasks.js';
+import { RULES_KEY, describeRule, nextDates, parseRule, readRules, writeRule } from '../../lib/taskRules.js';
 import { dailyCloudStore, dailyLocalStore, dayId, dayKey, dayLabel, dayProgress, dayShort, habitStreakInfo, historyDays, makeDailyTask, shiftDay, tasksForDay } from '../../lib/dailyTasks.js';
 import { Card, Segmented } from '../ui.jsx';
 import TaskAccordion from './TaskAccordion.jsx';
@@ -25,6 +26,15 @@ export default function DailyTasksPanel({ onDataChange }) {
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState('HABIT');
+  // Cykliczność niestandardowa (kind 'RULE'): reguła tekstowa parsowana lokalnie (taskRules.js)
+  const [ruleText, setRuleText] = useState('');
+  const rule = kind === 'RULE' ? parseRule(ruleText) : null;
+  const [rules, setRules] = useState(readRules);
+  useEffect(() => {
+    const on = (e) => (!e.detail?.key || e.detail.key === RULES_KEY) && setRules(readRules());
+    window.addEventListener('wealth-app-prefs-changed', on);
+    return () => window.removeEventListener('wealth-app-prefs-changed', on);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,11 +67,11 @@ export default function DailyTasksPanel({ onDataChange }) {
   };
 
   const doneSet = useMemo(() => new Set(data.logs.map((l) => dayKey(l.taskId, l.day))), [data.logs]);
-  const list = useMemo(() => tasksForDay(data.tasks, day), [data.tasks, day]);
+  const list = useMemo(() => tasksForDay(data.tasks, day, rules), [data.tasks, day, rules]);
   // Kategorie (BETA): automatyczne grupowanie w sekcje (Dom, Praca, Finanse…) – pamięć, słownik, AI w tle
   const cats = useTaskCategories(list.map((t) => t.title));
-  const progress = dayProgress(data.tasks, doneSet, day);
-  const history = useMemo(() => historyDays(data.tasks, doneSet, today), [data.tasks, doneSet, today]);
+  const progress = dayProgress(data.tasks, doneSet, day, rules);
+  const history = useMemo(() => historyDays(data.tasks, doneSet, today, 14, rules), [data.tasks, doneSet, today, rules]);
   const isToday = day === today;
   const isFuture = day > today; // zaplanowany dzień: dodawanie i usuwanie tak, odhaczanie dopiero w tym dniu
   const canEdit = day >= today;
@@ -85,7 +95,13 @@ export default function DailyTasksPanel({ onDataChange }) {
   const add = (e) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const task = makeDailyTask({ title, isRecurring: kind === 'HABIT', day });
+    if (kind === 'RULE' && !rule) return actions.notify('Nie rozpoznano reguły – np. „co 3 dni”, „co drugi tydzień w środę”, „w dni robocze”', 'warn');
+    const task = makeDailyTask({ title, isRecurring: kind !== 'TODAY', day });
+    if (kind === 'RULE') {
+      writeRule(task.id, rule);
+      setRules(readRules());
+      setRuleText('');
+    }
     setTitle('');
     run((d) => ({ ...d, tasks: [...d.tasks, task] }), () => store.addTask(task));
   };
@@ -96,11 +112,12 @@ export default function DailyTasksPanel({ onDataChange }) {
     } else {
       if (!window.confirm(`Usunąć zadanie „${task.title}”?`)) return;
       run((d) => ({ tasks: d.tasks.filter((t) => t.id !== task.id), logs: d.logs.filter((l) => l.taskId !== task.id) }), () => store.deleteTask(task.id));
+      if (rules[task.id]) writeRule(task.id, null);
     }
   };
 
   const groups = [
-    { key: 'H', title: 'Nawyki codzienne', hint: 'wracają każdego dnia', icon: Repeat, items: list.filter((t) => t.isRecurring) },
+    { key: 'H', title: 'Nawyki i zadania cykliczne', hint: 'wracają codziennie albo wg reguły', icon: Repeat, items: list.filter((t) => t.isRecurring) },
     { key: 'D', title: isToday ? 'Zadania na dziś' : 'Zadania na ten dzień', hint: 'tylko w tym dniu', icon: Sun, items: list.filter((t) => !t.isRecurring) },
   ];
   const navBtn = 'inline-flex h-9 w-9 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 disabled:opacity-40 dark:text-stone-400 dark:hover:bg-white/5';
@@ -164,6 +181,7 @@ export default function DailyTasksPanel({ onDataChange }) {
               ariaLabel="Rodzaj zadania dziennego"
               options={[
                 { value: 'HABIT', label: isToday ? 'Codziennie' : 'Codziennie od tego dnia' },
+                { value: 'RULE', label: 'Inaczej…' },
                 { value: 'TODAY', label: isToday ? 'Tylko dziś' : 'Tylko ten dzień' },
               ]}
             />
@@ -171,6 +189,25 @@ export default function DailyTasksPanel({ onDataChange }) {
               <Plus size={16} /> {isToday ? 'Dodaj' : 'Zaplanuj'}
             </button>
           </div>
+          {kind === 'RULE' && (
+            <div className="w-full sm:basis-full">
+              <input
+                value={ruleText}
+                onChange={(e) => setRuleText(e.target.value)}
+                maxLength={80}
+                placeholder="Jak często? np. co 3 dni, co drugi tydzień w środę, w dni robocze"
+                aria-label="Reguła powtarzania"
+                className={`h-10 w-full min-w-0 rounded-lg border bg-white px-3 text-sm outline-none focus:ring-1 dark:bg-neutral-800 ${ruleText && !rule ? 'border-amber-400 focus:ring-amber-400/30' : 'border-stone-200 focus:border-blue-500 focus:ring-blue-500/30 dark:border-white/10'}`}
+              />
+              <p className="mt-1 text-[11px] text-stone-500 dark:text-stone-400" aria-live="polite">
+                {rule
+                  ? `${describeRule(rule)} · najbliżej: ${nextDates(rule, day, day, 3).map((d) => dayShort(d)).join(', ')}`
+                  : ruleText
+                    ? 'Nie rozpoznano – spróbuj: „co 3 dni”, „co tydzień w poniedziałek”, „co 2 tygodnie we wtorek i piątek”, „w weekendy”'
+                    : 'Start od wybranego dnia; zadanie pojawi się samo w kolejnych terminach'}
+              </p>
+            </div>
+          )}
           <div className="w-full sm:basis-full">
             <PlanInput value={day} min={today} onChange={(v) => setDay(v)} label="Dzień zadania" />
           </div>
@@ -193,7 +230,7 @@ export default function DailyTasksPanel({ onDataChange }) {
                   cats={cats}
                   renderItem={(t) => {
                     const done = doneSet.has(dayKey(t.id, day));
-                    const info = t.isRecurring ? habitStreakInfo(t, doneSet, day) : { n: 0, gaps: 0, atRisk: false };
+                    const info = t.isRecurring ? habitStreakInfo(t, doneSet, day, rules) : { n: 0, gaps: 0, atRisk: false };
                     const streak = info.n;
                     return (
                       <li key={t.id} className="group flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-stone-50 dark:hover:bg-white/[0.03]">
@@ -201,7 +238,10 @@ export default function DailyTasksPanel({ onDataChange }) {
                           <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/25'}`}>
                             {done && <Check size={15} strokeWidth={3} />}
                           </span>
-                          <span className={`min-w-0 flex-1 text-sm break-words ${done ? 'text-stone-400 line-through dark:text-stone-500' : 'font-medium'}`}>{t.title}</span>
+                          <span className={`min-w-0 flex-1 text-sm break-words ${done ? 'text-stone-400 line-through dark:text-stone-500' : 'font-medium'}`}>
+                            {t.title}
+                            {rules[t.id] && <span className="ml-1.5 text-[11px] font-normal text-blue-600 no-underline dark:text-blue-400">· {describeRule(rules[t.id])}</span>}
+                          </span>
                           {streak > 1 && (
                             <span
                               className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${info.atRisk ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' : 'bg-orange-50 text-orange-600 dark:bg-orange-500/10 dark:text-orange-400'}`}

@@ -3,6 +3,7 @@ import { loadAllTasks } from '../lib/taskStats.js';
 import { fetchNewsMany, heldNewsTopics, notifyTopics } from '../lib/news.js';
 import { dueKinds, localClock, monthlySummaryMessage, weeklySummaryMessage, newsDigest, newsDigestMessage, previousDay, priceAlertMessage, priceAlerts, tasksReminderMessage, unfinishedDailyTasks } from '../lib/notifyPlan.js';
 import { heldDayChanges } from '../lib/priceAlerts.js';
+import { readRules } from '../lib/taskRules.js';
 import { markSent, notificationPermission, readNotifySettings, readSent, showNotification, syncPushSubscription, writeSentState } from '../lib/notifications.js';
 
 const CHECK_MS = 5 * 60 * 1000;
@@ -32,7 +33,7 @@ export function useNotificationScheduler(state, userId) {
           markSent(kind, clock.day);
           if (kind === 'tasks') {
             const { daily } = await loadAllTasks(userId);
-            const msg = tasksReminderMessage(unfinishedDailyTasks(daily, clock.day));
+            const msg = tasksReminderMessage(unfinishedDailyTasks(daily, clock.day, readRules()));
             if (msg) await showNotification(msg.title, msg);
           } else if (kind === 'news') {
             const topics = heldNewsTopics(stateRef.current).slice(0, MAX_TOPICS);

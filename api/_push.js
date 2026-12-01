@@ -57,7 +57,16 @@ async function loadDailyTasks(sb, userId) {
     sb.from('daily_task_logs').select('task_id, day').eq('user_id', userId),
   ]);
   if (t.error || l.error) return { tasks: [], logs: [] }; // brak tabel zadań dziennych – brak przypomnienia
+  // Reguły cykliczności (np. co 3 dni) z ustawień konta (ui_prefs) – przypomnienie tylko w zaplanowane dni
+  let rules = {};
+  try {
+    const p = await sb.from('portfolios').select('ui_prefs').eq('user_id', userId).maybeSingle();
+    rules = JSON.parse(p.data?.ui_prefs?.['wealth-app-task-rules-v1'] || '{}') || {};
+  } catch {
+    rules = {};
+  }
   return {
+    rules,
     tasks: (t.data || []).map((r) => ({ id: r.id, title: r.title, isRecurring: r.is_recurring, day: r.day, archivedDay: r.archived_day })),
     logs: (l.data || []).map((r) => ({ taskId: r.task_id, day: r.day })),
   };
@@ -147,7 +156,7 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
       let msg = null;
       if (kind === 'tasks') {
         if (!taskCache.has(sub.user_id)) taskCache.set(sub.user_id, await loadTasks(sub.user_id));
-        msg = tasksReminderMessage(unfinishedDailyTasks(taskCache.get(sub.user_id), clock.day));
+        msg = tasksReminderMessage(unfinishedDailyTasks(taskCache.get(sub.user_id), clock.day, taskCache.get(sub.user_id).rules || {}));
       } else if (kind === 'news') {
         const { topics: all, items } = await loadNewsFn(sub.watch);
         const topics = all.filter((t) => !String(t.id).startsWith('custom:')); // raport – tylko spółki z portfela (jak dotąd)

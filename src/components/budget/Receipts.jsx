@@ -545,8 +545,12 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
 }
 
 // Historia paragonów (zwijana): podgląd i edycja – poprawki kategorii uczą pamięć produktów
+// Paragony wybranego miesiąca Budżetu: miesiąc, do którego paragon zaksięgowano (rc.month), a w starszych zapisach –
+// miesiąc z daty paragonu; nowy miesiąc zaczyna się od 0
+const receiptMonth = (rc) => rc.month || String(rc.date || rc.savedAt || '').slice(0, 7);
 export function ReceiptsHistory({ rows, onAdjust, month }) {
-  const [list, setList] = useState(readReceipts);
+  const [all, setList] = useState(readReceipts);
+  const list = month ? all.filter((rc) => receiptMonth(rc) === month) : all;
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(null);
   if (!list.length) return null;
@@ -572,7 +576,7 @@ export function ReceiptsHistory({ rows, onAdjust, month }) {
                 className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-stone-400 hover:text-red-600"
                 onClick={() => {
                   if (!window.confirm('Usunąć paragon z historii? (wydatek w budżecie zostaje – cofniesz go w „Ostatnich wpisach”)')) return;
-                  const next = list.filter((x) => x.id !== rc.id);
+                  const next = all.filter((x) => x.id !== rc.id); // pełna lista – paragony innych miesięcy zostają
                   writeReceipts(next);
                   setList(next);
                 }}
@@ -595,7 +599,7 @@ export function ReceiptsHistory({ rows, onAdjust, month }) {
             learnFromReceipt(r);
             learnBudget(r, rows);
             const t = receiptTotals(r, rows);
-            const old = list.find((x) => x.id === edit.id);
+            const old = all.find((x) => x.id === edit.id);
             // Korekta kwot wydanych w kategoriach tego miesiąca: różnica podziału przed i po edycji
             if (old?.month === month) {
               const before = Object.fromEntries(receiptParts({ items: old.items.map((it) => ({ ...it, rowId: it.rowId || old.rowId })) }).map((p) => [p.id, p.amount]));
@@ -605,7 +609,7 @@ export function ReceiptsHistory({ rows, onAdjust, month }) {
                 if (delta && rows.some((row) => row.id === id)) onAdjust?.(id, delta);
               }
             }
-            const next = list.map((x) => (x.id === edit.id ? { ...x, shop: r.shop, date: r.date, items: r.items.map(toStored(rows)), total: t.share, fullTotal: t.sum, halved: t.halved, rowId: receiptParts(r)[0]?.id || x.rowId } : x));
+            const next = all.map((x) => (x.id === edit.id ? { ...x, shop: r.shop, date: r.date, items: r.items.map(toStored(rows)), total: t.share, fullTotal: t.sum, halved: t.halved, rowId: receiptParts(r)[0]?.id || x.rowId } : x));
             writeReceipts(next);
             setList(next);
             setEdit(null);

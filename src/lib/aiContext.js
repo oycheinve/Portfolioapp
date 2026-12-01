@@ -1,6 +1,6 @@
 // Kontekst portfela dla podsumowań AI (Newsy): aktywne spółki i ETF-y z portfela inwestycyjnego – ticker, nazwa,
-// sektor, udział w portfelu (%), stopa dywidendy i najbliższa dywidenda. Bez kwot w zł i bez poduszki finansowej;
-// konto „IKE - Julka” nie jest częścią stanu portfela, więc nigdy tu nie trafia.
+// sektor, udział w portfelu (%), stopa dywidendy i najbliższa dywidenda. Bez kwot w zł i bez poduszki finansowej.
+
 import { isSafeAccount, isoDay, livePriceLookup, valuePortfolio } from './engine.js';
 import { dividendPositions } from './dividends.js';
 

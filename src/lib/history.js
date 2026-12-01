@@ -61,18 +61,27 @@ export async function fetchAllHistory(state) {
   const now = new Date().toISOString();
   const instrumentSymbols = new Set(state.instruments.map((i) => i.yahooSymbol).filter(Boolean));
   // Najwyżej 3 zapytania naraz – publiczne proxy CORS ograniczają liczbę równoległych połączeń.
-  // Tygodniowa 5 lat + dzienna 2 lata (dokładne zamknięcia dla 1W / 1M / YTD); dzienna zastępuje tygodniową w swoim zakresie.
+  // Interwał dzienny dla całych 5 lat (dokładne zamknięcia sesji – bez spłaszczonych, tygodniowych linii); gdy Yahoo
+  // nie odda 5 lat dziennie – jak dotąd: tygodniowa 5 lat + dzienna 2 lata (dzienna zastępuje tygodniową w swoim zakresie).
   await mapLimited(symbols, 3, async (sym) => {
     const adjusted = !instrumentSymbols.has(sym);
     try {
-      const h = await fetchYahooHistory(sym, state.settings.corsProxy, { adjusted });
-      let points = h.points;
+      let h;
+      let points;
       try {
-        const daily = await fetchYahooHistory(sym, state.settings.corsProxy, { range: '2y', interval: '1d', adjusted });
-        const from = daily.points[0][0];
-        points = [...h.points.filter(([d]) => d < from), ...daily.points];
+        h = await fetchYahooHistory(sym, state.settings.corsProxy, { range: '5y', interval: '1d', adjusted });
+        points = h.points;
+        if (!points?.length) throw new Error('pusta historia dzienna');
       } catch {
-        // bez historii dziennej – zostaje tygodniowa
+        h = await fetchYahooHistory(sym, state.settings.corsProxy, { adjusted });
+        points = h.points;
+        try {
+          const daily = await fetchYahooHistory(sym, state.settings.corsProxy, { range: '2y', interval: '1d', adjusted });
+          const from = daily.points[0][0];
+          points = [...h.points.filter(([d]) => d < from), ...daily.points];
+        } catch {
+          // bez historii dziennej – zostaje tygodniowa
+        }
       }
       series[sym] = { ...h, points, updatedAt: now };
     } catch (e) {

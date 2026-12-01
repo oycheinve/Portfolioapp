@@ -128,7 +128,7 @@ export default function QuickStatsPanel() {
 
       <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
         <Metric label="Wartość" value={formatPLN(all.endValue)} big />
-        <Metric label="Zmiana dzienna" value={formatPercent(data.dayPct, { sign: true })} tone={signClass(data.dayChange)} sub={formatPLN(data.dayChange, { sign: true })} />
+        <Metric label="Zmiana dzienna" value={formatPercent(data.dayPct, { sign: true })} tone={signClass(data.dayPct)} sub={formatPLN(data.dayChange, { sign: true })} />
         <Metric label="Zysk całkowity" value={formatPLN(all.totalReturn, { sign: true })} tone={signClass(all.totalReturn)} sub={`dywidendy ${formatPLN(all.dividendsNet)}`} />
         <Metric
           label={`Stopa (${label})`}
@@ -143,9 +143,9 @@ export default function QuickStatsPanel() {
         <Metric label="Zysk bieżący" value={formatPLN(data.unrealized, { sign: true })} tone={signClass(data.unrealized)} sub="niezrealizowany (akcje i ETF)" />
 
         <Metric label="Wkład własny" value={formatPLN(all.contributionsAll)} big />
-        <Metric label="Zmiana tygodniowa" value={formatPercent(rateOf(week, rate === 'TWR' ? 'TWR' : 'SIMPLE'), { sign: true })} tone={signClass(week.totalReturn)} sub={formatPLN(week.totalReturn, { sign: true })} />
-        <Metric label="Zmiana miesięczna" value={formatPercent(rateOf(month, rate === 'TWR' ? 'TWR' : 'SIMPLE'), { sign: true })} tone={signClass(month.totalReturn)} sub={formatPLN(month.totalReturn, { sign: true })} />
-        <Metric label="Od początku roku" value={formatPercent(rateOf(ytd, rate), { sign: true })} tone={signClass(ytd.totalReturn)} sub={formatPLN(ytd.totalReturn, { sign: true })} />
+        <Metric label="Zmiana tygodniowa" value={formatPercent(rateOf(week, rate === 'TWR' ? 'TWR' : 'SIMPLE'), { sign: true })} tone={signClass(rateOf(week, rate === 'TWR' ? 'TWR' : 'SIMPLE'))} sub={formatPLN(week.totalReturn, { sign: true })} />
+        <Metric label="Zmiana miesięczna" value={formatPercent(rateOf(month, rate === 'TWR' ? 'TWR' : 'SIMPLE'), { sign: true })} tone={signClass(rateOf(month, rate === 'TWR' ? 'TWR' : 'SIMPLE'))} sub={formatPLN(month.totalReturn, { sign: true })} />
+        <Metric label="Od początku roku" value={formatPercent(rateOf(ytd, rate), { sign: true })} tone={signClass(rateOf(ytd, rate))} sub={formatPLN(ytd.totalReturn, { sign: true })} />
         <Metric label="CAGR (TWR)" value={formatPercent(all.cagr, { sign: true })} tone={signClass(all.cagr)} sub={`${Math.round(years * 365.25)} dni inwestowania`} />
         <Metric
           label="Walory ↑ / ↓"
@@ -170,6 +170,7 @@ export default function QuickStatsPanel() {
   );
 }
 
+// Kolor wartości głównej (tone) zawsze wg znaku TEJ wyświetlanej liczby – nie kwoty pomocniczej (sub) pod spodem
 function Metric({ label, value, sub, tone = '', big = false }) {
   return (
     <div className="min-w-0">

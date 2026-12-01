@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Baby, Bell, Building2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, FileText, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
+import { ArrowLeftRight, Bell, Building2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, FileText, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { ACCOUNT_TYPES, OTHER_ASSET_CATEGORIES, TAX_BRACKETS, XTB_FX_FEE_PCT } from '../lib/constants.js';
 import { accountFxPct } from '../lib/engine.js';
@@ -16,7 +16,6 @@ import { BudgetOptionsCard, ListsGroupingCard, ModulesVisibilityCard, ReceiptsOp
 import InflationCard from '../components/settings/InflationCard.jsx';
 import CashRegister from './CashRegister.jsx';
 import AltPurchasesCard from '../components/alternatives/AltPurchasesCard.jsx';
-import JulkaIkeCard from '../components/settings/JulkaIkeCard.jsx';
 import AiFeaturesCard from '../components/settings/AiFeaturesCard.jsx';
 import AiUsageCard from '../components/settings/AiUsageCard.jsx';
 import { START_TOUR_EVENT } from '../components/OnboardingTour.jsx';
@@ -40,7 +39,6 @@ const SECTIONS = {
       </>
     ),
   },
-  julka: { title: 'IKE - Julka', hint: 'Osobne konto: ETF IE00BK5BQT80 za 100 zł / mies.', icon: Baby, render: () => <JulkaIkeCard /> },
   'other-assets': { title: 'Nieruchomości i inne aktywa', hint: 'Wliczane do Majątku Całkowitego', icon: Building2, render: () => <OtherAssetsSection /> },
   limits: { title: 'Limity wpłat IKE / IKZE', hint: 'Roczne limity i wykorzystanie', icon: CalendarClock, render: () => <LimitsCard /> },
   ai: { title: 'Funkcje AI', hint: 'Włączanie i wyłączanie poszczególnych funkcji AI', icon: Sparkles, render: () => <AiFeaturesCard /> },
@@ -82,7 +80,7 @@ const GROUPS = [
     subtitle: 'Konta, wpłaty, limity IKE / IKZE, inne aktywa',
     sections: [
       { label: 'Konta', items: ['accounts', 'cash', 'limits'] },
-      { label: 'Inne aktywa', items: ['other-assets', 'julka'] },
+      { label: 'Inne aktywa', items: ['other-assets'] },
     ],
   },
   {
