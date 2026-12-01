@@ -24,6 +24,8 @@ function extrasOf(raw) {
   const out = PREF_GROUPS.filter(([k]) => typeof prefs[k] === 'string' && prefs[k].length > 2).map(([, l]) => l);
   for (const [t, rows] of Object.entries(raw.cloudTables || {})) if (Array.isArray(rows) && rows.length) out.push(`${CLOUD_TABLE_LABELS[t] || t}: ${rows.length}`);
   if (raw.ownerProfile) out.push('Mój Profil i Strategia');
+  const ownerRows = Object.values(raw.ownerTables || {}).reduce((n, rows) => n + (Array.isArray(rows) ? rows.length : 0), 0);
+  if (ownerRows) out.push(`dane budżetu właściciela: ${ownerRows}`);
   return out;
 }
 

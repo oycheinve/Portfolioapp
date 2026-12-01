@@ -47,12 +47,12 @@ function restoreUiPrefs(uiPrefs) {
 // Tabele Supabase z kopii (zadania, zakupy, profil właściciela) – po przywróceniu stanu; komunikat z wynikiem
 let restoreNotify = null;
 async function restoreCloud(part) {
-  const has = (part.cloudTables && Object.keys(part.cloudTables).length) || part.ownerProfile;
+  const has = (part.cloudTables && Object.keys(part.cloudTables).length) || part.ownerProfile || part.ownerTables;
   if (!has) return;
   try {
     const r = await importCloudData(part);
     const n = Object.values(r.restored).reduce((a, b) => a + b, 0);
-    const parts = [n ? `zadania i listy zakupów: ${n} wpisów` : '', r.profile ? 'Mój Profil i Strategia' : ''].filter(Boolean);
+    const parts = [n ? `zadania i listy zakupów: ${n} wpisów` : '', r.profile ? 'Mój Profil i Strategia' : '', r.ownerRows ? `dane budżetu właściciela: ${r.ownerRows}` : ''].filter(Boolean);
     if (parts.length) restoreNotify?.(`Przywrócono z kopii: ${parts.join(', ')} – odśwież widok Zadań / Zakupów`, 'success');
     if (r.skipped.length) restoreNotify?.(`Pominięto przy przywracaniu: ${r.skipped.join('; ')}`, 'warn');
   } catch (e) {
@@ -403,11 +403,11 @@ export function AppProvider({ children, cloud = null }) {
       },
       // Etap 6: import z już sprawdzonego obiektu (podgląd i walidacja w Ustawieniach)
       importRaw: (raw) => {
-        const { uiPrefs, cloudTables, ownerProfile, ...data } = raw || {};
+        const { uiPrefs, cloudTables, ownerProfile, ownerTables, ...data } = raw || {};
         dispatch({ type: 'IMPORT_STATE', payload: data });
         restoreUiPrefs(uiPrefs);
         notify('Przywrócono dane z kopii zapasowej', 'success');
-        restoreCloud({ cloudTables, ownerProfile });
+        restoreCloud({ cloudTables, ownerProfile, ownerTables });
       },
       importState: async (file) => {
         try {
@@ -418,11 +418,11 @@ export function AppProvider({ children, cloud = null }) {
             notify(`Import odrzucony: ${errors.join(' ')}`, 'error');
             return false;
           }
-          const { uiPrefs, cloudTables, ownerProfile, ...data } = raw;
+          const { uiPrefs, cloudTables, ownerProfile, ownerTables, ...data } = raw;
           dispatch({ type: 'IMPORT_STATE', payload: data });
           restoreUiPrefs(uiPrefs);
           notify('Przywrócono dane z kopii zapasowej', 'success');
-          restoreCloud({ cloudTables, ownerProfile });
+          restoreCloud({ cloudTables, ownerProfile, ownerTables });
           return true;
         } catch (e) {
           notify(`Nie udało się odczytać pliku: ${e.message}`, 'error');

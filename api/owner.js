@@ -2,10 +2,15 @@
 //   GET  /api/owner?op=check   (alias /api/owner-check)   → { isOwner } – dla każdego; bez adresu e-mail
 //   GET  /api/owner?op=profile (alias /api/owner-profile) → { profile } – „Mój Profil i Strategia” (tylko właściciel, inni: 403)
 //   PUT  /api/owner?op=profile – zapis pól profilu (tylko właściciel, inni: 403); { restore: true } – także pola rozruchu
+//   POST /api/owner?op=expense – zdarzenie wydatku / paragonu (zachcianki, zgodność z Listą zakupów); DELETE &id=…
+//   POST /api/owner?op=budget-snapshot – migawka limitów budżetu dnia (baza miesiąca, realokacja / pompowanie)
+//   GET  /api/owner?op=export · POST ?op=import – tabele właściciela w kopii zapasowej
+// Wszystkie operacje poza „check” – tylko właściciel (inne konta: 403), bez zapytań AI.
 // Tabela public.owner_coach_profile (supabase/owner_coach_profile.sql): RLS bez polityk dla klientów – odczyt i zapis
 // wyłącznie tutaj, kluczem serwisowym, po requireOwner. Rozruch Trenera (28 dni, bez zapytań AI): 21 dni obserwacji
 // od pierwszego zapisu profilu → 7 dni nauki (learning_day 1–7) → „active”; faza liczona przy każdym odczycie.
 import { isOwnerUser, requireOwner, serviceDb, userFromRequest } from './_lib/owner.js';
+import { budgetSnapshot, deleteExpense, exportOwnerTables, importOwnerTables, saveExpense } from './_lib/ownerBudget.js';
 
 const OBSERVATION_DAYS = 21;
 const LEARNING_DAYS = 7;
@@ -30,7 +35,7 @@ async function readBody(req) {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 200_000) throw new Error('za duże zapytanie');
+    if (raw.length > 4_000_000) throw new Error('za duże zapytanie'); // import kopii tabel właściciela
   }
   return JSON.parse(raw || '{}');
 }
@@ -107,11 +112,31 @@ export default async function handler(req, res) {
       const user = await userFromRequest(req);
       return send(res, 200, { isOwner: isOwnerUser(user) });
     }
-    if (op !== 'profile') return send(res, 404, { error: 'Nieznana operacja' });
+    if (!['profile', 'expense', 'budget-snapshot', 'export', 'import'].includes(op)) return send(res, 404, { error: 'Nieznana operacja' });
     const gate = await requireOwner(req);
     if (!gate.ok) return send(res, gate.status, { error: gate.error });
     const db = serviceDb();
     if (!db) return send(res, 503, { error: 'Brak SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY na serwerze' });
+    if (op === 'expense') {
+      if (req.method === 'DELETE') {
+        const r = await deleteExpense(db, gate.userId, url.searchParams.get('id'));
+        return send(res, r.status, r.body);
+      }
+      if (req.method !== 'POST' && req.method !== 'PUT') return send(res, 405, { error: 'Użyj POST albo DELETE' });
+      const r = await saveExpense(db, gate.userId, await readBody(req));
+      return send(res, r.status, r.body);
+    }
+    if (op === 'budget-snapshot') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'Użyj POST' });
+      const r = await budgetSnapshot(db, gate.userId, await readBody(req));
+      return send(res, r.status, r.body);
+    }
+    if (op === 'export') return send(res, 200, { tables: await exportOwnerTables(db, gate.userId) });
+    if (op === 'import') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'Użyj POST' });
+      const body = await readBody(req);
+      return send(res, 200, { restored: await importOwnerTables(db, gate.userId, body?.tables) });
+    }
     const today = warsawDay();
     if (req.method === 'GET') {
       let row = await loadRow(db, gate.userId);
@@ -144,7 +169,7 @@ export default async function handler(req, res) {
     if (error) throw error;
     return send(res, 200, { profile: toProfile(data, today) });
   } catch (e) {
-    if (missingTable(e)) return send(res, 503, { error: 'Uruchom supabase/owner_coach_profile.sql w Supabase', missingTable: true });
+    if (missingTable(e)) return send(res, 503, { error: `Uruchom supabase/${op === 'profile' ? 'owner_coach_profile' : 'owner_budget_tracking'}.sql w Supabase`, missingTable: true });
     return send(res, 500, { error: e.message || 'Błąd serwera' });
   }
 }

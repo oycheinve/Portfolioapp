@@ -42,10 +42,11 @@ async function token() {
     return '';
   }
 }
-async function api(op, { method = 'GET', body } = {}) {
+// Wywołanie /api/owner (operacje właściciela – serwer odrzuca inne konta kodem 403)
+export async function ownerApi(op, { method = 'GET', body, query = '' } = {}) {
   const t = await token();
   if (!t) return { status: 401, body: {} };
-  const res = await fetch(`/api/owner?op=${op}`, {
+  const res = await fetch(`/api/owner?op=${op}${query}`, {
     method,
     headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -70,7 +71,7 @@ export async function refreshOwner(userId) {
   if (checking?.userId === userId) return checking.p;
   const p = (async () => {
     try {
-      const r = await api('check');
+      const r = await ownerApi('check');
       if (snap.userId !== userId) return false;
       // Odpowiedź inna niż 200 (np. brak serwera w trybie deweloperskim) – bez uprawnień
       const isOwner = r.status === 200 && r.body?.isOwner === true;
@@ -92,7 +93,7 @@ export async function loadProfile() {
   if (!snap.isOwner) return null;
   set({ status: 'loading', error: '' });
   try {
-    const r = await api('profile');
+    const r = await ownerApi('profile');
     if (r.status === 403 || r.status === 401) {
       set({ isOwner: false, profile: null, status: 'idle' });
       writeCache();
@@ -121,7 +122,7 @@ export function saveProfile(patch, { immediate = false } = {}) {
     pending = {};
     set({ status: 'saving', error: '' });
     try {
-      const r = await api('profile', { method: 'PUT', body });
+      const r = await ownerApi('profile', { method: 'PUT', body });
       if (r.status !== 200) throw new Error(r.body?.error || `HTTP ${r.status}`);
       // Pola zmienione w trakcie zapisu zostają w aplikacji (wyślą się następnym razem)
       set({ profile: { ...r.body.profile, ...pending }, status: 'saved' });
@@ -141,7 +142,7 @@ export function saveProfile(patch, { immediate = false } = {}) {
 // Odtworzenie z kopii zapasowej (także daty rozruchu Trenera)
 export async function restoreProfile(profile) {
   if (!snap.isOwner || !profile || typeof profile !== 'object') return false;
-  const r = await api('profile', { method: 'PUT', body: { ...profile, restore: true } });
+  const r = await ownerApi('profile', { method: 'PUT', body: { ...profile, restore: true } });
   if (r.status === 200) {
     set({ profile: r.body.profile });
     writeCache();

@@ -6,7 +6,9 @@ import { computeAllocation } from '../lib/allocation.js';
 import { useNotificationScheduler } from '../state/useNotificationScheduler.js';
 import { aiOn } from '../lib/aiFeatures.js';
 import OnboardingTour from './OnboardingTour.jsx';
-import { refreshOwner } from '../lib/owner.js';
+import { refreshOwner, useOwner } from '../lib/owner.js';
+import { flushOwnerQueue, scheduleBudgetSnapshot } from '../lib/ownerTracking.js';
+import { BUDGET_KEY } from '../lib/budget.js';
 
 // mobile: true = zakładka w dolnym pasku na telefonie; pozostałe w arkuszu „Więcej”
 // hidden: true = tymczasowo ukryta we wszystkich menu (widok i adres #/… nadal działają, kod bez zmian)
@@ -102,6 +104,23 @@ export function Layout({ view, onNavigate, children }) {
   useEffect(() => {
     refreshOwner(ownerUserId);
   }, [ownerUserId]);
+  // Tylko właściciel: zaległe wysyłki i codzienna migawka limitów budżetu (po zmianie planu albo raz dziennie)
+  const { isOwner } = useOwner();
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    flushOwnerQueue();
+    scheduleBudgetSnapshot(5000);
+    const onPrefs = (e) => {
+      if (!e.detail?.key || e.detail.key === BUDGET_KEY) scheduleBudgetSnapshot();
+    };
+    const onVisible = () => document.visibilityState === 'visible' && (flushOwnerQueue(), scheduleBudgetSnapshot(3000));
+    window.addEventListener('wealth-app-prefs-changed', onPrefs);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('wealth-app-prefs-changed', onPrefs);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isOwner]);
   // Moduły wyłączone w Ustawieniach → Aplikacja i dane → Widoczne moduły – znikają z menu (Pulpit i Ustawienia zawsze widoczne)
   const moduleOn = (n) => !isModuleHidden(state.settings, n.id);
   useNotificationScheduler(state, cloud?.enabled ? cloud.user?.id : null);

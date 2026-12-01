@@ -22,6 +22,7 @@ import { START_TOUR_EVENT } from '../components/OnboardingTour.jsx';
 import NewsFilterCard from '../components/settings/NewsFilterCard.jsx';
 import CompanyProfilesCard from '../components/settings/CompanyProfilesCard.jsx';
 import OwnerProfileCard from '../components/settings/OwnerProfileCard.jsx';
+import TaskHistoryEditor from '../components/settings/TaskHistoryEditor.jsx';
 import { useOwner } from '../lib/owner.js';
 import { AccountFormModal, BelkaBadge, DeleteAccountModal, INVEST_ACCOUNT_TYPES } from '../components/settings/AccountForm.jsx';
 
@@ -73,7 +74,12 @@ const SECTIONS = {
   inflation: { title: 'Inflacja CPI (GUS)', hint: 'Odczyty miesięczne, korekty, benchmark', icon: LineChart, render: () => <InflationCard /> },
   backup: { title: 'Kopia zapasowa danych', hint: 'Eksport i wczytanie pliku JSON', icon: Database, render: () => <BackupCard /> },
   // Tylko właściciel aplikacji (flaga z serwera) – dla innych kont sekcja nie istnieje w menu ani pod adresem
-  'owner-profile': { title: 'Mój Profil i Strategia', hint: 'Wiek, zarobki i koszty życia, cele, strategia, zasady budżetu', icon: UserRound, ownerOnly: true, render: () => <OwnerProfileCard /> },
+  'owner-profile': { title: 'Mój Profil i Strategia', hint: 'Wiek, zarobki i koszty życia, cele, strategia, zasady budżetu', icon: UserRound, ownerOnly: true, render: () => (
+      <div className="space-y-3">
+        <OwnerProfileCard />
+        <TaskHistoryEditor />
+      </div>
+    ) },
 };
 // Kategorie z podkategoriami (sections: [{ label, items }]) – od najczęściej używanych
 const GROUPS = [

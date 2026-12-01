@@ -6,6 +6,9 @@ import { ReceiptScanner, ReceiptsHistory } from '../components/budget/Receipts.j
 import MonthSummary from '../components/budget/MonthSummary.jsx';
 import { useApp } from '../state/AppContext.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
+import { useOwner } from '../lib/owner.js';
+import { impulseHint } from '../lib/impulse.js';
+import { deleteExpenseEvent, recentNotes, recordExpense } from '../lib/ownerTracking.js';
 
 const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
 const monthName = (key) => {
@@ -94,6 +97,7 @@ const readSavingsAcc = () => {
 
 function MonthlyBudget() {
   const { state: app, actions: appActions } = useApp(); // Ustawienia → Funkcje AI; konta oszczędnościowe (transfery)
+  const { isOwner } = useOwner(); // tag „zmienna / z góry” przy kategoriach – tylko właściciel
   const savingsAccounts = useMemo(() => app.accounts.filter((a) => a.type === 'SAVINGS'), [app.accounts]);
   const accountName = (id) => app.accounts.find((a) => a.id === id)?.name || 'konto oszczędnościowe';
   const [savingsAccPref, setSavingsAccPref] = useState(readSavingsAcc);
@@ -202,7 +206,8 @@ function MonthlyBudget() {
   // Szybki zakup: kwota dopisywana do „Kwoty Wydanej” wybranej kategorii
   // parts: [{ id, amount }] – jeden zakup lub paragon podzielony na kilka kategorii; każda część osobnym wpisem
   // w dzienniku (osobno do cofnięcia). Zgodność: addPurchase(id, kwota, notatka).
-  const addPurchase = (idOrParts, amountArg, note = '') => {
+  // extra – dodatkowe pola wpisu w dzienniku (tylko właściciel: zachcianka, id zdarzenia); dla innych kont brak
+  const addPurchase = (idOrParts, amountArg, note = '', extra = null) => {
     const parts = (Array.isArray(idOrParts) ? idOrParts : [{ id: idOrParts, amount: amountArg }])
       .map((p) => ({ ...p, amount: Math.round(Number(p.amount) * 100) / 100 }))
       .filter((p) => p.amount !== 0 && Number.isFinite(p.amount) && (rows.some((r) => r.id === p.id) || (p.id === SAVINGS_ID && savingsAcc)));
@@ -232,7 +237,7 @@ function MonthlyBudget() {
     const fresh = parts.map((p) => {
       const cashflowId = cashflowFor(p);
       const name = p.id === SAVINGS_ID ? SAVINGS_NAME : rows.find((r) => r.id === p.id).name;
-      return { id: newRowId(), rowId: p.id, name, amount: p.amount, note: text, at, ...(cashflowId ? { cashflowId } : {}) };
+      return { id: newRowId(), rowId: p.id, name, amount: p.amount, note: text, at, ...(cashflowId ? { cashflowId } : {}), ...(extra || {}) };
     });
     setEntries((list) => [...fresh.reverse(), ...list].slice(0, LOG_LIMIT));
     const main = next.find((r) => r.id === parts[0].id);
@@ -251,6 +256,8 @@ function MonthlyBudget() {
       setRows(rows.map((r) => (r.id === entry.rowId ? { ...r, spent: Math.max(0, Math.round((toNum(r.spent) - entry.amount) * 100) / 100) } : r)));
     }
     if (entry.cashflowId) appActions.remove('cashflows', entry.cashflowId); // operacja na koncie oszczędnościowym
+    // Właściciel: cofnięcie ostatniej części wydatku / paragonu usuwa też jego zdarzenie (zachcianki, lista zakupów)
+    if (entry.eventId && !entries.some((e) => e.id !== entryId && e.eventId === entry.eventId)) deleteExpenseEvent(entry.eventId);
     setEntries((list) => list.filter((e) => e.id !== entryId));
   };
 
@@ -259,7 +266,9 @@ function MonthlyBudget() {
   const showSavingsRow = !!savingsAcc && !editing;
 
   const onReceiptSave = (receipt, parts) => {
-    const res = addPurchase(parts, null, `Paragon${receipt.shop ? `: ${receipt.shop}` : ''}${receipt.halved > 0 ? ' (½ – podział 50/50)' : ''}`);
+    // Właściciel: notatka paragonu (shortNote) i zachcianki w dzienniku; zwykłe konta – jak dotąd
+    const label = receipt.ownerStats ? String(receipt.shortNote || receipt.shop || '').trim() : receipt.shop;
+    const res = addPurchase(parts, null, `Paragon${label ? `: ${label}` : ''}${receipt.halved > 0 ? ' (½ – podział 50/50)' : ''}`, receipt.ownerStats ? { eventId: receipt.id, impulse: receipt.ownerStats.impulse > 0 } : null);
     setReceiptsVer((v) => v + 1);
     return res;
   };
@@ -376,6 +385,18 @@ function MonthlyBudget() {
                     <>
                       <td className="px-0.5 py-0.5">
                         <input autoFocus={r.id === fresh} className={editInput} value={r.name} placeholder="Nazwa kategorii" onChange={(e) => update(r.id, { name: e.target.value })} aria-label={`Kategoria: ${r.name || 'nowa'}`} />
+                        {/* Tylko właściciel: kategoria zmienna / rozliczana z góry (np. Pociągi) – bez sztywnego limitu ze średniej */}
+                        {isOwner && !isTransferRow(r) && (
+                          <button
+                            type="button"
+                            onClick={() => update(r.id, { variable: r.variable ? undefined : true })}
+                            aria-pressed={!!r.variable}
+                            title="Kwota zmienna / opłacana z góry (np. bilety) – bez sugestii sztywnego limitu ze średniej 3 miesięcy"
+                            className={`mt-0.5 inline-flex h-5 items-center rounded-full border px-1.5 text-[10px] ${r.variable ? 'border-sky-500 bg-sky-50 text-sky-800 dark:border-sky-400 dark:bg-sky-500/10 dark:text-sky-200' : 'border-stone-200 text-stone-400 dark:border-white/10'}`}
+                          >
+                            {r.variable ? '✓ zmienna / z góry' : 'zmienna / z góry?'}
+                          </button>
+                        )}
                         {isTransferRow(r) && (
                           <select
                             value={isTransferRow(r) ? `${r.savings.dir === 'in' ? 'in' : 'out'}|${r.savings.accountId}` : ''}
@@ -486,7 +507,7 @@ function MonthlyBudget() {
               </button>
             </div>
           )}
-          <PurchasePanel rows={purchaseRows} onAdd={addPurchase} />
+          <PurchasePanel rows={purchaseRows} onAdd={addPurchase} log={log} />
           {/* Paragony (BETA): skan → weryfikacja / zapis automatyczny → wydatek; historia z edycją (samouczenie kategorii) */}
           <div className="mt-3">
             <ReceiptsHistory key={receiptsVer} rows={rows} month={month} onAdjust={adjustSpent} />
@@ -557,11 +578,15 @@ function AmountField({ value, onChange, label, className = '', signed = false })
 
 // Szybki zakup: kategoria (domyślnie „Jedzenie…”), kwota paragonu, notatka; „Podziel zakup” – części paragonu do innych
 // kategorii, odejmowane od kwoty głównej (podsumowanie na żywo, suma części ≤ kwota paragonu)
-function PurchasePanel({ rows, onAdd }) {
+function PurchasePanel({ rows, onAdd, log = null }) {
   const options = rows.filter((r) => String(r.name || '').trim());
   const [categoryId, setCategoryId] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  // Tylko właściciel (flaga z serwera): notatka wymagana, pigułki ostatnich notatek, przełącznik „Zachcianka”
+  const { isOwner } = useOwner();
+  const [impulse, setImpulse] = useState(false);
+  const [impulseTouched, setImpulseTouched] = useState(false);
   const [msg, setMsg] = useState(null);
   const [split, setSplit] = useState(null); // null – bez podziału; [{ key, id, amount }]
   const fallback = (options.find((r) => FOOD_DEFAULT.test(r.name)) || options[0])?.id || '';
@@ -572,6 +597,10 @@ function PurchasePanel({ rows, onAdd }) {
   const extraSum = Math.round(extra.reduce((s, p) => s + toNum(p.amount), 0) * 100) / 100;
   const remainder = Math.round((total - extraSum) * 100) / 100;
   const over = extra.length > 0 && extraSum > total + 0.004;
+  const pills = useMemo(() => (isOwner && selected ? recentNotes(selected, mainName, 5, log || undefined) : []), [isOwner, selected, mainName, log]);
+  // Słownik zachcianek (0 tokenów): podpowiedź z notatki i nazwy kategorii, dopóki nie przełączono ręcznie
+  const hinted = isOwner && impulseHint(`${note} ${mainName}`);
+  const isImpulse = impulseTouched ? impulse : hinted;
 
   useEffect(() => {
     if (!msg) return undefined;
@@ -594,11 +623,28 @@ function PurchasePanel({ rows, onAdd }) {
     if (!total) return setMsg({ error: true, text: 'Wpisz kwotę zakupu (z minusem – zwrot / korekta).' });
     if (total < 0 && extra.length) return setMsg({ error: true, text: 'Korektę (kwotę ujemną) wpisz bez podziału na kategorie.' });
     if (over) return setMsg({ error: true, text: `Suma podziału (${zl(extraSum)}) przekracza kwotę paragonu (${zl(total)}).` });
+    if (isOwner && !note.trim()) return setMsg({ error: true, text: 'Dodaj krótką notatkę – np. co i gdzie (pigułki poniżej podpowiadają ostatnie).' });
     const parts = [{ id: selected, amount: remainder }, ...extra.map((p) => ({ id: p.id, amount: toNum(p.amount) }))];
-    const res = onAdd(parts, null, note);
+    const eventId = isOwner ? `ev${newRowId()}` : '';
+    const impulseNow = isOwner && total > 0 && isImpulse;
+    const res = onAdd(parts, null, note, isOwner ? { eventId, impulse: impulseNow } : null);
     if (!res) return undefined;
+    if (isOwner) {
+      recordExpense({
+        id: eventId,
+        kind: 'manual',
+        category: res.parts.map((p) => p.name).join(', '),
+        amount: total,
+        note: note.trim(),
+        isImpulse: impulseNow,
+        impulseAmount: impulseNow ? total : 0,
+        items: res.parts.map((p) => ({ name: note.trim(), amount: p.amount, category: p.name, isImpulse: impulseNow })),
+      });
+    }
     setAmount('');
     setNote('');
+    setImpulse(false);
+    setImpulseTouched(false);
     setSplit(null);
     setMsg({
       error: false,
@@ -634,10 +680,33 @@ function PurchasePanel({ rows, onAdd }) {
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={80}
-            placeholder="Notatka (opcjonalnie), np. Biedronka"
+            placeholder={isOwner ? 'Notatka (wymagana), np. Biedronka – obiad' : 'Notatka (opcjonalnie), np. Biedronka'}
             aria-label="Notatka do zakupu"
+            aria-required={isOwner}
             className="h-9 w-full min-w-0 rounded-md border border-stone-200 bg-white px-2 text-sm outline-none focus:border-[#1f3864] focus:ring-1 focus:ring-[#1f3864]/30 dark:border-white/10 dark:bg-neutral-800"
           />
+          {isOwner && (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Szybkie notatki i zachcianka">
+              {pills.map((n) => (
+                <button key={n} type="button" onClick={() => setNote(n)} aria-pressed={note === n} className={`max-w-[11rem] truncate rounded-full border px-2.5 py-1 text-[11px] ${note === n ? 'border-[#1f3864] bg-[#1f3864] text-white dark:border-blue-400 dark:bg-blue-500 dark:text-neutral-950' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:bg-neutral-800 dark:text-stone-300'}`}>
+                  {n}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setImpulse(!isImpulse);
+                  setImpulseTouched(true);
+                }}
+                aria-pressed={isImpulse}
+                title={hinted && !impulseTouched ? 'Podpowiedź ze słownika – kliknij, aby zmienić' : 'Zachcianka: słodycze, przekąski, słodkie napoje, dania gotowe, jedzenie z dostawy'}
+                className={`ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold ${isImpulse ? 'border-pink-500 bg-pink-50 text-pink-800 dark:border-pink-400 dark:bg-pink-500/10 dark:text-pink-200' : 'border-stone-300 bg-white text-stone-600 dark:border-white/15 dark:bg-neutral-800 dark:text-stone-300'}`}
+              >
+                Zachcianka: {isImpulse ? 'Tak' : 'Nie'}
+                {hinted && !impulseTouched && <span className="font-normal opacity-70">· podp.</span>}
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={toggleSplit}

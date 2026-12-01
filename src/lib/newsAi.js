@@ -141,7 +141,8 @@ async function callAi(payload) {
   return body;
 }
 // jobId – zadanie w tle (wynik zapisany na serwerze, gdy aplikację zamknięto przed odpowiedzią; zob. aiJobs.js)
-export const requestReceipt = (image, mime = 'image/jpeg', budgetCategories = [], jobId = '') => callAi({ mode: 'receipt', image, mime, ...(budgetCategories.length ? { budgetCategories } : {}), ...(jobId ? { jobId } : {}) });
+// extras – tylko właściciel: { ownerExtras: true, shoppingList: [nazwy] } (serwer i tak weryfikuje właściciela)
+export const requestReceipt = (image, mime = 'image/jpeg', budgetCategories = [], jobId = '', extras = null) => callAi({ mode: 'receipt', image, mime, ...(budgetCategories.length ? { budgetCategories } : {}), ...(jobId ? { jobId } : {}), ...(extras || {}) });
 // Zadania w tle: stan / wynik (GET) i potwierdzenie odbioru (usunięcie z serwera)
 export async function fetchAiJob(id) {
   const token = await sessionToken();

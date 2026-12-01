@@ -13,6 +13,7 @@ import { env, supabaseAnyKey, supabaseServiceKey, supabaseUrl } from './_env.js'
 // Wszystkie wywołania modeli – wspólny klient (api/_lib/geminiClient.js); dzienny bezpiecznik limitu – api/_lib/aiQuota.js
 import { ApiError, apiKey, configureDefaults, fallbackProviders, keyKind, lastRoute, modelChain, runWithUsage, setRequestOptions, summarize, timedOut, usageStore } from './_lib/geminiClient.js';
 import { backgroundShare, dailyLimit, moduleOf, quotaBegin, quotaFinish, usageStats } from './_lib/aiQuota.js';
+import { isOwnerUser } from './_lib/owner.js';
 
 export const config = { maxDuration: 60 };
 
@@ -306,7 +307,7 @@ async function authorize(req) {
   try {
     const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await sb.auth.getUser(token);
-    if (!error && data?.user) return { ok: true, userId: data.user.id };
+    if (!error && data?.user) return { ok: true, userId: data.user.id, user: data.user };
   } catch {
     // sieć / Supabase – jak brak sesji
   }
@@ -1000,6 +1001,50 @@ function receiptSpec(budget) {
     },
   };
 }
+// Etap 1B – tylko właściciel (weryfikacja na serwerze): w tym samym zapytaniu OCR dodatkowo krótka notatka paragonu
+// (shortNote), zachcianka PER POZYCJA (isImpulse) i dopasowanie pozycji do niezaznaczonych produktów z Listy zakupów
+// (matchedShoppingItem – dokładna nazwa z listy albo null). Zwykłe konta – schemat bez zmian.
+export function ownerReceiptSpec(base, list) {
+  const item = base.schema.properties.items.items;
+  const names = list.slice(0, 60);
+  const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const byNorm = new Map(names.map((n) => [norm(n), n]));
+  return {
+    system: `${base.system}
+- shortNote: krótka notatka do paragonu (do 60 znaków): sklep + ogólny opis zakupów, np. „Biedronka – zakupy spożywcze na tydzień”, „Rossmann – kosmetyki”, „Apteka – leki”.
+- isImpulse (dla KAŻDEJ pozycji osobno): true wyłącznie dla tej konkretnej pozycji, jeśli to słodycze, słone przekąski (chipsy), lody, słodkie lub energetyczne napoje, dania gotowe albo jedzenie z dostawy / na wynos – zwłaszcza gdy nie ma jej na liście zakupów; zwykłe produkty spożywcze, chemia, leki, kosmetyki → false. Nigdy nie oznaczaj całego paragonu – tylko konkretne pozycje.
+- matchedShoppingItem: ${names.length ? 'gdy pozycja odpowiada produktowi z listy zakupów użytkownika (<lista_zakupow> w treści zapytania), wpisz DOKŁADNIE nazwę z tej listy; w przeciwnym razie null. Jeden produkt z listy dopasuj najwyżej do jednej pozycji.' : 'zawsze null (lista zakupów jest pusta).'}`,
+    schema: {
+      ...base.schema,
+      properties: {
+        ...base.schema.properties,
+        shortNote: { type: 'string' },
+        items: { type: 'array', items: { ...item, properties: { ...item.properties, isImpulse: { type: 'boolean' }, matchedShoppingItem: { type: ['string', 'null'] } }, required: [...item.required, 'isImpulse', 'matchedShoppingItem'] } },
+      },
+      required: [...base.schema.required, 'shortNote'],
+    },
+    parse(response, model) {
+      const out = base.parse(response, model);
+      let raw = null;
+      try {
+        raw = JSON.parse(response.text || '');
+      } catch {
+        // obsłużone w base.parse
+      }
+      const src = (Array.isArray(raw?.items) ? raw.items : []).filter((x) => x && String(x.name || '').trim());
+      const used = new Set();
+      out.receipt.shortNote = String(raw?.shortNote || '').trim().slice(0, 80);
+      out.receipt.items = out.receipt.items.map((it, i) => {
+        const m = byNorm.get(norm(src[i]?.matchedShoppingItem));
+        const matched = m && !used.has(m) ? m : null;
+        if (matched) used.add(matched);
+        return { ...it, isImpulse: src[i]?.isImpulse === true, matchedShoppingItem: matched };
+      });
+      out.receipt.ownerExtras = true;
+      return out;
+    },
+  };
+}
 const MAX_IMAGE_B64 = 4_000_000; // ~3 MB obrazu – aplikacja wysyła skompresowany (zwykle 100–300 kB)
 
 // ── Miesięczne podsumowanie budżetu (AI): zagregowane liczby z aplikacji → krótka analiza w czystym JSON ──
@@ -1152,10 +1197,14 @@ async function handle(req, res, ctx) {
       if (image.length > MAX_IMAGE_B64) return send(res, 413, { error: 'Zdjęcie jest za duże – aplikacja powinna je zmniejszyć przed wysłaniem' });
       // Kategorie budżetu użytkownika (opcjonalnie): każda pozycja przypisana wyłącznie do jednej z nich
       const budget = [...new Set((Array.isArray(body.budgetCategories) ? body.budgetCategories : []).map((t) => String(t || '').replace(/[<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))];
-      const rkey = `r|${createHash('sha256').update(image).update(`|${budget.join('|')}`).digest('hex')}`;
+      // Właściciel (sprawdzany na serwerze): rozszerzony JSON + lista zakupów jako kontekst; inni – bez zmian
+      const owner = body.ownerExtras === true && isOwnerUser(auth.user);
+      const shoppingList = owner ? [...new Set((Array.isArray(body.shoppingList) ? body.shoppingList : []).map((t) => String(t || '').replace(/[<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean))].slice(0, 60) : [];
+      const rkey = `r|${createHash('sha256').update(image).update(`|${budget.join('|')}${owner ? `|o|${shoppingList.join('|')}` : ''}`).digest('hex')}`;
       if (cache.has(rkey)) return send(res, 200, { ...cache.get(rkey), cached: true });
-      const intro = `Dozwolone kategorie sklepowe: ${SHOPPING_CATEGORIES.join('; ')}.${budget.length ? `\nKategorie budżetu użytkownika (pole „budget” – wyłącznie jedna z nich, dokładnie tak zapisana): ${budget.map((b) => `„${b}”`).join('; ')}.` : ''} Odczytaj paragon ze zdjęcia.`;
-      const r = await summarize([{ text: intro }, { inlineData: { mimeType: mime, data: image } }], receiptSpec(budget));
+      const intro = `Dozwolone kategorie sklepowe: ${SHOPPING_CATEGORIES.join('; ')}.${budget.length ? `\nKategorie budżetu użytkownika (pole „budget” – wyłącznie jedna z nich, dokładnie tak zapisana): ${budget.map((b) => `„${b}”`).join('; ')}.` : ''}${owner ? `\n<lista_zakupow>\n${shoppingList.length ? shoppingList.map((n) => `- ${n}`).join('\n') : '(pusta)'}\n</lista_zakupow>` : ''} Odczytaj paragon ze zdjęcia.`;
+      const spec = owner ? ownerReceiptSpec(receiptSpec(budget), shoppingList) : receiptSpec(budget);
+      const r = await summarize([{ text: intro }, { inlineData: { mimeType: mime, data: image } }], spec);
       const out = { receipt: r.receipt, model: r.model };
       cache.set(rkey, out);
       return send(res, 200, { ...out, cached: false });

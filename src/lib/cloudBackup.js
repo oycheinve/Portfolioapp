@@ -6,7 +6,7 @@
 // Import: wiersze przypisywane zalogowanemu użytkownikowi i scalane (upsert po kluczu głównym) – rodzice przed
 // dziećmi; tabela, której nie ma w bazie, jest pomijana z informacją.
 import { getSession, getClient, isLocalMode } from './cloud.js';
-import { ownerSnapshot, restoreProfile } from './owner.js';
+import { ownerApi, ownerSnapshot, restoreProfile } from './owner.js';
 
 // Kolejność: tabele nadrzędne przed zależnymi (klucze obce)
 export const CLOUD_TABLES = ['daily_tasks', 'daily_task_logs', 'weekly_tasks', 'weekly_task_logs', 'monthly_tasks', 'monthly_task_logs', 'shopping_lists', 'shopping_items'];
@@ -52,15 +52,22 @@ export async function exportCloudData() {
   if (owner.isOwner && owner.profile) {
     const { exists, updatedAt, ...profile } = owner.profile; // eslint-disable-line no-unused-vars
     out.ownerProfile = profile;
+    // Tabele właściciela (zdarzenia wydatków, bazy i migawki budżetu) – przez serwer
+    try {
+      const r = await ownerApi('export');
+      if (r.status === 200 && r.body?.tables) out.ownerTables = r.body.tables;
+    } catch {
+      // bez tabel właściciela
+    }
   }
   return out;
 }
 
 // Odtworzenie z kopii: { restored: { tabela: liczba }, skipped: [opis], profile: bool }
-export async function importCloudData({ cloudTables, ownerProfile } = {}) {
-  const result = { restored: {}, skipped: [], profile: false };
+export async function importCloudData({ cloudTables, ownerProfile, ownerTables } = {}) {
+  const result = { restored: {}, skipped: [], profile: false, ownerRows: 0 };
   const hasTables = cloudTables && typeof cloudTables === 'object' && Object.values(cloudTables).some((r) => Array.isArray(r) && r.length);
-  if (!hasTables && !ownerProfile) return result;
+  if (!hasTables && !ownerProfile && !ownerTables) return result;
   const user = await sessionUser();
   if (!user) {
     if (hasTables) result.skipped.push('zadania i listy zakupów z chmury – zaloguj się, aby je przywrócić');
@@ -82,5 +89,14 @@ export async function importCloudData({ cloudTables, ownerProfile } = {}) {
     }
   }
   if (ownerProfile) result.profile = await restoreProfile(ownerProfile).catch(() => false);
+  if (ownerTables && ownerSnapshot().isOwner) {
+    try {
+      const r = await ownerApi('import', { method: 'POST', body: { tables: ownerTables } });
+      if (r.status === 200) result.ownerRows = Object.values(r.body?.restored || {}).reduce((a, b) => a + b, 0);
+      else result.skipped.push(`dane właściciela: ${r.body?.error || `HTTP ${r.status}`}`);
+    } catch (e) {
+      result.skipped.push(`dane właściciela: ${e.message}`);
+    }
+  }
   return result;
 }

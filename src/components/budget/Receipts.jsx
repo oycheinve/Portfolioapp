@@ -1,10 +1,40 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Check, ChevronDown, Image as ImageIcon, Loader2, Pencil, Plus, Receipt, Split, Trash2, X } from 'lucide-react';
+import { Camera, Candy, Check, ChevronDown, Image as ImageIcon, Loader2, Pencil, Plus, Receipt, Split, Trash2, X } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { applyDeposits, applyMemory, assignBudgetRows, itemShare, cacheReceipt, cachedReceipt, compressImage, imageHash, learnBudget, learnFromReceipt, readReceipts, receiptParts, receiptRows, receiptTotals, writeReceipts } from '../../lib/receipts.js';
 import { requestReceipt } from '../../lib/newsAi.js';
 import { PENDING_RECEIPT_EVENT, beginJob, endJob, isNetworkDrop, takePendingReceipt } from '../../lib/aiJobs.js';
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
+import { isOwnerNow, markShoppingDone, openShoppingItems, recordExpense } from '../../lib/ownerTracking.js';
+import { impulseHint } from '../../lib/impulse.js';
+
+// ── Etap 1B (tylko właściciel): zachcianki per pozycja i zgodność paragonu z Listą zakupów ──
+// Pozycja bez oceny AI (np. paragon z pamięci) – podpowiedź ze słownika zachcianek (0 tokenów)
+const withImpulse = (receipt) => ({ ...receipt, items: receipt.items.map((it) => (typeof it.isImpulse === 'boolean' ? it : { ...it, isImpulse: impulseHint(it.name) })) });
+// Kwoty: zachcianki, z listy, poza listą (Twoja część przy podziale 50/50) i porównanie ceny z szacunkiem z listy
+export function ownerReceiptStats(r, list = [], { countInStats = null, markDone = null } = {}) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const byTitle = new Map(list.map((x) => [x.title.toLowerCase(), x]));
+  const lines = r.items.map((it) => ({ it, share: itemShare(it), match: it.matchedShoppingItem ? byTitle.get(String(it.matchedShoppingItem).toLowerCase()) || null : null }));
+  const total = r2(lines.reduce((s, l) => s + l.share, 0));
+  const matched = lines.filter((l) => l.match);
+  const planned = r2(matched.reduce((s, l) => s + l.share, 0));
+  const impulse = r2(lines.filter((l) => l.it.isImpulse).reduce((s, l) => s + l.share, 0));
+  const usable = list.length > 0 && matched.length > 0; // pusta lista albo 0 dopasowań – bez statystyki zgodności (np. apteka)
+  return {
+    total,
+    impulse,
+    planned,
+    offList: r2(Math.max(0, total - planned)),
+    matched,
+    matchedCount: matched.length,
+    listOpen: list.length,
+    usable,
+    countInStats: usable && countInStats !== false,
+    markDone: matched.length > 0 && markDone !== false,
+  };
+}
+
 
 const inputCls = 'h-9 min-w-0 rounded-lg border border-stone-200 bg-white px-2 text-sm outline-none focus:border-blue-500 dark:border-white/10 dark:bg-neutral-800';
 const named = (rows) => rows.filter((r) => String(r.name || '').trim());
@@ -19,13 +49,49 @@ export function ReceiptScanner({ rows, onSave, month }) {
   const fileRef = useRef(null);
   const [busy, setBusy] = useState('');
   const [draft, setDraft] = useState(null);
+  // Tylko właściciel: niezaznaczone pozycje Listy zakupów (z szacunkiem ceny) i jej magazyn (odhaczanie dopasowanych)
+  const ownerList = useRef(null);
+  const [ownerItems, setOwnerItems] = useState(null);
+  const loadOwnerList = async () => {
+    if (!isOwnerNow()) return [];
+    try {
+      ownerList.current = await openShoppingItems();
+    } catch {
+      ownerList.current = { items: [], store: null };
+    }
+    setOwnerItems(ownerList.current.items);
+    return ownerList.current.items;
+  };
 
   const persist = (receipt, { auto = false } = {}) => {
     learnFromReceipt(receipt);
     learnBudget(receipt, rows);
     const t = receiptTotals(receipt, rows);
     const parts = receiptParts(receipt);
-    const res = onSave({ ...receipt, total: t.share, halved: t.halved }, parts);
+    // Właściciel: zdarzenie paragonu (zachcianki, z listy / poza listą) i odhaczenie dopasowanych pozycji listy
+    const owner = isOwnerNow() && ownerList.current ? ownerReceiptStats(receipt, ownerList.current.items, receipt.ownerChoice || {}) : null;
+    const res = onSave({ ...receipt, total: t.share, halved: t.halved, ...(owner ? { ownerStats: owner } : {}) }, parts);
+    if (owner) {
+      recordExpense({
+        id: receipt.id,
+        kind: 'receipt',
+        category: (res?.parts || []).map((p) => p.name).join(', '),
+        amount: t.share,
+        note: String(receipt.shortNote || receipt.shop || '').slice(0, 200),
+        isImpulse: owner.impulse > 0,
+        impulseAmount: owner.impulse,
+        plannedListAmount: owner.planned,
+        offListAmount: owner.offList,
+        listOpenItems: owner.listOpen,
+        matchedCount: owner.matchedCount,
+        countInListStats: owner.countInStats,
+        items: receipt.items.map((it) => {
+          const m = owner.matched.find((l) => l.it === it)?.match;
+          return { name: it.name, amount: itemShare(it), category: rows.find((r) => r.id === it.rowId)?.name || '', isImpulse: !!it.isImpulse, matched: m ? m.title : null, estimate: m ? m.estimate : null };
+        }),
+      });
+      if (owner.markDone) markShoppingDone(ownerList.current.store, owner.matched.map((l) => l.match.id)).then((n) => n && actions.notify(`Lista zakupów: odhaczono ${n} ${n === 1 ? 'pozycję' : 'pozycji'} z paragonu`, 'success'));
+    }
     const saved = { id: receipt.id || `rc${Date.now().toString(36)}`, shop: receipt.shop, date: receipt.date, time: receipt.time || '', items: receipt.items.map(toStored(rows)), total: t.share, fullTotal: t.sum, ...(t.halved > 0 ? { halved: t.halved } : {}), printedTotal: t.printed, rowId: parts[0]?.id || '', month, savedAt: new Date().toISOString(), auto };
     writeReceipts([saved, ...readReceipts().filter((r) => r.id !== saved.id)]);
     const split = (res?.parts || []).map((p) => `${p.name} ${formatPLN(p.amount)}`).join(', ');
@@ -50,7 +116,13 @@ export function ReceiptScanner({ rows, onSave, month }) {
     if (!receipt?.items?.length) throw new Error('Nie rozpoznano pozycji – zrób wyraźniejsze zdjęcie całego paragonu');
     if (hash) cacheReceipt(hash, receipt);
     const id = hash ? `rc${hash.slice(0, 12)}` : `rc${Date.now().toString(36)}`;
-    const ready = assignBudgetRows(applyDeposits({ ...applyMemory(receipt), id, date: receipt.date || todayISO() }, state.settings.receiptDeposit !== false), rows);
+    const base = assignBudgetRows(applyDeposits({ ...applyMemory(receipt), id, date: receipt.date || todayISO() }, state.settings.receiptDeposit !== false), rows);
+    const ready = isOwnerNow() ? withImpulse(base) : base;
+    if (isOwnerNow() && !ownerList.current) {
+      // paragon z pamięci / odczytany w tle – lista zakupów doczytana przed weryfikacją
+      loadOwnerList().then(() => (review ? setDraft(ready) : persist(ready, { auto: true })));
+      return;
+    }
     if (review) setDraft(ready);
     else persist(ready, { auto: true });
   };
@@ -73,6 +145,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
     return () => window.removeEventListener(PENDING_RECEIPT_EVENT, pick);
   }, [rowsReady, draft]); // eslint-disable-line react-hooks/exhaustive-deps
   const processImage = async (file) => {
+    ownerList.current = null; // świeża lista zakupów przy każdym skanie
     setBusy('Przygotowanie zdjęcia…');
     try {
       const img = await compressImage(file);
@@ -83,8 +156,10 @@ export function ReceiptScanner({ rows, onSave, month }) {
         setBusy('AI odczytuje paragon…');
         // Zadanie w tle: po zamknięciu aplikacji serwer i tak dokończy odczyt – wynik pokaże się przy kolejnym otwarciu
         const jobId = beginJob('receipt', { hash });
+        // Właściciel: niezaznaczone pozycje Listy zakupów jako kontekst tego samego zapytania OCR
+        const extras = isOwnerNow() ? { ownerExtras: true, shoppingList: (await loadOwnerList()).map((x) => x.title) } : null;
         try {
-          receipt = (await requestReceipt(img.base64, img.mime, receiptRows(rows).map((r) => r.name.trim()), jobId)).receipt;
+          receipt = (await requestReceipt(img.base64, img.mime, receiptRows(rows).map((r) => r.name.trim()), jobId, extras)).receipt;
           endJob(jobId);
         } catch (e) {
           endJob(jobId, { keep: isNetworkDrop(e) });
@@ -111,10 +186,6 @@ export function ReceiptScanner({ rows, onSave, month }) {
         className="inline-flex h-8 items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-60 dark:border-white/10 dark:bg-neutral-800 dark:text-stone-200"
       >
         {busy ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />} {busy || 'Skanuj paragon'}
-        {!busy && (
-          <span className="hidden sm:inline">
-          </span>
-        )}
       </button>
       {camera && (
         <CameraCapture
@@ -137,6 +208,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
         <ReceiptReview
           receipt={draft}
           rows={rows}
+          owner={isOwnerNow() ? { list: ownerItems || [] } : null}
           onCancel={() => setDraft(null)}
           onSave={(r) => {
             persist(r);
@@ -346,9 +418,14 @@ const tear = (pos) => ({
   backgroundRepeat: 'repeat-x',
 });
 
-export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfikacja paragonu', saveLabel = 'Zatwierdź i zapisz' }) {
+// owner – tylko właściciel: { list: niezaznaczone pozycje Listy zakupów } – zachcianka przy pozycji, notatka i zwijany
+// pasek „z listy / poza listą”; bez tego (zwykłe konta, edycja z historii) ekran bez zmian
+export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfikacja paragonu', saveLabel = 'Zatwierdź i zapisz', owner = null }) {
   const { state } = useApp();
   const [r, setR] = useState(() => assignBudgetRows(receipt, rows));
+  const [ownerOpen, setOwnerOpen] = useState(false);
+  const [choice, setChoice] = useState({ countInStats: null, markDone: null });
+  const stats = useMemo(() => (owner ? ownerReceiptStats(r, owner.list, choice) : null), [owner, r, choice]);
   // Podział 50/50 (Ustawienia, domyślnie wyłączony); przy edycji paragonu już podzielonego – zawsze widoczny
   const canSplit = state.settings.receiptSplit === true || receipt.items.some((it) => it.half);
   // Opcje podziału ukryte za małym przyciskiem „½” w nagłówku (widok minimalistyczny); otwarte, gdy paragon już ma podział
@@ -361,7 +438,7 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
   const extra = named(rows).filter((row) => !options.includes(row));
   const setItem = (id, patch) => setR((x) => ({ ...x, items: x.items.map((it) => (it.id === id ? { ...it, ...patch, ...('rowId' in patch ? { budgetEdited: true, budgetSource: 'user' } : {}) } : it)) }));
   const missing = r.items.some((it) => !rows.some((row) => row.id === it.rowId));
-  const save = () => onSave({ ...r, items: r.items.filter((it) => String(it.name).trim()) });
+  const save = () => onSave({ ...r, items: r.items.filter((it) => String(it.name).trim()), ...(owner ? { ownerChoice: { countInStats: stats.countInStats, markDone: stats.markDone } } : {}) });
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-stone-200 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] dark:bg-neutral-950" role="dialog" aria-modal="true" aria-label={title}>
       <header className="flex items-center gap-2 border-b border-stone-300 bg-white px-4 py-3 dark:border-white/10 dark:bg-neutral-900">
@@ -401,6 +478,9 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
             {editing ? <input className={`${paperInput} w-40`} type="date" value={r.date} onChange={(e) => setR({ ...r, date: e.target.value })} aria-label="Data paragonu" /> : <span>{r.date || '—'}</span>}
             <span>{r.time || ''}</span>
           </div>
+          {owner && (
+            <input className={`${paperInput} mt-2 w-full font-sans text-[12px]`} value={r.shortNote ?? r.shop ?? ''} maxLength={80} onChange={(e) => setR({ ...r, shortNote: e.target.value })} placeholder="Krótka notatka, np. Biedronka – zakupy na tydzień" aria-label="Notatka do paragonu" />
+          )}
           <div className="mt-2 text-center text-[15px] font-bold tracking-[0.2em]">PARAGON FISKALNY</div>
           <Dashes />
           {/* Pozycje: nazwa i cena, pod spodem kategoria budżetu (poprawka w locie) */}
@@ -451,7 +531,20 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
                     )}
                   </select>
                   <span className="shrink-0 font-sans text-[10px] text-neutral-500">{SOURCE_LABEL[it.budgetSource] || 'z pamięci'}</span>
+                  {owner && (
+                    <button
+                      type="button"
+                      onClick={() => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, isImpulse: !y.isImpulse } : y)) }))}
+                      aria-pressed={!!it.isImpulse}
+                      aria-label={`Zachcianka: ${it.name}`}
+                      title={it.isImpulse ? 'Zachcianka – kliknij, aby zmienić' : 'Oznacz jako zachciankę'}
+                      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${it.isImpulse ? 'border-pink-500 bg-pink-100 text-pink-700' : 'border-neutral-300 bg-white/80 text-neutral-300'}`}
+                    >
+                      <Candy size={13} />
+                    </button>
+                  )}
                 </div>
+                {owner && it.matchedShoppingItem && <div className="mt-0.5 ml-4 font-sans text-[10px] text-emerald-700">✓ z listy: {it.matchedShoppingItem}</div>}
                 {canSplit && splitMode && (
                   <button
                     type="button"
@@ -525,6 +618,46 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
           <div className="mt-1 text-[12px]">{r.items.length} poz.</div>
           <div className="mt-3 text-center text-[12px] tracking-wide">DZIĘKUJEMY – ZAPRASZAMY PONOWNIE</div>
         </article>
+        {owner && stats && (
+          // Jeden zwijany pasek: zachcianki, z listy / poza listą, porównanie cen i przełączniki statystyki
+          <section className="mx-auto mt-4 w-full max-w-sm rounded-xl border border-stone-300 bg-white text-sm dark:border-white/10 dark:bg-neutral-900" aria-label="Podsumowanie: zachcianki i lista zakupów">
+            <button type="button" onClick={() => setOwnerOpen((v) => !v)} aria-expanded={ownerOpen} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs">
+              <span className="min-w-0 flex-1 truncate tabular">
+                {stats.impulse > 0 ? <span className="font-semibold text-pink-700 dark:text-pink-300">🍬 {formatPLN(stats.impulse)}</span> : <span className="text-stone-500">bez zachcianek</span>}
+                <span className="text-stone-400"> · </span>
+                {stats.listOpen ? `z listy ${formatPLN(stats.planned)} · poza ${formatPLN(stats.offList)}` : 'lista zakupów pusta'}
+              </span>
+              <ChevronDown size={14} className={`shrink-0 text-stone-400 transition-transform ${ownerOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {ownerOpen && (
+              <div className="space-y-2 border-t border-stone-200 px-3 py-2.5 text-xs dark:border-white/10">
+                {stats.matched.length > 0 ? (
+                  <ul className="space-y-1" aria-label="Dopasowane do listy zakupów">
+                    {stats.matched.map((l) => (
+                      <li key={l.it.id} className="flex items-baseline justify-between gap-2">
+                        <span className="min-w-0 truncate">{l.match.title}</span>
+                        <span className="shrink-0 tabular">
+                          {formatPLN(l.share)}
+                          {l.match.estimate ? <span className={l.share > l.match.estimate * 1.1 ? ' text-red-600' : ' text-stone-500'}> (szac. {formatPLN(l.match.estimate)})</span> : null}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-stone-500">{stats.listOpen ? 'Żadna pozycja nie pasuje do listy zakupów.' : 'Lista zakupów była pusta.'}</p>
+                )}
+                <label className={`flex items-center justify-between gap-2 ${stats.usable ? '' : 'opacity-50'}`}>
+                  <span>Wlicz do statystyki zgodności z listą</span>
+                  <input type="checkbox" className="h-4 w-4" disabled={!stats.usable} checked={stats.countInStats} onChange={(e) => setChoice((c) => ({ ...c, countInStats: e.target.checked }))} />
+                </label>
+                <label className={`flex items-center justify-between gap-2 ${stats.matchedCount ? '' : 'opacity-50'}`}>
+                  <span>Odhacz dopasowane pozycje na Liście zakupów</span>
+                  <input type="checkbox" className="h-4 w-4" disabled={!stats.matchedCount} checked={stats.markDone} onChange={(e) => setChoice((c) => ({ ...c, markDone: e.target.checked }))} />
+                </label>
+              </div>
+            )}
+          </section>
+        )}
         <p className="mx-auto mt-5 max-w-sm text-center text-[11px] text-stone-600 dark:text-stone-400">Pozycje trafiają wyłącznie do Twoich kategorii z Budżetu. Zmiana kategorii przy pozycji jest zapamiętywana i użyta przy kolejnych paragonach.</p>
       </div>
       <footer className="border-t border-stone-300 bg-white px-4 py-3 dark:border-white/10 dark:bg-neutral-900">
