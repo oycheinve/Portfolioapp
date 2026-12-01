@@ -119,6 +119,9 @@ export function AccountFormModal({ form, setForm, types = INVEST_ACCOUNT_TYPES }
               <Field label="Oprocentowanie (% w skali roku)">
                 <Input type="number" step="0.01" value={form.interestRate ?? ''} onChange={(e) => setForm({ ...form, interestRate: e.target.value })} />
               </Field>
+              <Field label="Koniec oprocentowania promocyjnego" hint="opcjonalnie – przypomnienie 7 dni wcześniej">
+                <Input type="date" value={form.promoUntil || ''} onChange={(e) => setForm({ ...form, promoUntil: e.target.value })} aria-label="Koniec oprocentowania promocyjnego" />
+              </Field>
               <Field label="Kapitalizacja">
                 <Select value={form.capitalization || 'MONTHLY'} onChange={(e) => setForm({ ...form, capitalization: e.target.value })}>
                   {Object.values(CAPITALIZATION).map((c) => (

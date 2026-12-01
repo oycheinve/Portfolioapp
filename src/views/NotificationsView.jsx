@@ -69,7 +69,7 @@ export default function NotificationsView() {
   }, []);
 
   const save = (patch) => {
-    const next = { ...prefs, ...patch, tasks: { ...prefs.tasks, ...(patch.tasks || {}) }, news: { ...prefs.news, ...(patch.news || {}) }, prices: { ...prefs.prices, ...(patch.prices || {}) }, articles: { ...(prefs.articles || {}), ...(patch.articles || {}) }, weekly: { ...(prefs.weekly || {}), ...(patch.weekly || {}) }, monthly: { ...(prefs.monthly || {}), ...(patch.monthly || {}) } };
+    const next = { ...prefs, ...patch, tasks: { ...prefs.tasks, ...(patch.tasks || {}) }, news: { ...prefs.news, ...(patch.news || {}) }, prices: { ...prefs.prices, ...(patch.prices || {}) }, articles: { ...(prefs.articles || {}), ...(patch.articles || {}) }, weekly: { ...(prefs.weekly || {}), ...(patch.weekly || {}) }, monthly: { ...(prefs.monthly || {}), ...(patch.monthly || {}) }, deadlines: { ...(prefs.deadlines || {}), ...(patch.deadlines || {}) } };
     setPrefs(next);
     writeNotifySettings(next);
     if (pushSub && userId) syncPushSubscription(userId, next, watch).catch((e) => actions.notify(`Powiadomienia z serwera: ${e.message}`, 'warn'));
@@ -227,6 +227,27 @@ export default function NotificationsView() {
             <Switch on={prefs.monthly?.on !== false} onChange={(v) => save({ monthly: { on: v } })} label="Powiadomienie o podsumowaniu miesiąca" disabled={!ready} />
           </div>
           <p className="text-[11px] text-stone-500 dark:text-stone-400">Od {SUMMARY_HOUR}:00. Np. „FinTrack 📊 – 🗓️ Koniec tygodnia! Zajrzyj do przeglądu tygodnia…” (otwiera Portfel z przeglądem tygodnia) i „📅 Ostatni dzień miesiąca (listopad)! Uzupełnij wydatki w Budżecie – jutro czeka podsumowanie miesiąca…” (otwiera Budżet). Raz w tygodniu / raz w miesiącu.</p>
+        </div>
+      </Card>
+
+      <Card title="Terminy i daty graniczne" subtitle="Z serwera (Web Push), raz dziennie od 10:00 – bez powtórzeń" icon={CalendarCheck2}>
+        <div className="space-y-3 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-stone-700 dark:text-stone-200">Alerty terminów</span>
+            <Switch on={prefs.deadlines?.on !== false} onChange={(v) => save({ deadlines: { on: v } })} label="Alerty terminów" disabled={!ready} />
+          </div>
+          {[
+            ['savings', 'Koniec promocji na koncie oszczędnościowym (7 dni wcześniej)'],
+            ['bonds', 'Wykup obligacji skarbowych (7 dni wcześniej)'],
+            ['ike', 'Niewykorzystany limit IKE / IKZE (listopad–grudzień, co 2 tyg.)'],
+            ['pit', 'PIT-38 dla kont z odroczonym podatkiem Belki (marzec–kwiecień)'],
+          ].map(([k, label]) => (
+            <div key={k} className={`flex items-center justify-between gap-3 pl-3 ${prefs.deadlines?.on === false ? 'opacity-50' : ''}`}>
+              <span className="text-xs text-stone-600 dark:text-stone-300">{label}</span>
+              <Switch on={prefs.deadlines?.[k] !== false} onChange={(v) => save({ deadlines: { [k]: v } })} label={label} disabled={!ready || prefs.deadlines?.on === false} />
+            </div>
+          ))}
+          <p className="text-[11px] text-stone-500 dark:text-stone-400">Daty z Twoich danych: koniec promocji – w ustawieniach konta oszczędnościowego; wykup – z daty zakupu i serii obligacji; limity IKE / IKZE – z wpłat w bieżącym roku.</p>
         </div>
       </Card>
 

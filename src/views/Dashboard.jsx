@@ -6,6 +6,7 @@ import { ACCOUNT_TYPES } from '../lib/constants.js';
 import { formatPLN, formatPercent, signClass } from '../lib/format.js';
 import { Badge, Button, Card, EmptyState } from '../components/ui.jsx';
 import NetWorthPanel from '../components/dashboard/NetWorthPanel.jsx';
+import MonthCloseCard from '../components/dashboard/MonthCloseCard.jsx';
 import QuickStatsPanel from '../components/dashboard/QuickStatsPanel.jsx';
 import PassiveIncomeTile from '../components/dashboard/PassiveIncomeTile.jsx';
 
@@ -39,6 +40,7 @@ export default function Dashboard({ onNavigate }) {
 
   return (
     <div className="space-y-3 sm:space-y-5">
+      <MonthCloseCard onNavigate={onNavigate} auto />
       <QuickStatsPanel />
       <NetWorthPanel valuation={valuation} compact />
       <PassiveIncomeTile onNavigate={onNavigate} />

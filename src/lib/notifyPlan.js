@@ -24,7 +24,10 @@ export const DEFAULT_PREFS = {
   articles: { on: false }, // nowy artykuł w Newsach (spółki z portfela + Twoje frazy) – co godzinę, poza nocą
   weekly: { on: true }, // niedziela wieczorem (od SUMMARY_HOUR) – przegląd tygodnia
   monthly: { on: true }, // ostatni dzień miesiąca wieczorem – podsumowanie miesiąca (budżet, portfel)
+  // Daty graniczne (src/lib/deadlines.js): koniec promocji KO, limit IKE / IKZE (lis–gru), wykup obligacji, PIT (mar–kwi)
+  deadlines: { on: true, savings: true, ike: true, bonds: true, pit: true },
 };
+export const DEADLINES_HOUR = 10; // alerty terminów – raz dziennie od 10:00 (do 20:59)
 export const SUMMARY_HOUR = 19; // podsumowania tygodnia / miesiąca: od 19:00 do 22:59
 
 // Ustawienia z zapisu (także starszego formatu { enabled, taskHour }) z poprawnymi wartościami domyślnymi
@@ -46,6 +49,13 @@ export function normalizePrefs(raw = {}) {
     articles: { on: !!r.articles?.on },
     weekly: { on: r.weekly ? r.weekly.on !== false : true },
     monthly: { on: r.monthly ? r.monthly.on !== false : true },
+    deadlines: {
+      on: r.deadlines ? r.deadlines.on !== false : true,
+      savings: r.deadlines?.savings !== false,
+      ike: r.deadlines?.ike !== false,
+      bonds: r.deadlines?.bonds !== false,
+      pit: r.deadlines?.pit !== false,
+    },
   };
 }
 
@@ -135,6 +145,7 @@ export function dueKinds(prefs, clock, lastSent = {}) {
   const evening = clock.hour >= SUMMARY_HOUR && clock.hour < 23;
   if (p.weekly.on && evening && isSunday(clock.day) && lastSent.weekly !== clock.day) out.push('weekly');
   if (p.monthly.on && evening && isLastDayOfMonth(clock.day) && lastSent.monthly !== clock.day) out.push('monthly');
+  if (p.deadlines.on && clock.hour >= DEADLINES_HOUR && clock.hour < 21 && lastSent.deadlines !== clock.day) out.push('deadlines');
   return out;
 }
 

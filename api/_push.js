@@ -12,6 +12,8 @@ import { parseYahooChart } from '../src/lib/prices.js';
 import { quoteDayChangePct } from '../src/lib/engine.js';
 import { articlesMessage, dueKinds, monthlySummaryMessage, weeklySummaryMessage, freshArticles, localClock, quietHour, newsDigest, newsDigestMessage, normalizePrefs, previousDay, priceAlertMessage, priceAlerts, tasksReminderMessage, unfinishedDailyTasks } from '../src/lib/notifyPlan.js';
 
+import { deadlinesMessage, dueDeadlines } from '../src/lib/deadlines.js';
+
 const MAX_TOPICS = 30; // spółki z portfela (do 15) + Twoje frazy z Newsów
 
 export function pushConfig() {
@@ -70,6 +72,12 @@ async function loadDailyTasks(sb, userId) {
     tasks: (t.data || []).map((r) => ({ id: r.id, title: r.title, isRecurring: r.is_recurring, day: r.day, archivedDay: r.archived_day })),
     logs: (l.data || []).map((r) => ({ taskId: r.task_id, day: r.day })),
   };
+}
+
+// Dane portfela użytkownika (portfolios.data) – alerty terminów; brak wiersza – brak alertów
+async function loadPortfolio(sb, userId) {
+  const { data, error } = await sb.from('portfolios').select('data').eq('user_id', userId).maybeSingle();
+  return error ? null : data?.data || null;
 }
 
 async function loadNews(watch) {
@@ -139,6 +147,8 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
   if (error) throw new Error(error.message);
   const report = [];
   const taskCache = new Map();
+  const stateCache = new Map();
+  const loadState = loaders.loadPortfolio || ((userId) => loadPortfolio(sb, userId));
   for (const sub of subs || []) {
     const prefs = normalizePrefs(sub.prefs);
     if (!prefs.enabled) continue;
@@ -165,6 +175,12 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
         msg = weeklySummaryMessage();
       } else if (kind === 'monthly') {
         msg = monthlySummaryMessage(clock.day);
+      } else if (kind === 'deadlines') {
+        // Daty graniczne (0 tokenów): jeden odczyt portfela na użytkownika w przebiegu, deduplikacja w last_sent
+        if (!stateCache.has(sub.user_id)) stateCache.set(sub.user_id, await loadState(sub.user_id));
+        const { alerts, sent } = dueDeadlines(stateCache.get(sub.user_id) || {}, clock.day, lastSent.deadlineKeys || {}, prefs.deadlines);
+        lastSent.deadlineKeys = sent;
+        msg = deadlinesMessage(alerts);
       } else if (kind === 'articles') {
         const { topics, items } = await loadNewsFn(sub.watch);
         const { fresh, state } = freshArticles(items, topics, lastSent.articles, now);
