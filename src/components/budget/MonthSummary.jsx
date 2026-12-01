@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import { generateMonthSummary, monthStats, readBudgetAi, writeBudgetAi } from '../../lib/budgetAi.js';
 import { formatPLN } from '../../lib/format.js';
-import { BetaBadge } from '../ui.jsx';
 
 // Poprzedni miesiąc w Budżecie: „Wyświetl podsumowanie miesięczne od AI” – statystyki + analiza AI (z archiwum,
 // a gdy jej brak – wygenerowanie na żądanie). Kropka „nowe”, gdy podsumowanie powstało automatycznie i nie było oglądane.
@@ -53,7 +52,6 @@ export default function MonthSummary({ month, label }) {
             <Sparkles size={18} className="text-violet-600 dark:text-violet-300" />
             <h2 className="min-w-0 flex-1 truncate text-base font-semibold">
               Podsumowanie: {label}
-              <BetaBadge />
             </h2>
             <button type="button" onClick={() => setOpen(false)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-white/5" aria-label="Zamknij podsumowanie">
               <X size={18} />

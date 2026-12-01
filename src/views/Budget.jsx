@@ -63,7 +63,7 @@ export default function BudgetView() {
           <Icon size={16} className="pointer-events-none shrink-0" />
           <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Rodzaj budżetu" className="h-full cursor-pointer appearance-none bg-transparent pr-6 pl-2 text-sm font-semibold outline-none [&>option]:text-neutral-900">
             <option value="monthly">Budżet Miesięczny</option>
-            <option value="trips">Budżet Wakacyjny (BETA)</option>
+            <option value="trips">Budżet Wakacyjny</option>
           </select>
           <ChevronDown size={16} className="pointer-events-none absolute right-3 shrink-0" />
         </label>

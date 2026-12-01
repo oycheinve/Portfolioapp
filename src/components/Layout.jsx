@@ -4,9 +4,9 @@ import { useApp } from '../state/AppContext.jsx';
 import { formatDateTime } from '../lib/format.js';
 import { computeAllocation } from '../lib/allocation.js';
 import { useNotificationScheduler } from '../state/useNotificationScheduler.js';
-import { BetaBadge } from './ui.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import OnboardingTour from './OnboardingTour.jsx';
+import { refreshOwner } from '../lib/owner.js';
 
 // mobile: true = zakładka w dolnym pasku na telefonie; pozostałe w arkuszu „Więcej”
 // hidden: true = tymczasowo ukryta we wszystkich menu (widok i adres #/… nadal działają, kod bez zmian)
@@ -28,8 +28,8 @@ export const NAV_ITEMS = [
   { id: 'news', label: 'Newsy', longLabel: 'Newsy', icon: Newspaper, mobile: true },
   { id: 'goals', label: 'Cele', longLabel: 'Cele roczne', icon: Target },
   // Cash Flow Forecast – sekcja zakładki Dywidendy (#/dividends/cashflow)
-  { id: 'cashflow', label: 'Cash Flow', longLabel: 'Cash Flow Forecast', icon: Waves, beta: true, hidden: true },
-  { id: 'alternatives', label: 'Surowce i Krypto', longLabel: 'Surowce i Krypto', icon: Gem, beta: true },
+  { id: 'cashflow', label: 'Cash Flow', longLabel: 'Cash Flow Forecast', icon: Waves, hidden: true },
+  { id: 'alternatives', label: 'Surowce i Krypto', longLabel: 'Surowce i Krypto', icon: Gem },
   { id: 'shopping', label: 'Zakupy', longLabel: 'Listy zakupów', icon: ShoppingCart, mobile: true },
   { id: 'settings', label: 'Ustawienia', longLabel: 'Konta i ustawienia', icon: Settings, topbar: true },
 ];
@@ -97,6 +97,11 @@ function CloudStatus({ onNavigate }) {
 
 export function Layout({ view, onNavigate, children }) {
   const { state, actions, refreshing, cloud } = useApp();
+  // Właściciel aplikacji: serwer sprawdza konto (OWNER_EMAIL tylko na serwerze) – w aplikacji wyłącznie flaga isOwner
+  const ownerUserId = cloud?.enabled ? cloud.user?.id || null : null;
+  useEffect(() => {
+    refreshOwner(ownerUserId);
+  }, [ownerUserId]);
   // Moduły wyłączone w Ustawieniach → Aplikacja i dane → Widoczne moduły – znikają z menu (Pulpit i Ustawienia zawsze widoczne)
   const moduleOn = (n) => !isModuleHidden(state.settings, n.id);
   useNotificationScheduler(state, cloud?.enabled ? cloud.user?.id : null);
@@ -250,7 +255,6 @@ export function Layout({ view, onNavigate, children }) {
               >
                 <Icon size={18} />
                 {navLabel(item, state.settings)}
-                {item.beta && <BetaBadge />}
                 {badges[item.id] && (
                   <span
                     className="ml-auto rounded-full bg-red-600 px-1.5 text-[10px] leading-4 font-semibold text-white"
@@ -283,7 +287,6 @@ export function Layout({ view, onNavigate, children }) {
           </div>
           <h1 data-tour="page-title" className="truncate text-base font-semibold">
             {navLabel(current, state.settings)}
-            {current?.beta && <BetaBadge />}
           </h1>
           <div className="ml-auto flex items-center gap-2">
             {!online && (
@@ -389,7 +392,6 @@ export function Layout({ view, onNavigate, children }) {
                     </span>
                     <span className="min-w-0">
                       {navLabel(item, state.settings).replace(/\//g, '/\u200b')}
-                      {item.beta && <BetaBadge />}
                     </span>
                     {badges[item.id] && <span className="absolute top-2 right-2.5 rounded-full bg-red-600 px-1.5 text-[10px] leading-4 font-semibold text-white">{badges[item.id]}</span>}
                   </button>

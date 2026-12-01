@@ -3,7 +3,7 @@ import { Check, Gem, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { ALT_ASSETS, altSettings, purchaseStats, purchaseTotalPLN } from '../../lib/alternatives.js';
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
-import { BetaBadge, Button, Card, Field, IconButton, Input, Segmented } from '../ui.jsx';
+import { Button, Card, Field, IconButton, Input, Segmented } from '../ui.jsx';
 
 const qtyFmt = (v, digits) => (Number(v) || 0).toLocaleString('pl-PL', { maximumFractionDigits: digits });
 const money = (v, ccy) => `${(Number(v) || 0).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${ccy === 'USD' ? '$' : 'zł'}`;
@@ -47,7 +47,6 @@ export default function AltPurchasesCard() {
       title={
         <>
           Zakupy surowców i krypto
-          <BetaBadge />
         </>
       }
       summary={`${purchases.length} zakupów · średnie ceny nabycia w module Surowce i Krypto`}

@@ -4,7 +4,7 @@ import { useApp } from '../../state/AppContext.jsx';
 import { PREFS_CHANGED_EVENT } from '../../lib/budget.js';
 import { WEEKLY_KEY, generateWeeklyReview, periodLabel, readWeekly, reviewSunday, weekLabel } from '../../lib/weeklyReview.js';
 import { formatPLN, formatPercent, signClass } from '../../lib/format.js';
-import { BetaBadge, Card } from '../ui.jsx';
+import { Card } from '../ui.jsx';
 
 // Pulpit → Przegląd tygodnia (AI): ostatni zapisany przegląd; „Wygeneruj teraz” – za ostatnie 7 dni (1 zapytanie)
 export default function WeeklyReviewCard() {
@@ -41,7 +41,6 @@ export default function WeeklyReviewCard() {
       title={
         <>
           Przegląd tygodnia
-          <BetaBadge />
         </>
       }
       subtitle={entry ? `${periodLabel(entry.period) || `Tydzień ${weekLabel(key)}`}${current ? '' : ' (poprzedni tydzień)'}` : 'Komentarz AI do minionego tygodnia – w niedzielę'}

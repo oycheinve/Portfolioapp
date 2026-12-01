@@ -17,6 +17,7 @@ import { fixedDividendPlan } from '../lib/dividendFacts.js';
 import { runDividendSync } from '../lib/dividendSync.js';
 import { MARKET_OPEN_MIN, isWarsawMarketOpen, mayAutoFetch, warsawClock } from '../lib/marketHours.js';
 import { useCloudSync } from './useCloudSync.js';
+import { exportCloudData, importCloudData } from '../lib/cloudBackup.js';
 
 const AppContext = createContext(null);
 
@@ -40,6 +41,22 @@ function restoreUiPrefs(uiPrefs) {
     }
   } catch {
     // brak localStorage – ustawienia widoków pozostaną domyślne
+  }
+}
+
+// Tabele Supabase z kopii (zadania, zakupy, profil właściciela) – po przywróceniu stanu; komunikat z wynikiem
+let restoreNotify = null;
+async function restoreCloud(part) {
+  const has = (part.cloudTables && Object.keys(part.cloudTables).length) || part.ownerProfile;
+  if (!has) return;
+  try {
+    const r = await importCloudData(part);
+    const n = Object.values(r.restored).reduce((a, b) => a + b, 0);
+    const parts = [n ? `zadania i listy zakupów: ${n} wpisów` : '', r.profile ? 'Mój Profil i Strategia' : ''].filter(Boolean);
+    if (parts.length) restoreNotify?.(`Przywrócono z kopii: ${parts.join(', ')} – odśwież widok Zadań / Zakupów`, 'success');
+    if (r.skipped.length) restoreNotify?.(`Pominięto przy przywracaniu: ${r.skipped.join('; ')}`, 'warn');
+  } catch (e) {
+    restoreNotify?.(`Nie przywrócono tabel z chmury: ${e.message}`, 'warn');
   }
 }
 
@@ -177,6 +194,7 @@ export function AppProvider({ children, cloud = null }) {
   }, [toast]);
 
   const notify = useCallback((message, type = 'info') => setToast({ message, type, id: Date.now() }), []);
+  restoreNotify = notify;
 
   // silent – odświeżenie automatyczne (przy wejściu do aplikacji); komunikat o źródle kursów pokazywany zawsze
   // Trwające pobieranie trzymane w pamięci (nie w zapisywanym stanie) – zamknięcie aplikacji w trakcie nie blokuje
@@ -341,7 +359,9 @@ export function AppProvider({ children, cloud = null }) {
       resetEmpty: () => dispatch({ type: 'RESET_EMPTY' }),
       refreshInflation,
       clearHistory: (opts = {}) => dispatch({ type: 'CLEAR_HISTORY', payload: { ...opts, today: isoDay(new Date()) } }),
-      exportState: () => {
+      // Kopia: stan portfela + ustawienia widoków (uiPrefs) + tabele Supabase użytkownika (zadania, zakupy) i profil
+      // właściciela (src/lib/cloudBackup.js); stan i uiPrefs zbierane od razu, tabele – asynchronicznie
+      exportState: async () => {
         const s = stateRef.current;
         const now = new Date();
         const stamp = `${isoDay(now)}_${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`;
@@ -356,10 +376,18 @@ export function AppProvider({ children, cloud = null }) {
         } catch {
           // brak localStorage – kopia bez ustawień widoków
         }
+        let cloudData = {};
+        try {
+          cloudData = await exportCloudData();
+        } catch {
+          // bez tabel z chmury – kopia stanu i ustawień
+        }
+        const cloudCounts = Object.fromEntries(Object.entries(cloudData.cloudTables || {}).map(([t, rows]) => [t, rows.length]));
         const payload = {
           ...s,
           uiPrefs,
-          meta: { ...s.meta, exportedAt: now.toISOString(), app: 'portfolioapp', schemaVersion: STATE_VERSION, counts },
+          ...cloudData,
+          meta: { ...s.meta, exportedAt: now.toISOString(), app: 'portfolioapp', schemaVersion: STATE_VERSION, counts: { ...counts, ...cloudCounts } },
         };
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -375,10 +403,11 @@ export function AppProvider({ children, cloud = null }) {
       },
       // Etap 6: import z już sprawdzonego obiektu (podgląd i walidacja w Ustawieniach)
       importRaw: (raw) => {
-        const { uiPrefs, ...data } = raw || {};
+        const { uiPrefs, cloudTables, ownerProfile, ...data } = raw || {};
         dispatch({ type: 'IMPORT_STATE', payload: data });
         restoreUiPrefs(uiPrefs);
         notify('Przywrócono dane z kopii zapasowej', 'success');
+        restoreCloud({ cloudTables, ownerProfile });
       },
       importState: async (file) => {
         try {
@@ -389,10 +418,11 @@ export function AppProvider({ children, cloud = null }) {
             notify(`Import odrzucony: ${errors.join(' ')}`, 'error');
             return false;
           }
-          const { uiPrefs, ...data } = raw;
+          const { uiPrefs, cloudTables, ownerProfile, ...data } = raw;
           dispatch({ type: 'IMPORT_STATE', payload: data });
           restoreUiPrefs(uiPrefs);
           notify('Przywrócono dane z kopii zapasowej', 'success');
+          restoreCloud({ cloudTables, ownerProfile });
           return true;
         } catch (e) {
           notify(`Nie udało się odczytać pliku: ${e.message}`, 'error');

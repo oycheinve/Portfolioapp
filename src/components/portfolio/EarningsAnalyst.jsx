@@ -12,7 +12,7 @@ import { chartChrome, seriesColor } from '../../lib/colors.js';
 import { findProfile, hasContent, profileContext, profileKpis, readProfiles } from '../../lib/companyProfiles.js';
 import { applyExtras, applySeed, availableSeeds, upgradeSeed } from '../../lib/earningsSeed.js';
 import { formatDate } from '../../lib/format.js';
-import { BetaBadge, Card, ChartTooltip } from '../ui.jsx';
+import { Card, ChartTooltip } from '../ui.jsx';
 import { Legend } from '../charts/chartUtils.jsx';
 
 const VERDICT = {
@@ -290,7 +290,6 @@ export default function EarningsAnalyst() {
       title={
         <>
           Analityk wyników spółek
-          <BetaBadge />
         </>
       }
       subtitle="Wklej wyniki, zrzut lub raport PDF – kluczowe wskaźniki branży i własna historia spółek"

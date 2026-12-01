@@ -5,16 +5,10 @@ import { isoDay } from '../../lib/engine.js';
 import { cushionBase, cushionProjection, cushionWeights } from '../../lib/cashflow.js';
 import { seriesColor } from '../../lib/colors.js';
 import { formatPLN } from '../../lib/format.js';
-import { BetaBadge, Card, Field, Input, Segmented, Slider } from '../ui.jsx';
+import { Card, Field, Input, Segmented, Slider } from '../ui.jsx';
 
 const pct1 = (v) => (v === null || !Number.isFinite(v) ? '—' : `${(v * 100).toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
 const pp = (v) => `${v > 0 ? '+' : ''}${v.toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pp`;
-const beta = (text) => (
-  <>
-    {text}
-    <BetaBadge />
-  </>
-);
 const useGoal = () => {
   const { state, actions } = useApp();
   const goal = state.settings.safeGoal || {};
@@ -37,7 +31,7 @@ export function CushionWeightsCard() {
   const summary = hasTarget ? `cel ${wTarget}% / ${100 - wTarget}% · teraz ${pct1(w.current)} obligacji${w.deviationPp !== null ? ` (${pp(w.deviationPp)})` : ''}` : `teraz ${pct1(w.current)} obligacji / ${w.current === null ? '—' : pct1(1 - w.current)} KO · bez wag`;
 
   return (
-    <Card collapsible storageKey="fintrack-safe-open-weights" title={beta('Struktura i wagi poduszki')} summary={summary} subtitle="Docelowy podział: obligacje skarbowe vs konto oszczędnościowe (suma 100%)" icon={PieChart}>
+    <Card collapsible storageKey="fintrack-safe-open-weights" title={'Struktura i wagi poduszki'} summary={summary} subtitle="Docelowy podział: obligacje skarbowe vs konto oszczędnościowe (suma 100%)" icon={PieChart}>
       <Slider label="Obligacje skarbowe – udział docelowy" value={wTarget} onChange={(v) => set({ weightBonds: Math.round(v) })} min={0} max={100} step={5} unit="%" hint={`Konto oszczędnościowe: ${100 - wTarget}%`} accent={cB} />
       {!hasTarget && <p className="mt-1 text-[11px] text-stone-500 dark:text-stone-400">Wagi nie są jeszcze ustawione – przesuń suwak, aby zapisać cel.</p>}
       {hasTarget && (
@@ -121,7 +115,7 @@ export function CushionGrowthCard() {
   const summary = `${growthText} · ${target > 0 ? (capYear === 0 ? 'cel osiągnięty – kapitał stoi' : capYear ? `cel w ${capYear}. roku` : `za ${years} lat ${formatPLN(proj.rows.at(-1).value)}`) : 'bez celu (brak limitu)'}`;
 
   return (
-    <Card collapsible storageKey="fintrack-safe-open-growth" title={beta('Wzrost poduszki i limit do celu')} summary={summary} subtitle="Założony roczny wzrost ponad odsetki – wartość rośnie najwyżej do celu" icon={TrendingUp}>
+    <Card collapsible storageKey="fintrack-safe-open-growth" title={'Wzrost poduszki i limit do celu'} summary={summary} subtitle="Założony roczny wzrost ponad odsetki – wartość rośnie najwyżej do celu" icon={TrendingUp}>
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <div className="mb-1 text-[11px] font-medium text-stone-500 dark:text-stone-400">Wzrost ponad odsetki</div>

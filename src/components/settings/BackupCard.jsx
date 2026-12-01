@@ -3,9 +3,29 @@ import { AlertTriangle, CheckCircle2, Database, Download, FileUp, RotateCcw, Shi
 import { useApp } from '../../state/AppContext.jsx';
 import { COLLECTIONS } from '../../state/schema.js';
 import { collectionLabel, validateBackup } from '../../lib/backup.js';
+import { CLOUD_TABLE_LABELS } from '../../lib/cloudBackup.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Badge, Button, Card, Modal, Toggle } from '../ui.jsx';
 import ClearHistoryButton from './ClearHistoryButton.jsx';
+
+// Dane poza stanem portfela: klucze ustawień (budżet, paragony, analizy…), tabele Supabase (zadania, zakupy), profil
+const PREF_GROUPS = [
+  ['wealth-app-budget-v1', 'budżet'],
+  ['wealth-app-receipts-v1', 'paragony'],
+  ['wealth-app-shopping-v1', 'zakupy (lokalnie)'],
+  ['wealth-app-daily-tasks-v1', 'zadania (lokalnie)'],
+  ['wealth-app-company-profiles-v1', 'profile spółek'],
+  ['wealth-app-earnings-v1', 'analizy wyników'],
+  ['wealth-app-earnings-history-v1', 'historia spółek'],
+];
+function extrasOf(raw) {
+  if (!raw || typeof raw !== 'object') return [];
+  const prefs = raw.uiPrefs && typeof raw.uiPrefs === 'object' ? raw.uiPrefs : {};
+  const out = PREF_GROUPS.filter(([k]) => typeof prefs[k] === 'string' && prefs[k].length > 2).map(([, l]) => l);
+  for (const [t, rows] of Object.entries(raw.cloudTables || {})) if (Array.isArray(rows) && rows.length) out.push(`${CLOUD_TABLE_LABELS[t] || t}: ${rows.length}`);
+  if (raw.ownerProfile) out.push('Mój Profil i Strategia');
+  return out;
+}
 
 function daysSince(iso) {
   if (!iso) return null;
@@ -32,8 +52,8 @@ export default function BackupCard() {
     }
   };
 
-  const doImport = () => {
-    if (backupFirst) actions.exportState();
+  const doImport = async () => {
+    if (backupFirst) await actions.exportState();
     // Dane po naprawie rekordów (wartości domyślne dla brakujących pól)
     actions.importRaw(preview.report?.data || preview.raw);
     setPreview(null);
@@ -98,6 +118,7 @@ export default function BackupCard() {
             {collectionLabel(c)}: <strong className="tabular">{state[c]?.length || 0}</strong>
           </span>
         ))}
+        <span>Oraz: budżet, paragony, zakupy, zadania (także z konta w chmurze), profile spółek, historia analiz i ustawienia widoków</span>
         <span>
           Rozmiar ≈ <strong>{(size / 1024).toFixed(0)} KB</strong>
         </span>
@@ -170,6 +191,7 @@ export default function BackupCard() {
                   ))}
                 </div>
                 {r.info.accounts.length > 0 && <div className="mt-2 text-xs text-stone-500">Konta: {r.info.accounts.join(', ')}</div>}
+                {extrasOf(preview.raw).length > 0 && <div className="mt-2 text-xs text-stone-500">Również w kopii: {extrasOf(preview.raw).join(' · ')}</div>}
               </div>
             )}
             {r.ok && <Toggle checked={backupFirst} onChange={setBackupFirst} label="Najpierw pobierz kopię obecnych danych" description="Zalecane – import zastępuje cały obecny stan" />}

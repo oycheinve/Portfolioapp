@@ -5,7 +5,6 @@ import { applyDeposits, applyMemory, assignBudgetRows, itemShare, cacheReceipt, 
 import { requestReceipt } from '../../lib/newsAi.js';
 import { PENDING_RECEIPT_EVENT, beginJob, endJob, isNetworkDrop, takePendingReceipt } from '../../lib/aiJobs.js';
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
-import { BetaBadge } from '../ui.jsx';
 
 const inputCls = 'h-9 min-w-0 rounded-lg border border-stone-200 bg-white px-2 text-sm outline-none focus:border-blue-500 dark:border-white/10 dark:bg-neutral-800';
 const named = (rows) => rows.filter((r) => String(r.name || '').trim());
@@ -114,7 +113,6 @@ export function ReceiptScanner({ rows, onSave, month }) {
         {busy ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />} {busy || 'Skanuj paragon'}
         {!busy && (
           <span className="hidden sm:inline">
-            <BetaBadge />
           </span>
         )}
       </button>
@@ -370,7 +368,6 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
         <Receipt size={18} className="text-blue-600 dark:text-blue-400" />
         <h2 className="min-w-0 flex-1 truncate text-base font-semibold">
           {title}
-          <BetaBadge />
         </h2>
         {canSplit && (
           <button

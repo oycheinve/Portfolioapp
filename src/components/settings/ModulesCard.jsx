@@ -1,7 +1,7 @@
 import { Layers, LayoutGrid, PiggyBank, ScanLine } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { TOGGLEABLE_MODULES, navLabel } from '../Layout.jsx';
-import { BetaBadge, Card, Toggle } from '../ui.jsx';
+import { Card, Toggle } from '../ui.jsx';
 
 // Personalizacja: widoczność modułów w menu (zapis w ustawieniach użytkownika – Supabase przez user_id i localStorage)
 // oraz tryb weryfikacji paragonów (podgląd i potwierdzenie albo zapis automatyczny w tle)// Ustawienia (podział na sekcje): widoczność modułów · porządkowanie list · budżet · paragony. Domyślny eksport
@@ -38,7 +38,6 @@ export function ModulesVisibilityCard() {
                 label={
                   <span className="inline-flex items-center gap-1.5">
                     <Icon size={15} className="text-stone-400" /> {navLabel(n, state.settings)}
-                    {n.beta && <BetaBadge />}
                   </span>
                 }
               />
@@ -106,7 +105,7 @@ export function ReceiptsOptionsCard() {
   const hidden = TOGGLEABLE_MODULES.filter((n) => modules[n.id] === false).length;
   return (
     <>
-      <Card title={<>Skanowanie paragonów<BetaBadge /></>} subtitle="Podgląd przed zapisem" icon={ScanLine}>
+      <Card title={<>Skanowanie paragonów</>} subtitle="Podgląd przed zapisem" icon={ScanLine}>
         <Toggle
           checked={receiptReview}
           onChange={(v) => actions.updateSettings({ receiptReview: v })}

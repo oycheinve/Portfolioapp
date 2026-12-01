@@ -11,6 +11,7 @@ import { seriesColor } from '../lib/colors.js';
 import { formatNumber, formatPLN, formatPercent } from '../lib/format.js';
 import { Button, Card, Segmented, Slider, Toggle } from '../components/ui.jsx';
 import FireProjectionChart from '../components/fire/FireProjectionChart.jsx';
+import { useOwnerFinance } from '../lib/owner.js';
 import { PassiveIncomeCard } from '../components/bonds/SavingsSection.jsx';
 
 const MONTHS = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
@@ -215,6 +216,7 @@ export default function FireView({ onNavigate }) {
             hint={fire.includeOtherAssets ? `w tym nieruchomości/inne ${formatPLN(current.other)}` : 'inwestycje i gotówka (bez nieruchomości)'}
           />
         </div>
+        <OwnerFireLine value={current.value} contribution={Number(fire.monthlyContribution) || 0} />
       </section>
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -280,6 +282,22 @@ function SubProgress({ icon: Icon, label, current, target, value, color, hint })
       </div>
       {hint && <div className="mt-0.5 truncate text-[11px] text-stone-500">{hint}</div>}
     </div>
+  );
+}
+
+// Tylko właściciel: koszty życia i zarobki netto z „Mój Profil i Strategia” (jedno źródło prawdy) – kapitał FIRE
+// wg reguły 4% (25 × roczne koszty) i stopa oszczędności; dla innych kont nic się nie wyświetla
+function OwnerFireLine({ value, contribution }) {
+  const { monthlyNetIncome: income, monthlyLivingCosts: costs } = useOwnerFinance();
+  if (!income && !costs) return null;
+  const fireNumber = costs ? costs * 12 * 25 : null;
+  const saved = income && costs ? income - costs : null;
+  return (
+    <p className="mt-3 rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-600 dark:bg-white/[0.04] dark:text-stone-300">
+      <span className="font-semibold">Mój Profil:</span>{' '}
+      {fireNumber ? `kapitał FIRE przy kosztach ${formatPLN(costs)} / mies. (reguła 4%): ${formatPLN(fireNumber, { compact: true })} – masz ${formatPercent(Math.min(9.99, value / fireNumber), { digits: 0 })}. ` : ''}
+      {saved !== null ? `Stopa oszczędności ${formatPercent(saved / income, { digits: 0 })} (${formatPLN(saved)} / mies.${contribution ? `; w symulacji wpłata ${formatPLN(contribution)}` : ''}).` : ''}
+    </p>
   );
 }
 

@@ -6,7 +6,7 @@ import { isoDay } from '../lib/engine.js';
 import { cashFlowForecast, cashFlowSeries, multiYearForecast, normSources, passiveCoverage, upcomingCashEvents } from '../lib/cashflow.js';
 import { chartChrome, seriesColor } from '../lib/colors.js';
 import { formatAxisPLN, formatDate, formatPLN } from '../lib/format.js';
-import { BetaBadge, Card, ChartTooltip, Field, Input, Segmented, Toggle } from '../components/ui.jsx';
+import { Card, ChartTooltip, Field, Input, Segmented, Toggle } from '../components/ui.jsx';
 import { Legend } from '../components/charts/chartUtils.jsx';
 import { plannedBudget } from '../components/bonds/SafeGoalCard.jsx';
 
@@ -36,12 +36,6 @@ function Mini({ label, value, sub, tone = '' }) {
     </div>
   );
 }
-const beta = (text) => (
-  <>
-    {text}
-    <BetaBadge />
-  </>
-);
 
 // Cash Flow Forecast (BETA): prognoza pasywnych przepływów na 12 miesięcy (dywidendy, odsetki z KO, obligacje) z wyborem
 // źródeł, pokrycie budżetu, wolna gotówka, nadchodzące wypłaty (90 dni), podatek Belki / oszczędność IKE oraz symulator
@@ -128,7 +122,7 @@ export default function CashFlowView() {
               <Waves size={18} />
             </span>
             <div className="min-w-0">
-              <h2 className="text-base font-semibold">{beta('Cash Flow Forecast')}</h2>
+              <h2 className="text-base font-semibold">{'Cash Flow Forecast'}</h2>
               <p className="text-xs text-stone-500 dark:text-stone-400">Pasywne przepływy – najbliższe 12 miesięcy ({formatDate(f.window.from)} – {formatDate(f.window.to)})</p>
             </div>
           </div>
@@ -153,7 +147,6 @@ export default function CashFlowView() {
               </button>
             );
           })}
-          <BetaBadge />
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -183,7 +176,7 @@ export default function CashFlowView() {
       </section>
 
       {/* Wykres: zakres i podstawa naliczania */}
-      <Card collapsible defaultOpen storageKey={openKey('chart')} title={beta('Wykres przepływów')} summary={`${rangeLabel} · ${formatPLN(chartTotal)} · średnio ${formatPLN(chartAvg)} / mies.`} icon={BarChart3}>
+      <Card collapsible defaultOpen storageKey={openKey('chart')} title={'Wykres przepływów'} summary={`${rangeLabel} · ${formatPLN(chartTotal)} · średnio ${formatPLN(chartAvg)} / mies.`} icon={BarChart3}>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented size="sm" value={chartRange} onChange={(v) => setPrefs({ chartRange: v })} ariaLabel="Zakres wykresu" options={[{ value: 'last12', label: 'Ostatnie 12 mies.' }, { value: 'next12', label: 'Kolejne 12 mies.' }, { value: 'calendar', label: 'Rok kalendarzowy' }]} />
           <Segmented size="sm" value={chartBasis} onChange={(v) => setPrefs({ chartBasis: v })} ariaLabel="Podstawa odsetek" options={[{ value: 'accrual', label: 'Naliczanie dzienne' }, { value: 'payout', label: 'Realne wypłaty' }]} />
@@ -216,7 +209,7 @@ export default function CashFlowView() {
       </Card>
 
       {/* Tabela miesiąc po miesiącu */}
-      <Card collapsible storageKey={openKey('months')} title={beta('Miesiąc po miesiącu')} summary={`${rows.filter((r) => r.value > 0).length} z 12 mies. z wpływami · ${f.events.length} wypłat`} icon={ListTree}>
+      <Card collapsible storageKey={openKey('months')} title={'Miesiąc po miesiącu'} summary={`${rows.filter((r) => r.value > 0).length} z 12 mies. z wpływami · ${f.events.length} wypłat`} icon={ListTree}>
         <ul className="divide-y divide-stone-100 rounded-xl border border-stone-100 dark:divide-white/5 dark:border-white/5" aria-label="Prognoza miesiąc po miesiącu">
           {rows.map((r) => {
             const isOpen = open.has(r.key);
@@ -256,7 +249,7 @@ export default function CashFlowView() {
       </Card>
 
       {/* Pokrycie wydatków */}
-      <Card collapsible defaultOpen storageKey={openKey('coverage')} title={beta('Pokrycie wydatków')} summary={budget ? `${pct(cov.fixed)} stałych kosztów · ${pct(cov.total)} budżetu` : 'uzupełnij plan w Budżecie'} subtitle="Dochód pasywny netto vs plan z modułu Budżet" icon={Scale}>
+      <Card collapsible defaultOpen storageKey={openKey('coverage')} title={'Pokrycie wydatków'} summary={budget ? `${pct(cov.fixed)} stałych kosztów · ${pct(cov.total)} budżetu` : 'uzupełnij plan w Budżecie'} subtitle="Dochód pasywny netto vs plan z modułu Budżet" icon={Scale}>
         {budget ? (
           <>
             <p className="text-sm text-stone-700 dark:text-stone-200">
@@ -301,7 +294,7 @@ export default function CashFlowView() {
       </Card>
 
       {/* Nadchodzące wypłaty – 90 dni */}
-      <Card collapsible storageKey={openKey('upcoming')} title={beta('Nadchodzące wypłaty')} summary={nextUp ? `${upcoming.length} w 90 dni · najbliższa ${formatDate(nextUp.date)} +${formatPLN(nextUp.net)}` : 'brak w 90 dni'} subtitle="Najbliższe 90 dni – kwoty netto" icon={CalendarClock}>
+      <Card collapsible storageKey={openKey('upcoming')} title={'Nadchodzące wypłaty'} summary={nextUp ? `${upcoming.length} w 90 dni · najbliższa ${formatDate(nextUp.date)} +${formatPLN(nextUp.net)}` : 'brak w 90 dni'} subtitle="Najbliższe 90 dni – kwoty netto" icon={CalendarClock}>
         {upcoming.length ? (
           <ol className="relative space-y-2 border-l border-stone-200 pl-4 dark:border-white/10" aria-label="Oś czasu wypłat">
             {upcoming.map((e, i) => (
@@ -325,7 +318,7 @@ export default function CashFlowView() {
       </Card>
 
       {/* Plan wpłat na IKE */}
-      <Card collapsible storageKey={openKey('ike')} title={beta('Wpłaty na IKE (XTB)')} summary={ikeSummary} subtitle="Tempo dopłat do IKE w symulatorze wieloletnim" icon={TrendingUp}>
+      <Card collapsible storageKey={openKey('ike')} title={'Wpłaty na IKE (XTB)'} summary={ikeSummary} subtitle="Tempo dopłat do IKE w symulatorze wieloletnim" icon={TrendingUp}>
         <div className="mb-1 text-[11px] font-medium text-stone-500 dark:text-stone-400">Wpłaty bazowe</div>
         <Segmented size="sm" value={ike.mode} onChange={(v) => setPrefs({ ikeMode: v })} ariaLabel="Metoda szacowania wpłat na IKE" options={[{ value: 'auto', label: 'Z historii wpłat' }, { value: 'manual', label: 'Wpisz ręcznie' }]} />
         {ike.mode === 'auto' ? (
@@ -343,7 +336,7 @@ export default function CashFlowView() {
           </div>
         )}
         <div className="mt-4 border-t border-stone-100 pt-3 dark:border-white/5">
-          <Toggle checked={ike.stepEnabled} onChange={(v) => setPrefs({ ikeStepEnabled: v })} label={beta('Próg zmiany wpłat (Granicznik)')} description="Skokowa zmiana miesięcznej wpłaty po wskazanej liczbie lat (dwuetapowy plan)." />
+          <Toggle checked={ike.stepEnabled} onChange={(v) => setPrefs({ ikeStepEnabled: v })} label={'Próg zmiany wpłat (Granicznik)'} description="Skokowa zmiana miesięcznej wpłaty po wskazanej liczbie lat (dwuetapowy plan)." />
           {ike.stepEnabled && (
             <div className="mt-3 grid grid-cols-2 gap-3">
               <Field label="Etap 1: przez (lat)" hint={`wpłata ${formatPLN(sim.base)} / mies.`}>
@@ -361,7 +354,7 @@ export default function CashFlowView() {
       </Card>
 
       {/* Symulator wieloletni (kula śnieżna) */}
-      <Card collapsible defaultOpen storageKey={openKey('snowball')} title={beta('Kula śnieżna')} summary={last ? `za ${yearsLabel(years)}: ${formatPLN(last.monthly)} / mies. · DRIP ${drip ? 'wł.' : 'wył.'} · kapitał ${formatPLN(last.capital)}` : ''} subtitle="Wieloletnia prognoza dochodu pasywnego netto" icon={Snowflake}>
+      <Card collapsible defaultOpen storageKey={openKey('snowball')} title={'Kula śnieżna'} summary={last ? `za ${yearsLabel(years)}: ${formatPLN(last.monthly)} / mies. · DRIP ${drip ? 'wł.' : 'wył.'} · kapitał ${formatPLN(last.capital)}` : ''} subtitle="Wieloletnia prognoza dochodu pasywnego netto" icon={Snowflake}>
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <div className="mb-1 text-[11px] font-medium text-stone-500 dark:text-stone-400">Horyzont</div>

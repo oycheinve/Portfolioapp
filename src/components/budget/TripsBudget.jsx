@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, Plane, Plus, Trash2, X } from 'lucide-react';
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
 import { makeTrip, readTrips, tripId, tripTotals, writeTrips } from '../../lib/trips.js';
-import { BetaBadge } from '../ui.jsx';
 
 const inputCls = 'h-9 min-w-0 rounded-lg border border-stone-200 bg-white px-2.5 text-sm outline-none focus:border-blue-500 dark:border-white/10 dark:bg-neutral-800';
 const btnPrimary = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950';
@@ -245,7 +244,7 @@ function TripDetail({ trip, onBack, onChange, onDelete }) {
         </ul>
       )}
       <p className="text-center text-[11px] text-stone-400">
-        Budżet wakacyjny <BetaBadge /> – zapis na Twoim koncie (urządzenie i chmura).
+        Budżet wakacyjny – zapis na Twoim koncie (urządzenie i chmura).
       </p>
     </div>
   );

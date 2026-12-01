@@ -4,7 +4,8 @@ import { useApp } from '../../state/AppContext.jsx';
 import { budgetTotals, monthKey, readBudget } from '../../lib/budget.js';
 import { safeGoalStats } from '../../lib/cashflow.js';
 import { formatPLN } from '../../lib/format.js';
-import { BetaBadge, Card, Field, Input } from '../ui.jsx';
+import { Card, Field, Input } from '../ui.jsx';
+import { ownerFinance, saveProfile, useOwner } from '../../lib/owner.js';
 
 const pct = (v) => `${(v * 100).toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const months = (m) => `${m.toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mies.`;
@@ -33,7 +34,13 @@ export default function SafeGoalCard({ value, yearlyIncomeNet }) {
   const num = (v) => (v === '' || v === null || v === undefined ? '' : Number(v));
   const target = Number(goal.target) || 0;
   const budget = useMemo(() => plannedBudget(), [state.settings]); // eslint-disable-line react-hooks/exhaustive-deps
-  const costs = Number(goal.monthlyCosts) > 0 ? Number(goal.monthlyCosts) : budget?.total || 0;
+  // Jedno źródło prawdy (właściciel): koszty życia z „Mój Profil i Strategia” – zmiana tutaj zapisuje się w profilu
+  const owner = useOwner();
+  const fromProfile = owner.isOwner && !!owner.profile;
+  const profileCosts = ownerFinance(owner).monthlyLivingCosts;
+  const costs = profileCosts || (Number(goal.monthlyCosts) > 0 ? Number(goal.monthlyCosts) : budget?.total || 0);
+  const costsValue = fromProfile ? num(owner.profile.monthlyLivingCosts) : num(goal.monthlyCosts);
+  const setCosts = (v) => (fromProfile ? saveProfile({ monthlyLivingCosts: v === '' ? null : Math.max(0, Number(v)) }) : set({ monthlyCosts: v === '' ? '' : Math.max(0, Number(v)) }));
   // Wzrost: kwota / mies. albo % rocznie ponad odsetki (karta „Wzrost poduszki”) – tu w przybliżeniu jako dopłata miesięczna
   const contribution = goal.growthMode === 'pct' ? (value * ((Number(goal.growthPct) || 0) / 100)) / 12 : Number(goal.monthlyContribution) || 0;
   const s = safeGoalStats({ value, target, monthlyCosts: costs, yearlyIncomeNet, monthlyContribution: contribution });
@@ -49,7 +56,6 @@ export default function SafeGoalCard({ value, yearlyIncomeNet }) {
       title={
         <>
           Cel poduszki finansowej
-          <BetaBadge />
         </>
       }
       subtitle="Docelowa kwota obligacji i oszczędności – zapis w ustawieniach (urządzenie i chmura)"
@@ -59,8 +65,8 @@ export default function SafeGoalCard({ value, yearlyIncomeNet }) {
         <Field label="Cel (zł)">
           <Input type="number" inputMode="decimal" min="0" step="500" placeholder="np. 15000" value={num(goal.target)} onChange={(e) => set({ target: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)) })} aria-label="Cel poduszki finansowej" />
         </Field>
-        <Field label="Koszty życia / mies. (zł)" hint={budget ? `puste = budżet ${formatPLN(budget.total)}` : 'puste = brak budżetu'}>
-          <Input type="number" inputMode="decimal" min="0" step="100" placeholder={budget ? String(Math.round(budget.total)) : 'np. 3500'} value={num(goal.monthlyCosts)} onChange={(e) => set({ monthlyCosts: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)) })} aria-label="Miesięczne koszty życia" />
+        <Field label="Koszty życia / mies. (zł)" hint={fromProfile ? 'wspólne z „Mój Profil”' : budget ? `puste = budżet ${formatPLN(budget.total)}` : 'puste = brak budżetu'}>
+          <Input type="number" inputMode="decimal" min="0" step="100" placeholder={budget ? String(Math.round(budget.total)) : 'np. 3500'} value={costsValue} onChange={(e) => setCosts(e.target.value)} aria-label="Miesięczne koszty życia" />
         </Field>
         {goal.growthMode === 'pct' ? (
           <Field label="Wzrost (% rocznie)" hint="ustawienie z karty „Wzrost poduszki”">
@@ -103,7 +109,7 @@ export default function SafeGoalCard({ value, yearlyIncomeNet }) {
                 <Hourglass size={13} /> Pokrycie kosztów życia
               </div>
               <div className="text-base font-semibold tabular">{s.runway !== null ? `${months(s.runway)} kosztów życia` : '—'}</div>
-              <div className="text-[11px] text-stone-500 tabular dark:text-stone-400">{costs > 0 ? `przy ${formatPLN(costs)} / mies.${Number(goal.monthlyCosts) > 0 ? '' : ' (budżet)'}` : 'uzupełnij budżet albo koszty życia'}</div>
+              <div className="text-[11px] text-stone-500 tabular dark:text-stone-400">{costs > 0 ? `przy ${formatPLN(costs)} / mies.${profileCosts ? ' (Mój Profil)' : Number(goal.monthlyCosts) > 0 ? '' : ' (budżet)'}` : 'uzupełnij budżet albo koszty życia'}</div>
             </div>
             <div className={tile}>
               <div className="flex items-center gap-1.5 text-[11px] text-stone-500 dark:text-stone-400">

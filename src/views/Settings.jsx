@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Bell, Building2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, FileText, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
+import { ArrowLeftRight, Bell, Building2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, FileText, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, UserRound, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { ACCOUNT_TYPES, OTHER_ASSET_CATEGORIES, TAX_BRACKETS, XTB_FX_FEE_PCT } from '../lib/constants.js';
 import { accountFxPct } from '../lib/engine.js';
@@ -21,6 +21,8 @@ import AiUsageCard from '../components/settings/AiUsageCard.jsx';
 import { START_TOUR_EVENT } from '../components/OnboardingTour.jsx';
 import NewsFilterCard from '../components/settings/NewsFilterCard.jsx';
 import CompanyProfilesCard from '../components/settings/CompanyProfilesCard.jsx';
+import OwnerProfileCard from '../components/settings/OwnerProfileCard.jsx';
+import { useOwner } from '../lib/owner.js';
 import { AccountFormModal, BelkaBadge, DeleteAccountModal, INVEST_ACCOUNT_TYPES } from '../components/settings/AccountForm.jsx';
 
 // Konta i ustawienia: pięć klikanych kategorii – każda na osobnej stronie z podkategoriami i kafelkami sekcji.
@@ -70,6 +72,8 @@ const SECTIONS = {
   notifications: { title: 'Powiadomienia', hint: 'Zadania, zmiany notowań, raport, Web Push', icon: Bell, render: () => <NotificationsView /> },
   inflation: { title: 'Inflacja CPI (GUS)', hint: 'Odczyty miesięczne, korekty, benchmark', icon: LineChart, render: () => <InflationCard /> },
   backup: { title: 'Kopia zapasowa danych', hint: 'Eksport i wczytanie pliku JSON', icon: Database, render: () => <BackupCard /> },
+  // Tylko właściciel aplikacji (flaga z serwera) – dla innych kont sekcja nie istnieje w menu ani pod adresem
+  'owner-profile': { title: 'Mój Profil i Strategia', hint: 'Wiek, zarobki i koszty życia, cele, strategia, zasady budżetu', icon: UserRound, ownerOnly: true, render: () => <OwnerProfileCard /> },
 };
 // Kategorie z podkategoriami (sections: [{ label, items }]) – od najczęściej używanych
 const GROUPS = [
@@ -114,6 +118,7 @@ const GROUPS = [
     title: 'Aplikacja i dane',
     subtitle: 'Wygląd, moduły w menu, konto w chmurze, kopia zapasowa',
     sections: [
+      { label: 'Mój profil', items: ['owner-profile'] },
       { label: 'Wygląd', items: ['appearance', 'modules'] },
       { label: 'Konto i dane', items: ['cloud', 'backup'] },
       { label: 'Pomoc', items: ['tour'] },
@@ -132,7 +137,9 @@ const backCls = 'inline-flex h-9 items-center gap-1.5 rounded-lg pr-3 pl-2 text-
 // – sekcja (powrót do jej kategorii)
 export default function SettingsView({ param, onNavigate }) {
   const go = (to) => onNavigate?.(to ? `settings/${to}` : 'settings');
-  const section = SECTIONS[param];
+  const { isOwner } = useOwner();
+  const visible = (id) => !!SECTIONS[id] && (!SECTIONS[id].ownerOnly || isOwner);
+  const section = visible(param) ? SECTIONS[param] : null;
   if (section) {
     const group = GROUP_BY_ID[groupOf(param)];
     return (
@@ -145,7 +152,7 @@ export default function SettingsView({ param, onNavigate }) {
     );
   }
   const group = GROUP_BY_ID[param];
-  if (group) return <SettingsCategory group={group} onBack={() => go(null)} onOpen={go} />;
+  if (group) return <SettingsCategory group={group} onBack={() => go(null)} onOpen={go} visible={visible} />;
   return <SettingsHome onOpen={go} />;
 }
 
@@ -176,7 +183,8 @@ function SettingsHome({ onOpen }) {
 }
 
 // Strona kategorii: podkategorie (nagłówki) z kafelkami sekcji
-function SettingsCategory({ group, onBack, onOpen }) {
+function SettingsCategory({ group, onBack, onOpen, visible }) {
+  const sections = group.sections.map((sec) => ({ ...sec, items: sec.items.filter(visible) })).filter((sec) => sec.items.length);
   return (
     <div className="space-y-3">
       <button type="button" onClick={onBack} className={backCls}>
@@ -188,9 +196,9 @@ function SettingsCategory({ group, onBack, onOpen }) {
         </span>
         <h2 className="text-lg font-semibold">{group.title}</h2>
       </div>
-      {group.sections.map((sec) => (
+      {sections.map((sec) => (
         <section key={sec.label || group.id} aria-label={sec.label || group.title} className="min-w-0 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-sm sm:p-2 dark:border-white/10 dark:bg-neutral-900">
-          {sec.label && group.sections.length > 1 && <div className="px-3 pt-2 pb-0.5 text-[11px] font-semibold tracking-wide text-stone-400 uppercase dark:text-stone-500">{sec.label}</div>}
+          {sec.label && sections.length > 1 && <div className="px-3 pt-2 pb-0.5 text-[11px] font-semibold tracking-wide text-stone-400 uppercase dark:text-stone-500">{sec.label}</div>}
           {sec.items.map((id) => {
             const it = SECTIONS[id];
             const Icon = it.icon;

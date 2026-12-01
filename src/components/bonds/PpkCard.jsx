@@ -5,7 +5,8 @@ import { useApp } from '../../state/AppContext.jsx';
 import { PPK_LIMITS, TDF_STAGES, defaultPpkProfile, ppkAge, ppkCurrentValue, simulatePpkTdf } from '../../lib/ppkCalc.js';
 import { chartChrome, seriesColor } from '../../lib/colors.js';
 import { formatAxisPLN, formatPLN } from '../../lib/format.js';
-import { BetaBadge, Card, ChartTooltip, Field, Input, Toggle } from '../ui.jsx';
+import { Card, ChartTooltip, Field, Input, Toggle } from '../ui.jsx';
+import { ownerFinance, useOwner } from '../../lib/owner.js';
 import { Legend } from '../charts/chartUtils.jsx';
 
 const num = (v) => (v === '' || v === null || v === undefined ? '' : Number(v));
@@ -35,6 +36,9 @@ export default function PpkCard({ embedded = false }) {
   const c = (i) => seriesColor(i, isDark);
   const data = sim.rows.map((r) => ({ age: r.age, own: Math.round(r.own + sim.startBalance), employer: Math.round(r.employer), state: Math.round(r.state), gains: Math.round(Math.max(0, r.gains)), total: Math.round(r.balance) }));
   const monthTotal = sim.firstMonth.employee + sim.firstMonth.employer;
+  const owner = useOwner();
+  const ownerIncome = ownerFinance(owner).monthlyNetIncome;
+  const ownerAge = owner.isOwner && Number(owner.profile?.age) > 0 ? Number(owner.profile.age) : null;
   const input = (key, label, props = {}, hint) => (
     <Field label={label} hint={hint}>
       <Input type="number" inputMode="decimal" value={num(ppk[key])} onChange={(e) => set({ [key]: e.target.value === '' ? '' : Number(e.target.value) })} aria-label={label} {...props} />
@@ -47,7 +51,6 @@ export default function PpkCard({ embedded = false }) {
       title={
         <>
           PPK – Pracownicze Plany Kapitałowe
-          <BetaBadge />
         </>
       }
       summary={ready ? `saldo ${formatPLN(now.value)} · ${sim.age} l. · fundusz PPK ${sim.fundYear} · ${formatPLN(monthTotal)} / mies. · na 60. r.ż. ${formatPLN(sim.total)}` : 'Nieuzupełnione – wpisz swoje dane'}
@@ -65,6 +68,18 @@ export default function PpkCard({ embedded = false }) {
         {input('employerPct', 'Wpłata pracodawcy (%)', { min: PPK_LIMITS.employer.min, max: PPK_LIMITS.employer.max, step: 0.5 }, '1,5% + dodatkowa do 2,5%')}
         {input('salaryGrowth', 'Wzrost wynagrodzenia (% / rok)', { min: 0, max: 20, step: 0.5 })}
       </div>
+      {/* Tylko właściciel: zarobki netto z „Mój Profil i Strategia” (jedno źródło prawdy) – udział wpłat PPK w pensji netto */}
+      {ownerIncome && (
+        <p className="mt-2 text-[11px] text-stone-500 dark:text-stone-400">
+          Mój Profil: {formatPLN(ownerIncome)} netto / mies.
+          {sim.firstMonth.employee > 0 ? ` – Twoja wpłata ${formatPLN(sim.firstMonth.employee)} to ${(sim.firstMonth.employee / ownerIncome * 100).toLocaleString('pl-PL', { maximumFractionDigits: 1 })}% pensji netto, a z pracodawcą odkładasz ${formatPLN(monthTotal)} / mies.` : ' – uzupełnij podstawę brutto, aby policzyć wpłaty.'}
+          {ownerAge && !ppk.birthDate && Number(ppk.age) !== ownerAge ? (
+            <button type="button" onClick={() => set({ age: ownerAge })} className="ml-1 font-semibold text-blue-700 hover:underline dark:text-blue-400">
+              Wiek z profilu: {ownerAge}
+            </button>
+          ) : null}
+        </p>
+      )}
 
       {/* Saldo PPK: import / ręczna korekta stanu z instytucji (np. środki z poprzednich miejsc pracy) */}
       <div className="mt-4 rounded-xl border border-violet-200 bg-violet-50/50 px-3 py-3 dark:border-violet-400/20 dark:bg-violet-500/[0.06]" aria-label="Saldo PPK">

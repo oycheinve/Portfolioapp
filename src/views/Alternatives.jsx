@@ -3,7 +3,7 @@ import { Bitcoin, ChevronDown, Coins, Gem, ListPlus, RefreshCw, Settings2 } from
 import { useApp } from '../state/AppContext.jsx';
 import { TROY_OZ_G, altQuotesStale, altSettings, alternativesValue, fetchAltQuotes } from '../lib/alternatives.js';
 import { formatDate, formatDateTime, formatPLN } from '../lib/format.js';
-import { BetaBadge, Button, Card, Field, Input, Segmented, Toggle } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Segmented, Toggle } from '../components/ui.jsx';
 
 const ICONS = { gold: Coins, silver: Coins, btc: Bitcoin, eth: Gem };
 const TONE = { gold: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', silver: 'bg-stone-200 text-stone-600 dark:bg-white/10 dark:text-stone-300', btc: 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300', eth: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300' };
@@ -79,7 +79,6 @@ export default function AlternativesView({ onNavigate }) {
           </span>
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
             Surowce i Krypto
-            <BetaBadge />
           </h2>
           <button type="button" onClick={() => refresh(false)} disabled={busy} aria-label="Odśwież notowania surowców i krypto" title="Odśwież notowania" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-50 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
             <RefreshCw size={15} className={busy ? 'animate-spin' : ''} />

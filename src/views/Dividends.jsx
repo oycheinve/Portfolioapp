@@ -7,7 +7,7 @@ import { useDividendAutoSync } from '../components/dividends/DividendSyncCard.js
 import CashFlowView from './CashFlow.jsx';
 import { upcomingReminders } from '../lib/dividends.js';
 import { formatDate } from '../lib/format.js';
-import { Badge, BetaBadge, Card, Segmented } from '../components/ui.jsx';
+import { Badge, Card, Segmented } from '../components/ui.jsx';
 
 // Najbliższe daty dywidendowe (odcięcie i wypłata) – zwięzła lista pod kalendarzem
 function UpcomingList() {
@@ -98,7 +98,6 @@ export default function DividendsView({ param, onNavigate }) {
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">
             Cash Flow Forecast
-            <BetaBadge />
           </span>
           <span className="block truncate text-xs text-stone-500 dark:text-stone-400">Prognoza i historia przepływów, wpłaty IKE, Kula śnieżna (DRIP)</span>
         </span>
