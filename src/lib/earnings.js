@@ -55,7 +55,7 @@ export function saveEarnings({ analysis, sources = [], grounded = false, searchN
   return entry;
 }
 
-// Pamięć analiz spółki dla AI: skróty zapisanych analiz (najnowszy okres pierwszy, max 6), bez okresu `skipKey`
+// Pamięć analiz spółki dla AI: skróty zapisanych analiz (najnowszy okres pierwszy, 3 ostatnie okresy), bez okresu `skipKey`
 // i opcjonalnie tylko starsze niż `beforeQuarter` (interpretacja zapisanej analizy – bez „przyszłych” okresów)
 export function analysisMemory(company, { skipKey = '', beforeQuarter = '', now = Date.now() } = {}) {
   if (!company) return [];
@@ -63,7 +63,7 @@ export function analysisMemory(company, { skipKey = '', beforeQuarter = '', now 
   return readEarnings(now)
     .filter((e) => companyKey(e.analysis) === company && e.key !== skipKey && periodOrder(e.analysis.quarter) < limit)
     .sort((x, y) => periodOrder(y.analysis.quarter) - periodOrder(x.analysis.quarter))
-    .slice(0, 6)
+    .slice(0, 3)
     .map(({ analysis: a }) => ({ quarter: a.quarter, verdict: a.verdict, headline: a.headline, takeaway: a.interpretation?.takeaway || '', highlights: (a.highlights || []).slice(0, 3), risks: (a.risks || []).slice(0, 3), outlook: [a.outlook, ...(a.guidance || []).map((g) => [g.title, ...(g.points || [])].filter(Boolean).join('; '))].filter(Boolean).join(' | ').slice(0, 600) }));
 }
 

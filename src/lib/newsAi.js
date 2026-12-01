@@ -111,20 +111,22 @@ export async function requestShoppingCategories(titles) {
   const items = [...new Set(titles.map((t) => String(t || '').trim()).filter(Boolean))].slice(0, 80);
   if (!items.length) return {};
   const token = await sessionToken();
-  let { res, body } = await slot(() => post({ mode: 'shopping', items }, token));
+  // background – automatyczne zadanie w tle (serwer: krótki budżet, wstrzymane po przekroczeniu progu dziennego limitu)
+  let { res, body } = await slot(() => post({ mode: 'shopping', items, background: true }, token));
   if (busyAnswer(res, body)) {
     await new Promise((r) => setTimeout(r, 3000));
-    ({ res, body } = await slot(() => post({ mode: 'shopping', items }, token)));
+    ({ res, body } = await slot(() => post({ mode: 'shopping', items, background: true }, token)));
   }
   if (!res.ok || !body.categories) throw new Error(body.error || (res.status === 404 ? 'AI dostępne po wdrożeniu na serwerze (Vercel)' : `HTTP ${res.status}`));
   return body.categories;
 }
 
 // Ceny listy zakupów: dopasowanie semantyczne do nazw z paragonów (known) + szacunek ceny rynkowej (AI)
-export const requestShoppingPrices = (items, known = []) => callAi({ mode: 'shopping-prices', items, known });
+export const requestShoppingPrices = (items, known = []) => callAi({ mode: 'shopping-prices', items, known, background: true });
 
 // Tygodniowy przegląd portfela: dane tygodnia z aplikacji → { review: { headline, drivers, watch, milestone } }
-export const requestWeeklyReview = (data) => callAi({ mode: 'weekly-review', data });
+// background – automatyczny przegląd (niedziela / poniedziałek); wygenerowany przyciskiem – akcja użytkownika
+export const requestWeeklyReview = (data, { background = false } = {}) => callAi({ mode: 'weekly-review', data, ...(background ? { background: true } : {}) });
 
 // Wspólne wywołanie trybów pomocniczych (paragon, podsumowanie budżetu): kolejka, cicha ponowna próba przy przeciążeniu
 async function callAi(payload) {
@@ -155,7 +157,7 @@ export async function ackAiJob(id) {
     // nieodebrane potwierdzenie – serwer usunie zadanie po 7 dniach
   }
 }
-export const requestBudgetSummary = (data) => callAi({ mode: 'budget', ...data });
+export const requestBudgetSummary = (data, { background = false } = {}) => callAi({ mode: 'budget', ...data, ...(background ? { background: true } : {}) });
 // Analityk wyników: wyłącznie materiały użytkownika – files: [{ data: base64, mime, name }], history: liczby z archiwum
 // memory – skróty wcześniejszych analiz tej spółki (najnowsze najpierw): AI odnosi się do trendów i zapowiedzi z poprzednich okresów
 // metricNames – nazwy wskaźników z historii spółki (AI używa tych samych dla tych samych pozycji)
@@ -165,6 +167,20 @@ export const requestEarningsInterpretation = ({ analysis, history = [], profile 
 export async function requestTaskCategories(titles) {
   const items = [...new Set(titles.map((t) => String(t || '').trim()).filter(Boolean))].slice(0, 80);
   if (!items.length) return {};
-  const body = await callAi({ mode: 'tasks', items });
+  const body = await callAi({ mode: 'tasks', items, background: true });
   return body.categories || {};
+}
+
+// Statystyka zużycia AI z serwera (Supabase, wszystkie urządzenia): miesiąc per moduł i dzisiejsze wykorzystanie limitu.
+// null – brak serwera / logowania (tryb lokalny)
+export async function fetchServerAiUsage() {
+  try {
+    const token = await sessionToken();
+    const res = await fetch('/api/news-summary?usage=1', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => null);
+    return body && typeof body === 'object' && 'configured' in body ? body : null;
+  } catch {
+    return null;
+  }
 }

@@ -54,7 +54,7 @@ const SECTIONS = {
       </Card>
     ),
   },
-  'ai-usage': { title: 'Zużycie AI', hint: 'Zapytania i tokeny w tym miesiącu, limit dzienny', icon: Gauge, render: () => <AiUsageCard /> },
+  'ai-usage': { title: 'Zużycie AI', hint: 'Wywołania i tokeny w miesiącu per moduł, dzisiejszy limit', icon: Gauge, render: () => <AiUsageCard /> },
   modules: { title: 'Widoczne moduły', hint: 'Które zakładki są w menu', icon: LayoutGrid, render: () => <ModulesVisibilityCard /> },
   'budget-options': { title: 'Budżet', hint: 'Kategoria „Z oszczędności”', icon: PiggyBank, render: () => <BudgetOptionsCard /> },
   receipts: { title: 'Paragony', hint: 'Podgląd przed zapisem, kaucja za napoje, podział 50/50', icon: ScanLine, render: () => <ReceiptsOptionsCard /> },

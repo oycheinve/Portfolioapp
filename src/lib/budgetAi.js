@@ -61,10 +61,10 @@ export function monthStats(month, data = readBudget(), log = readBudgetLog(), re
   };
 }
 
-export async function generateMonthSummary(month) {
+export async function generateMonthSummary(month, { background = false } = {}) {
   const stats = monthStats(month);
   if (!stats) throw new Error('Brak budżetu w tym miesiącu');
-  const res = await requestBudgetSummary({ month, label: stats.label, planned: stats.planned, spent: stats.spent, categories: stats.categories, ...(stats.transfers ? { transfers: stats.transfers } : {}), top: stats.top, receipts: stats.receipts, previous: stats.previous });
+  const res = await requestBudgetSummary({ month, label: stats.label, planned: stats.planned, spent: stats.spent, categories: stats.categories, ...(stats.transfers ? { transfers: stats.transfers } : {}), top: stats.top, receipts: stats.receipts, previous: stats.previous }, { background });
   const all = readBudgetAi();
   all[month] = { summary: res.summary, stats, at: new Date().toISOString(), seen: false };
   writeBudgetAi(all);
@@ -84,5 +84,5 @@ export async function autoMonthlySummary(today = new Date()) {
   } catch {
     // brak localStorage
   }
-  return { month: prev, entry: await generateMonthSummary(prev) };
+  return { month: prev, entry: await generateMonthSummary(prev, { background: true }) };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ChevronDown, FileText, History, Image as ImageIcon, Loader2, Paperclip, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, Copy, FileText, History, Image as ImageIcon, Loader2, Paperclip, Sparkles, Trash2, X } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { requestEarnings, requestEarningsInterpretation } from '../../lib/newsAi.js';
 import { compressImage } from '../../lib/receipts.js';
@@ -517,6 +517,55 @@ function CompanyHistory({ company, profile }) {
   );
 }
 
+// Synteza analizy do schowka: ocena, TL;DR, nagłówek, wniosek, najważniejsze punkty, ryzyka i perspektywy
+function synthesisText(a) {
+  const it = a.interpretation || {};
+  const v = overallVerdict(a).verdict;
+  return [
+    `${a.company || ''} ${a.quarter || ''} – ocena: ${String(v || 'unknown').toUpperCase()}`.trim(),
+    a.tldr ? `TL;DR: ${a.tldr}` : '',
+    a.headline && a.headline !== a.tldr ? a.headline : '',
+    it.takeaway ? `Wniosek: ${it.takeaway}` : '',
+    ...(a.highlights || []).slice(0, 5).map((x) => `• ${x}`),
+    ...(a.risks || []).slice(0, 3).map((x) => `Ryzyko: ${x}`),
+    it.continuity ? `Na tle poprzednich kwartałów: ${it.continuity}` : '',
+    a.outlook ? `Perspektywy: ${a.outlook}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function CopySynthesis({ a }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    const text = synthesisText(a);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const el = document.createElement('textarea');
+      el.value = text;
+      el.setAttribute('readonly', '');
+      el.style.position = 'fixed';
+      el.style.opacity = '0';
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        // brak schowka
+      }
+      el.remove();
+    }
+    setDone(true);
+    setTimeout(() => setDone(false), 1600);
+  };
+  return (
+    <button type="button" onClick={copy} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-violet-500 hover:bg-violet-100 hover:text-violet-700 dark:text-violet-300 dark:hover:bg-violet-500/15" aria-label={done ? 'Skopiowano syntezę' : 'Kopiuj syntezę analizy'} title={done ? 'Skopiowano' : 'Kopiuj syntezę'}>
+      {done ? <Check size={14} /> : <Copy size={14} />}
+    </button>
+  );
+}
+
 function Analysis({ entry, onInterpret, interpreting, profile }) {
   const a0 = entry.analysis;
   const profileName = profile ? profile.ticker || profile.name : '';
@@ -531,12 +580,6 @@ function Analysis({ entry, onInterpret, interpreting, profile }) {
   const mixedRef = hasCons && a.metrics.some((m) => metricRef(m).kind === 'previous');
   return (
     <article className="mt-1.5 space-y-3 rounded-xl border border-stone-200 p-3 dark:border-white/10" aria-label={`Analiza ${a.company} ${a.quarter}`}>
-      {a.tldr && (
-        <p className="rounded-lg border-l-4 border-violet-500 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-950 dark:bg-violet-500/10 dark:text-violet-100" aria-label="TL;DR">
-          <span className="mr-1.5 text-[10px] font-bold tracking-wider text-violet-600 uppercase dark:text-violet-300">TL;DR</span>
-          {a.tldr}
-        </p>
-      )}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h4 className="text-sm font-semibold">
@@ -546,10 +589,23 @@ function Analysis({ entry, onInterpret, interpreting, profile }) {
           <p className="text-sm text-stone-600 dark:text-stone-300">{a.headline}</p>
         </div>
         <span className="flex flex-col items-end gap-0.5">
-          <Verdict v={overallVerdict(a).verdict} big />
+          <span className="flex items-center gap-1">
+            {!a.tldr && <CopySynthesis a={a} />}
+            <Verdict v={overallVerdict(a).verdict} big />
+          </span>
           {overallVerdict(a).derived && <span className="text-[10px] text-stone-400" title="Bez konsensusu – ocena z przewagi lepszych / gorszych wskaźników względem roku wcześniej">ocena r/r ze wskaźników</span>}
         </span>
       </div>
+      {a.tldr && (
+        // TL;DR tuż pod oceną – jedno pogrubione zdanie; ikona kopiuje syntezę analizy do schowka
+        <div className="flex items-start gap-1.5 rounded-lg border-l-4 border-violet-500 bg-violet-50 py-2 pr-1.5 pl-3 dark:bg-violet-500/10" aria-label="TL;DR">
+          <p className="min-w-0 flex-1 text-sm font-semibold text-violet-950 dark:text-violet-100">
+            <span className="mr-1.5 text-[10px] font-bold tracking-wider text-violet-600 uppercase dark:text-violet-300">TL;DR</span>
+            {a.tldr}
+          </p>
+          <CopySynthesis a={a} />
+        </div>
+      )}
       {isAnnualPeriod(a.quarter) && (
         <p className="rounded-lg bg-stone-50 px-2.5 py-1.5 text-[11px] text-stone-600 dark:bg-white/[0.04] dark:text-stone-300">
           {/^(FY|ROK)/i.test(a.quarter) ? 'FY = rok finansowy (cały rok obrotowy, np. u Synektika 1.10–30.09). Wartości roczne; w historii i na wykresach IV kwartał jest wyliczany jako rok − (Q1 + Q2 + Q3), gdy te kwartały są zapisane.' : 'H1 / H2 = półrocze – wartości za pół roku (poza wykresami kwartalnymi).'}
@@ -715,7 +771,7 @@ function Interpretation({ it, onInterpret, busy, profileName, profileUsed }) {
       {it.continuity && (
         <div className="rounded-lg border border-violet-200/70 bg-white/70 p-2.5 dark:border-violet-400/20 dark:bg-white/5">
           <div className="flex items-center gap-1 text-[11px] font-semibold text-violet-700 dark:text-violet-300">
-            <History size={12} /> Na tle poprzednich kwartałów
+            <History size={12} /> Na tle poprzednich kwartałów · realizacja zapowiedzi zarządu
           </div>
           <p className="mt-0.5">{it.continuity}</p>
         </div>

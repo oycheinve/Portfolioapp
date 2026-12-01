@@ -114,9 +114,9 @@ export async function weeklyData(state, now = new Date()) {
   };
 }
 
-export async function generateWeeklyReview(state, now = new Date()) {
+export async function generateWeeklyReview(state, now = new Date(), { background = false } = {}) {
   const data = await weeklyData(state, now);
-  const res = await requestWeeklyReview(data);
+  const res = await requestWeeklyReview(data, { background });
   if (!res.review) throw new Error(res.error || 'Brak przeglądu');
   const key = reviewSunday(now);
   const entry = { review: res.review, period: data.okres, data: { portfel: data.portfel, ruchy: data.ruchy_spolek.slice(0, 4) }, at: new Date().toISOString() };
@@ -137,5 +137,5 @@ export async function autoWeeklyReview(state, now = new Date()) {
   } catch {
     // brak localStorage
   }
-  return generateWeeklyReview(state, now);
+  return generateWeeklyReview(state, now, { background: true });
 }

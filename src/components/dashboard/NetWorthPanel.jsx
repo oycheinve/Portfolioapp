@@ -3,9 +3,47 @@ import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContaine
 import { Building2, Landmark, ShieldCheck, TrendingUp } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { assetClassColor, chartChrome, seriesColor } from '../../lib/colors.js';
-import { formatAxisPLN, formatDate, formatPLN, formatPercent } from '../../lib/format.js';
+import { formatAxisPLN, formatDate, formatPLN, formatPercent, signClass } from '../../lib/format.js';
 import { ChartTooltip, Segmented } from '../ui.jsx';
-import { otherAssetsValue } from '../../lib/engine.js';
+import { isoDay, netFlows, otherAssetsValue } from '../../lib/engine.js';
+import { alternativesValue } from '../../lib/alternatives.js';
+import { ppkCurrentValue } from '../../lib/ppkCalc.js';
+
+// Wpłaty netto i czysty wynik All-Time całego majątku (bez nieruchomości – brak wpłat / wypłat do porównania):
+// • konta (makler, IKE / IKZE, oszczędnościowe, obligacje skarbowe): wpłaty − wypłaty ze wszystkich kont (zakup
+//   obligacji = wpłata, kupony / wykup = wypłata – jak w statystykach portfela); wartość kont oszczędnościowych
+//   tylko z wypłaconymi (zaksięgowanymi) odsetkami – bez narosłych;
+// • PPK: saldo początkowe + wpłaty (pracownik + pracodawca) jako wkład, reszta – wynik;
+// • surowce i krypto: koszt zakupu (pozycje bez ceny zakupu – wkład = wartość, wynik 0).
+export function netWorthBreakdown(state, valuation) {
+  const t = valuation.totals;
+  const accrued = t.savingsAccrued || 0;
+  const accountsValue = t.total - accrued;
+  const accountsContrib = netFlows(state, state.accounts.map((a) => a.id), null, isoDay(new Date()));
+  const ppk = ppkCurrentValue(state.settings?.ppk);
+  const ppkIn = ppk.included > 0;
+  const ppkContrib = ppkIn ? ppk.start + ppk.contributions : 0;
+  const alt = alternativesValue(state);
+  const altIn = alt.inNetWorth && alt.value > 0;
+  const altNoCost = altIn ? alt.held.filter((p) => p.pl === null).reduce((s, p) => s + p.value, 0) : 0;
+  const altContrib = altIn ? (alt.cost || 0) + altNoCost : 0;
+  const altValue = altIn ? alt.value : 0;
+  const ppkValue = ppkIn ? ppk.included : 0;
+  const invested = accountsValue + ppkValue + altValue;
+  const contributions = accountsContrib + ppkContrib + altContrib;
+  const profit = invested - contributions;
+  return {
+    accrued,
+    contributions,
+    profit,
+    profitPct: contributions > 0 ? profit / contributions : null,
+    parts: [
+      { key: 'accounts', label: 'Konta i obligacje', value: accountsValue, contrib: accountsContrib },
+      ...(ppkIn ? [{ key: 'ppk', label: 'PPK', value: ppkValue, contrib: ppkContrib }] : []),
+      ...(altIn ? [{ key: 'alt', label: 'Surowce i krypto', value: altValue, contrib: altContrib }] : []),
+    ],
+  };
+}
 
 const RANGES = [
   { value: '6M', label: '6M' },
@@ -20,7 +58,9 @@ export default function NetWorthPanel({ valuation, compact = false }) {
   const chrome = chartChrome(isDark);
   const t = valuation.totals;
   const other = otherAssetsValue(state);
-  const netWorth = t.total + other.includedValue;
+  const nw = useMemo(() => netWorthBreakdown(state, valuation), [state, valuation]);
+  // Konto oszczędnościowe – tylko wypłacone (zaksięgowane) odsetki; narosłe pojawią się po kapitalizacji
+  const netWorth = t.total - nw.accrued + other.includedValue;
 
   const segments = [
     { key: 'STOCKS', label: 'Akcje', value: t.stocks, risk: 'Rynkowe' },
@@ -28,7 +68,7 @@ export default function NetWorthPanel({ valuation, compact = false }) {
     { key: 'BONDS', label: 'Obligacje', value: t.bonds, risk: 'Bezpieczne' },
     // Wolne środki IKE/IKZE/maklerskie – część kont inwestycyjnych; oszczędności – poduszka
     { key: 'FREE_CASH', label: 'Wolne środki (IKE, IKZE, makl.)', value: t.brokerCash, risk: 'Inwestycyjne' },
-    { key: 'CASH', label: 'Oszczędności', value: t.savingsCash, risk: 'Bezpieczne' },
+    { key: 'CASH', label: 'Oszczędności', value: t.savingsCash - nw.accrued, risk: 'Bezpieczne' },
     { key: 'OTHER', label: 'Nieruchomości / inne (netto)', value: other.realValue, risk: 'Inne' },
     { key: 'ALT', label: 'Surowce i krypto', value: other.altValue, risk: 'Inne' },
     // PPK – część poduszki (bezpieczne); 0 zł, dopóki nie uzupełniono danych w Poduszce
@@ -36,7 +76,7 @@ export default function NetWorthPanel({ valuation, compact = false }) {
   ].filter((s) => s.value > 0.005);
 
   const ppkValue = other.ppkValue || 0;
-  const safeValue = t.safe + ppkValue;
+  const safeValue = t.safe - nw.accrued + ppkValue;
   const otherValue = other.includedValue - ppkValue;
   const safeShare = netWorth > 0 ? safeValue / netWorth : 0;
   const marketShare = netWorth > 0 ? t.market / netWorth : 0;
@@ -124,7 +164,7 @@ export default function NetWorthPanel({ valuation, compact = false }) {
             </div>
             <div className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">{formatPLN(netWorth)}</div>
             <div className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-              Inwestycje i gotówka: <span className="font-medium tabular text-stone-700 dark:text-stone-300">{formatPLN(t.total)}</span>
+              Inwestycje i gotówka: <span className="font-medium tabular text-stone-700 dark:text-stone-300">{formatPLN(t.total - nw.accrued)}</span>
               {ppkValue > 0 && (
                 <>
                   {' '}· PPK:{' '}
@@ -145,6 +185,22 @@ export default function NetWorthPanel({ valuation, compact = false }) {
               )}
             </div>
           </div>
+
+          {/* Wartość, wpłaty netto i czysty wynik All-Time (wszystkie konta, PPK, surowce i krypto) */}
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3 sm:gap-2" aria-label="Majątek, wpłaty netto i wynik All-Time">
+            <SumTile label="Net Worth" value={formatPLN(netWorth, { compact: true })} sub="wszystkie aktywa" />
+            <SumTile label="Wpłaty netto" value={formatPLN(nw.contributions, { compact: true })} sub="wpłaty − wypłaty" />
+            <SumTile
+              label="Wynik All-Time"
+              value={`${nw.profit >= 0 ? '+' : ''}${formatPLN(nw.profit, { compact: true })}`}
+              sub={nw.profitPct === null ? '—' : formatPercent(nw.profitPct, { digits: 1, sign: true })}
+              tone={signClass(nw.profit)}
+              title={nw.parts.map((p) => `${p.label}: ${formatPLN(p.value - p.contrib)}`).join(' · ')}
+            />
+          </div>
+          <p className="-mt-3 text-[11px] text-stone-500 dark:text-stone-400">
+            Wynik = wartość − wpłaty netto ({nw.parts.map((p) => p.label).join(', ')}){other.realValue !== 0 ? '; nieruchomości tylko w Net Worth' : ''}.{nw.accrued > 0.005 ? ` Odsetki narosłe na koncie oszczędnościowym (${formatPLN(nw.accrued)}) doliczymy po wypłacie.` : ''}
+          </p>
 
           {/* Bezpieczne vs rynkowe */}
           <div className="space-y-2">
@@ -233,6 +289,20 @@ export default function NetWorthPanel({ valuation, compact = false }) {
         )}
       </div>
     </section>
+  );
+}
+
+function SumTile({ label, value, sub, tone = '', title }) {
+  return (
+    // Telefon: wiersz (etykieta – wartość); od sm: kafelek
+    <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-stone-100 bg-stone-50 px-3 py-2 sm:block sm:px-2.5 dark:border-white/5 dark:bg-white/[0.03]" title={title}>
+      <div className="min-w-0">
+        <div className="truncate text-[11px] text-stone-500 dark:text-stone-400">{label}</div>
+        <div className={`truncate text-[11px] tabular sm:hidden ${tone || 'text-stone-500 dark:text-stone-400'}`}>{sub}</div>
+      </div>
+      <div className={`shrink-0 text-base font-semibold tabular sm:truncate ${tone}`}>{value}</div>
+      <div className={`hidden truncate text-[11px] tabular sm:block ${tone || 'text-stone-500 dark:text-stone-400'}`}>{sub}</div>
+    </div>
   );
 }
 

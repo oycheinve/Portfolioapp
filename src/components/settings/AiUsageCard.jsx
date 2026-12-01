@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Gauge } from 'lucide-react';
 import { LIMITS_AS_OF, USAGE_EVENT, clearUsage, estimateCostUsd, modelStatus, monthUsage, readUsage, todayCalls, usageMonthKey } from '../../lib/aiUsage.js';
+import { fetchServerAiUsage } from '../../lib/newsAi.js';
 import { Card } from '../ui.jsx';
 
 const MONTHS = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
@@ -22,6 +23,75 @@ function Tile({ label, value, sub }) {
       <div className="truncate text-[11px] text-stone-500 dark:text-stone-400">{label}</div>
       <div className="text-base font-semibold tabular">{value}</div>
       {sub && <div className="truncate text-[11px] text-stone-400">{sub}</div>}
+    </div>
+  );
+}
+
+// Konto (serwer, Supabase – wszystkie urządzenia): wywołania i tokeny w miesiącu per moduł oraz dzisiejsze
+// wykorzystanie dziennego limitu klucza z progiem blokady zadań w tle (api/_lib/aiQuota.js)
+function ServerUsage() {
+  const [s, setS] = useState(undefined);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetchServerAiUsage().then((v) => alive && setS(v));
+    load();
+    window.addEventListener(USAGE_EVENT, load);
+    return () => {
+      alive = false;
+      window.removeEventListener(USAGE_EVENT, load);
+    };
+  }, []);
+  if (s === undefined || s === null) return null; // ładowanie albo tryb lokalny bez serwera
+  if (!s.configured) {
+    return <p className="mb-3 rounded-lg bg-stone-50 px-3 py-2 text-[11px] text-stone-500 dark:bg-white/[0.04] dark:text-stone-400">Licznik na koncie (wszystkie urządzenia) nieaktywny: {s.reason || 'brak konfiguracji'}.</p>;
+  }
+  const mods = s.modules || [];
+  const calls = mods.reduce((n, m) => n + m.calls + m.fallbackCalls, 0);
+  const tokens = mods.reduce((n, m) => n + m.in + m.out, 0);
+  const ratio = s.limit ? s.today.calls / s.limit : 0;
+  const cap = s.backgroundShare || 0.75;
+  const maxTok = Math.max(1, ...mods.map((m) => m.in + m.out));
+  return (
+    <div className="mb-4 rounded-xl border border-stone-200 p-3 dark:border-white/10" aria-label="Zużycie AI na koncie">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <span className="text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">Na koncie · wszystkie urządzenia</span>
+        <span className="text-[11px] text-stone-400">{s.month}</span>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <Tile label="Wywołania" value={fmt(calls)} sub={mods.some((m) => m.fallbackCalls) ? `zapasowe ${fmt(mods.reduce((n, m) => n + m.fallbackCalls, 0))}` : 'w miesiącu'} />
+        <Tile label="Tokeny" value={tok(tokens)} sub="w miesiącu" />
+        <Tile label="Dziś" value={fmt(s.today.calls)} sub={`z ${fmt(s.limit)} (klucz)`} />
+      </div>
+      <div className="mt-3">
+        <div className="mb-1 flex items-baseline justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
+          <span>Dzisiejszy limit · Twoje: {fmt(s.today.mine)}</span>
+          <span className="tabular">{Math.round(ratio * 100)}%</span>
+        </div>
+        <div className="relative">
+          <Bar value={ratio} tone={ratio >= 0.95 ? 'bg-red-500' : ratio >= cap ? 'bg-amber-500' : 'bg-emerald-500/70'} />
+          <span className="absolute -top-0.5 h-2.5 w-px bg-stone-400 dark:bg-stone-500" style={{ left: `${cap * 100}%` }} title={`Próg zadań w tle: ${Math.round(cap * 100)}%`} aria-hidden="true" />
+        </div>
+        <p className="mt-1 text-[10px] text-stone-400">
+          {ratio >= cap ? `⚠️ Zadania w tle wstrzymane do ok. 9:00${s.today.blocked ? ` (zablokowano ${fmt(s.today.blocked)})` : ''} – Twoje akcje działają dalej.` : `Po ${Math.round(cap * 100)}% limitu zadania w tle (automatyczne kategorie, ceny, przeglądy) czekają do jutra; Twoje akcje mają pierwszeństwo.`}
+        </p>
+      </div>
+      {mods.length > 0 && (
+        <ul className="mt-3 space-y-1.5" aria-label="Zużycie na koncie według modułów">
+          {mods.map((m) => (
+            <li key={m.id}>
+              <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate font-medium">{m.label}</span>
+                <span className="shrink-0 text-stone-500 tabular dark:text-stone-400">
+                  {fmt(m.calls + m.fallbackCalls)} wyw. · {tok(m.in + m.out)} tok.
+                </span>
+              </div>
+              <div className="mt-0.5">
+                <Bar value={(m.in + m.out) / maxTok} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -49,7 +119,9 @@ export default function AiUsageCard() {
     .slice(0, 3)
     .map(([m, n]) => `${m.split(':').slice(1).join(':') || m} (${n})`);
   return (
-    <Card title="Zużycie AI" subtitle={`${MONTHS[now.getMonth()]} ${now.getFullYear()} · na tym urządzeniu`} icon={Gauge}>
+    <Card title="Zużycie AI i tokenów" subtitle={`${MONTHS[now.getMonth()]} ${now.getFullYear()}`} icon={Gauge}>
+      <ServerUsage />
+      <div className="mb-2 text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">Na tym urządzeniu</div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Tile label="Zapytania" value={fmt(total.requests)} sub={`${total.cached ? `+${fmt(total.cached)} z pamięci · ` : ''}${total.errors ? `${fmt(total.errors)} nieudanych` : 'bez błędów'}`} />
         <Tile label="Tokeny wejściowe" value={tok(total.in)} sub={total.requests ? `śr. ${tok(Math.round(total.in / Math.max(1, total.requests)))} / zapytanie` : '—'} />
