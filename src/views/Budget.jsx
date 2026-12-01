@@ -4,6 +4,7 @@ import { DAILY_KEY, LOG_LIMIT, budgetTotals, isTransferRow, spendingPace, readBu
 import TripsBudget from '../components/budget/TripsBudget.jsx';
 import { ReceiptScanner, ReceiptsHistory } from '../components/budget/Receipts.jsx';
 import MonthSummary from '../components/budget/MonthSummary.jsx';
+import SpendingCharts from '../components/budget/SpendingCharts.jsx';
 import { useApp } from '../state/AppContext.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import { useOwner } from '../lib/owner.js';
@@ -98,6 +99,7 @@ const readSavingsAcc = () => {
 function MonthlyBudget() {
   const { state: app, actions: appActions } = useApp(); // Ustawienia → Funkcje AI; konta oszczędnościowe (transfery)
   const { isOwner } = useOwner(); // tag „zmienna / z góry” przy kategoriach – tylko właściciel
+  const foodInsight = null; // komentarz Trenera do wykresów (Etap 3B)
   const savingsAccounts = useMemo(() => app.accounts.filter((a) => a.type === 'SAVINGS'), [app.accounts]);
   const accountName = (id) => app.accounts.find((a) => a.id === id)?.name || 'konto oszczędnościowe';
   const [savingsAccPref, setSavingsAccPref] = useState(readSavingsAcc);
@@ -237,7 +239,7 @@ function MonthlyBudget() {
     const fresh = parts.map((p) => {
       const cashflowId = cashflowFor(p);
       const name = p.id === SAVINGS_ID ? SAVINGS_NAME : rows.find((r) => r.id === p.id).name;
-      return { id: newRowId(), rowId: p.id, name, amount: p.amount, note: text, at, ...(cashflowId ? { cashflowId } : {}), ...(extra || {}) };
+      return { id: newRowId(), rowId: p.id, name, amount: p.amount, note: text, at, ...(cashflowId ? { cashflowId } : {}), ...((typeof extra === 'function' ? extra(p) : extra) || {}) };
     });
     setEntries((list) => [...fresh.reverse(), ...list].slice(0, LOG_LIMIT));
     const main = next.find((r) => r.id === parts[0].id);
@@ -268,7 +270,13 @@ function MonthlyBudget() {
   const onReceiptSave = (receipt, parts) => {
     // Właściciel: notatka paragonu (shortNote) i zachcianki w dzienniku; zwykłe konta – jak dotąd
     const label = receipt.ownerStats ? String(receipt.shortNote || receipt.shop || '').trim() : receipt.shop;
-    const res = addPurchase(parts, null, `Paragon${label ? `: ${label}` : ''}${receipt.halved > 0 ? ' (½ – podział 50/50)' : ''}`, receipt.ownerStats ? { eventId: receipt.id, impulse: receipt.ownerStats.impulse > 0 } : null);
+    const res = addPurchase(parts, null, `Paragon${label ? `: ${label}` : ''}${receipt.halved > 0 ? ' (½ – podział 50/50)' : ''}`, receipt.ownerStats
+        ? (p) => {
+            const b = receipt.ownerStats.byRow?.[p.id] || { impulse: 0, list: 0 };
+            const list = receipt.ownerStats.countInStats ? Math.min(b.list, p.amount) : 0;
+            return { eventId: receipt.id, impulse: b.impulse > 0, impulseAmount: Math.min(b.impulse, p.amount), ...(receipt.ownerStats.countInStats ? { listAmount: list, offListAmount: Math.round((p.amount - list) * 100) / 100 } : {}) };
+          }
+        : null);
     setReceiptsVer((v) => v + 1);
     return res;
   };
@@ -508,12 +516,14 @@ function MonthlyBudget() {
             </div>
           )}
           <PurchasePanel rows={purchaseRows} onAdd={addPurchase} log={log} />
-          {/* Paragony (BETA): skan → weryfikacja / zapis automatyczny → wydatek; historia z edycją (samouczenie kategorii) */}
+          {/* Paragony: skan → weryfikacja / zapis automatyczny → wydatek; historia z edycją (samouczenie kategorii) */}
           <div className="mt-3">
             <ReceiptsHistory key={receiptsVer} rows={rows} month={month} onAdjust={adjustSpent} />
           </div>
           <RecentEntries entries={entries} rows={rows} onUndo={undoPurchase} />
           <DailyTile rows={rows} month={month} savingsSpent={savingsSpent} entries={entries} />
+          {/* Wykresy wydatków (lokalnie, 0 tokenów AI) – zwinięte; u właściciela nad nimi komentarz Trenera z raportu tygodnia */}
+          {!isTemplate && <SpendingCharts rows={rows} month={month} log={log} insight={isOwner ? foodInsight : null} />}
           <p className="mt-2 text-right text-[11px] text-stone-400">
             {isTemplate ? 'Przykładowe kategorie – zmień je w trybie „Edytuj”' : 'Zapis w tej przeglądarce i kopii zapasowej'}
           </p>
@@ -627,7 +637,7 @@ function PurchasePanel({ rows, onAdd, log = null }) {
     const parts = [{ id: selected, amount: remainder }, ...extra.map((p) => ({ id: p.id, amount: toNum(p.amount) }))];
     const eventId = isOwner ? `ev${newRowId()}` : '';
     const impulseNow = isOwner && total > 0 && isImpulse;
-    const res = onAdd(parts, null, note, isOwner ? { eventId, impulse: impulseNow } : null);
+    const res = onAdd(parts, null, note, isOwner ? (p) => ({ eventId, impulse: impulseNow, impulseAmount: impulseNow ? p.amount : 0 }) : null);
     if (!res) return undefined;
     if (isOwner) {
       recordExpense({

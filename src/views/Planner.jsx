@@ -1,0 +1,398 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CalendarRange, Check, ChevronLeft, ChevronRight, Clock, Loader2, Pin, Plus, X } from 'lucide-react';
+import { useApp } from '../state/AppContext.jsx';
+import { useOwner } from '../lib/owner.js';
+import { DOW, EMPTY_PLANNER, PARTS, PIN_MODES, REPEATS, addDays, blocksForDay, dowOf, isPinDone, loadPlanner, mondayOf, newId, periodFor, pinsForDay, savePlanner, weekLetter } from '../lib/planner.js';
+import { loadAllTasks } from '../lib/taskStats.js';
+import { dailyCloudStore, dailyLocalStore, dayId, tasksForDay } from '../lib/dailyTasks.js';
+import { MissingTablesError, cloudStore, localStore, tasksForWeek, weekId } from '../lib/weeklyTasks.js';
+import { monthId, monthlyCloudStore, monthlyLocalStore, tasksForMonth } from '../lib/monthlyTasks.js';
+import { Card, Field, Input, Modal, Segmented, Select } from '../components/ui.jsx';
+
+const MONTHS = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+const dayTitle = (id) => `${DOW[dowOf(id)]} ${Number(id.slice(8))} ${MONTHS[Number(id.slice(5, 7)) - 1]}`;
+const VIEW_KEY = 'fintrack-planner-view';
+const KIND_LABEL = { daily: 'dzienne', weekly: 'tygodniowe', monthly: 'miesięczne' };
+const btn = 'inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold';
+
+// Magazyn zadań jak w Zadaniach (chmura, a bez tabel – urządzenie) – odhaczenie z Planera trafia do tych samych tabel
+const storeFor = (kind, userId, local = false) => {
+  if (kind === 'daily') return userId && !local ? dailyCloudStore(userId) : dailyLocalStore;
+  if (kind === 'weekly') return userId && !local ? cloudStore(userId) : localStore;
+  return userId && !local ? monthlyCloudStore(userId) : monthlyLocalStore;
+};
+
+// Planer Tygodnia – tylko właściciel (dla innych kont widok nie istnieje: brak w menu, pod adresem nic)
+export default function PlannerView({ onNavigate }) {
+  const { isOwner } = useOwner();
+  const { cloud, actions } = useApp();
+  const userId = cloud?.enabled ? cloud.user?.id : null;
+  const [planner, setPlanner] = useState(null);
+  const [error, setError] = useState('');
+  const [tasks, setTasks] = useState(null);
+  const [view, setViewState] = useState(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) || 'DAY3';
+    } catch {
+      return 'DAY3';
+    }
+  });
+  const setView = (v) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // bez zapamiętania
+    }
+  };
+  const today = dayId();
+  const [anchor, setAnchor] = useState(today);
+  const [editor, setEditor] = useState(null); // { type: 'block' | 'pin', day }
+
+  const reloadTasks = useCallback(() => loadAllTasks(userId).then(setTasks).catch(() => setTasks({})), [userId]);
+  useEffect(() => {
+    if (!isOwner) return;
+    loadPlanner()
+      .then(setPlanner)
+      .catch((e) => {
+        setError(e.message);
+        setPlanner({ ...EMPTY_PLANNER });
+      });
+    reloadTasks();
+  }, [isOwner, reloadTasks]);
+  // Zmiany w Zadaniach (inny widok / urządzenie) – odświeżenie przy powrocie do aplikacji
+  useEffect(() => {
+    const on = () => document.visibilityState === 'visible' && reloadTasks();
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, [reloadTasks]);
+
+  const days = useMemo(() => {
+    const start = view === 'WEEK' ? mondayOf(anchor) : anchor;
+    const n = view === 'DAY' ? 1 : view === 'DAY3' ? 3 : 7;
+    return Array.from({ length: n }, (_, i) => addDays(start, i));
+  }, [view, anchor]);
+
+  if (!isOwner) return null;
+
+  const persist = async (next) => {
+    setPlanner(next);
+    try {
+      await savePlanner(next);
+      setError('');
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const step = view === 'DAY' ? 1 : view === 'DAY3' ? 3 : 7;
+  const toggle = async (pin, day) => {
+    const done = isPinDone(pin, day, tasks);
+    const period = periodFor(pin.kind, day);
+    try {
+      try {
+        await storeFor(pin.kind, userId).setDone(pin.taskId, period, !done);
+      } catch (e) {
+        if (!(e instanceof MissingTablesError)) throw e;
+        await storeFor(pin.kind, userId, true).setDone(pin.taskId, period, !done);
+      }
+      await reloadTasks();
+    } catch (e) {
+      actions.notify(`Planer: ${e.message}`, 'warn');
+    }
+  };
+
+  if (!planner) {
+    return (
+      <p className="flex items-center gap-2 p-4 text-sm text-stone-500">
+        <Loader2 size={16} className="animate-spin" /> Wczytywanie planera…
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <section className="rounded-2xl border border-stone-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-neutral-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => setAnchor(addDays(anchor, -step))} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-white/5" aria-label="Wcześniej">
+              <ChevronLeft size={18} />
+            </button>
+            <button type="button" onClick={() => setAnchor(today)} className={`${btn} text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5`}>
+              Dziś
+            </button>
+            <button type="button" onClick={() => setAnchor(addDays(anchor, step))} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-white/5" aria-label="Później">
+              <ChevronRight size={18} />
+            </button>
+            <span className="ml-1 rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-semibold text-stone-600 dark:bg-white/10 dark:text-stone-300" title="Tydzień A / B planu co 2 tygodnie">
+              Tydz. {weekLetter(planner, days[0])}
+            </span>
+          </div>
+          <Segmented
+            size="sm"
+            value={view}
+            onChange={setView}
+            ariaLabel="Widok planera"
+            options={[
+              { value: 'DAY', label: 'Dzień' },
+              { value: 'DAY3', label: '3 dni' },
+              { value: 'WEEK', label: 'Tydzień' },
+            ]}
+          />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setEditor({ type: 'block', day: days[0] })} className={`${btn} bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-500 dark:text-neutral-950`}>
+            <Clock size={14} /> Blok godzinowy
+          </button>
+          <button type="button" onClick={() => setEditor({ type: 'pin', day: days[0] })} className={`${btn} border border-stone-200 text-stone-700 hover:bg-stone-50 dark:border-white/10 dark:text-stone-200 dark:hover:bg-white/5`}>
+            <Pin size={14} /> Wepnij zadanie
+          </button>
+        </div>
+        {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
+      </section>
+
+      {view === 'WEEK' ? (
+        <div className="space-y-1.5" aria-label="Cały tydzień">
+          {days.map((d) => (
+            <WeekRow key={d} day={d} today={today} planner={planner} tasks={tasks} onToggle={toggle} onOpen={() => (setAnchor(d), setView('DAY'))} />
+          ))}
+        </div>
+      ) : (
+        <div className={`grid gap-2 ${view === 'DAY3' ? 'grid-cols-3' : 'grid-cols-1'}`}>
+          {days.map((d) => (
+            <DayColumn
+              key={d}
+              day={d}
+              today={today}
+              compact={view === 'DAY3'}
+              planner={planner}
+              tasks={tasks}
+              onToggle={toggle}
+              onRemoveBlock={(id) => persist({ ...planner, blocks: planner.blocks.filter((b) => b.id !== id) })}
+              onRemovePin={(id) => persist({ ...planner, pins: planner.pins.filter((p) => p.id !== id) })}
+            />
+          ))}
+        </div>
+      )}
+
+      <Card collapsible defaultOpen={false} storageKey="fintrack-planner-settings" title="Ustawienia planera" icon={CalendarRange} summary={planner.weekAStart ? `Tydzień A od ${planner.weekAStart}` : 'Tydzień A = bieżący'}>
+        <Field label="Start Tygodnia A (poniedziałek)" hint="dla bloków co 2 tygodnie">
+          <Input type="date" value={planner.weekAStart || ''} onChange={(e) => persist({ ...planner, weekAStart: e.target.value ? mondayOf(e.target.value) : '' })} aria-label="Start Tygodnia A" />
+        </Field>
+        <button type="button" onClick={() => onNavigate?.('tasks')} className="mt-3 text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400">
+          Przejdź do Zadań →
+        </button>
+      </Card>
+
+      {editor?.type === 'block' && <BlockEditor day={editor.day} onClose={() => setEditor(null)} onSave={(b) => (persist({ ...planner, blocks: [...planner.blocks, b] }), setEditor(null))} />}
+      {editor?.type === 'pin' && <PinEditor day={editor.day} tasks={tasks} onClose={() => setEditor(null)} onSave={(p) => (persist({ ...planner, pins: [...planner.pins, p] }), setEditor(null))} />}
+    </div>
+  );
+}
+
+function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
+  const done = isPinDone(pin, day, tasks);
+  return (
+    <li className="flex items-start gap-1.5">
+      <button type="button" onClick={() => onToggle(pin, day)} aria-pressed={done} aria-label={`${done ? 'Cofnij' : 'Odhacz'}: ${pin.title}`} className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/20'}`}>
+        {done && <Check size={12} />}
+      </button>
+      <span className={`min-w-0 flex-1 ${compact ? 'text-[11px]' : 'text-sm'} ${done ? 'text-stone-400 line-through' : ''}`}>
+        {pin.title}
+        {!compact && <span className="ml-1 text-[10px] text-stone-400">{PIN_MODES.find((m) => m.id === pin.mode)?.label.toLowerCase()} · {KIND_LABEL[pin.kind]}</span>}
+      </span>
+      {onRemove && (
+        <button type="button" onClick={() => onRemove(pin.id)} className="shrink-0 text-stone-300 hover:text-red-600" aria-label={`Odepnij: ${pin.title}`}>
+          <X size={12} />
+        </button>
+      )}
+    </li>
+  );
+}
+
+function DayColumn({ day, today, compact, planner, tasks, onToggle, onRemoveBlock, onRemovePin }) {
+  const blocks = blocksForDay(planner, day);
+  const pins = pinsForDay(planner, day);
+  const groups = [...PARTS, { id: '', label: 'W ciągu dnia' }].map((p) => ({ ...p, pins: pins.filter((x) => (x.part || '') === p.id) })).filter((g) => g.pins.length);
+  return (
+    <section className={`min-w-0 rounded-2xl border bg-white p-2 shadow-sm dark:bg-neutral-900 ${day === today ? 'border-blue-300 dark:border-blue-400/40' : 'border-stone-200 dark:border-white/10'}`} aria-label={dayTitle(day)}>
+      <div className={`mb-1.5 font-semibold ${compact ? 'text-xs' : 'text-sm'} ${day === today ? 'text-blue-700 dark:text-blue-300' : ''}`}>{dayTitle(day)}</div>
+      {blocks.length > 0 && (
+        <ul className="space-y-1">
+          {blocks.map((b) => (
+            <li key={b.id} className="rounded-lg border-l-4 border-blue-500 bg-blue-50 px-1.5 py-1 dark:bg-blue-500/10">
+              <div className="flex items-start justify-between gap-1">
+                <span className={`min-w-0 font-medium ${compact ? 'text-[11px]' : 'text-sm'}`}>{b.title}</span>
+                <button type="button" onClick={() => onRemoveBlock(b.id)} className="shrink-0 text-stone-300 hover:text-red-600" aria-label={`Usuń blok: ${b.title}`}>
+                  <X size={12} />
+                </button>
+              </div>
+              <div className="text-[10px] text-stone-500 tabular dark:text-stone-400">
+                {b.start}–{b.end}
+                {!compact && b.repeat !== 'weekly' ? ` · ${REPEATS.find((r) => r.id === b.repeat)?.label}` : ''}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {groups.map((g) => (
+        <div key={g.id || 'any'} className="mt-1.5">
+          <div className="text-[10px] font-semibold tracking-wide text-stone-400 uppercase">{g.label}</div>
+          <ul className="mt-0.5 space-y-1">
+            {g.pins.map((p) => (
+              <PinRow key={p.id} pin={p} day={day} tasks={tasks} onToggle={onToggle} onRemove={onRemovePin} compact={compact} />
+            ))}
+          </ul>
+        </div>
+      ))}
+      {!blocks.length && !pins.length && <p className="text-[11px] text-stone-400">Wolne</p>}
+    </section>
+  );
+}
+
+function WeekRow({ day, today, planner, tasks, onToggle, onOpen }) {
+  const blocks = blocksForDay(planner, day);
+  const pins = pinsForDay(planner, day);
+  const done = pins.filter((p) => isPinDone(p, day, tasks)).length;
+  return (
+    <section className={`flex min-w-0 items-start gap-2 rounded-xl border bg-white px-2.5 py-2 dark:bg-neutral-900 ${day === today ? 'border-blue-300 dark:border-blue-400/40' : 'border-stone-200 dark:border-white/10'}`} aria-label={dayTitle(day)}>
+      <button type="button" onClick={onOpen} className="w-14 shrink-0 text-left text-xs font-semibold" aria-label={`Otwórz dzień ${dayTitle(day)}`}>
+        {dayTitle(day)}
+      </button>
+      <div className="min-w-0 flex-1 space-y-1">
+        {blocks.length > 0 && <div className="truncate text-[11px] text-blue-700 tabular dark:text-blue-300">{blocks.map((b) => `${b.start} ${b.title}`).join(' · ')}</div>}
+        {pins.length > 0 && (
+          <ul className="space-y-0.5">
+            {pins.map((p) => (
+              <PinRow key={p.id} pin={p} day={day} tasks={tasks} onToggle={onToggle} compact />
+            ))}
+          </ul>
+        )}
+        {!blocks.length && !pins.length && <span className="text-[11px] text-stone-400">wolne</span>}
+      </div>
+      {pins.length > 0 && <span className="shrink-0 text-[10px] text-stone-400 tabular">{done}/{pins.length}</span>}
+    </section>
+  );
+}
+
+function BlockEditor({ day, onClose, onSave }) {
+  const [f, setF] = useState({ title: '', dow: dowOf(day), date: day, start: '10:00', end: '12:00', repeat: 'weekly' });
+  const ok = f.title.trim() && f.start < f.end;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Blok godzinowy (stały harmonogram)"
+      footer={
+        <button type="button" disabled={!ok} onClick={() => onSave({ id: newId('b'), title: f.title.trim().slice(0, 80), start: f.start, end: f.end, repeat: f.repeat, ...(f.repeat === 'once' ? { date: f.date, dow: dowOf(f.date) } : { dow: Number(f.dow) }) })} className="h-10 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950">
+          Dodaj blok
+        </button>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Nazwa" className="sm:col-span-2">
+          <Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="np. Zajęcia – statystyka" aria-label="Nazwa bloku" />
+        </Field>
+        <Field label="Powtarzalność">
+          <Select value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value })} aria-label="Powtarzalność">
+            {REPEATS.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {f.repeat === 'once' ? (
+          <Field label="Data">
+            <Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} aria-label="Data bloku" />
+          </Field>
+        ) : (
+          <Field label="Dzień tygodnia">
+            <Select value={f.dow} onChange={(e) => setF({ ...f, dow: e.target.value })} aria-label="Dzień tygodnia bloku">
+              {DOW.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label="Od">
+          <Input type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} aria-label="Godzina od" />
+        </Field>
+        <Field label="Do">
+          <Input type="time" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} aria-label="Godzina do" />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+function PinEditor({ day, tasks, onClose, onSave }) {
+  // Zadania aktywne w bieżącym okresie (dzienne – nawyki i dzisiejsze, tygodniowe – ten tydzień, miesięczne – ten miesiąc)
+  const options = useMemo(() => {
+    const out = [];
+    const d = tasks?.daily?.tasks ? tasksForDay(tasks.daily.tasks, dayId()) : [];
+    for (const t of d) out.push({ kind: 'daily', id: t.id, title: t.title });
+    for (const t of tasks?.weekly?.tasks ? tasksForWeek(tasks.weekly.tasks, weekId()) : []) out.push({ kind: 'weekly', id: t.id, title: t.title });
+    for (const t of tasks?.monthly?.tasks ? tasksForMonth(tasks.monthly.tasks, monthId()) : []) out.push({ kind: 'monthly', id: t.id, title: t.title });
+    return out;
+  }, [tasks]);
+  const [f, setF] = useState({ key: '', dow: dowOf(day), part: '', mode: 'fixed' });
+  const sel = options.find((o) => `${o.kind}|${o.id}` === f.key);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Wepnij zadanie w dzień"
+      footer={
+        <button type="button" disabled={!sel} onClick={() => onSave({ id: newId('p'), kind: sel.kind, taskId: sel.id, title: sel.title, dow: Number(f.dow), part: f.part, mode: f.mode, ...(f.mode === 'once' ? { week: mondayOf(addDays(mondayOf(day), Number(f.dow))) } : {}) })} className="h-10 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950">
+          Wepnij
+        </button>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Zadanie" className="sm:col-span-2">
+          <Select value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} aria-label="Zadanie do wpięcia">
+            <option value="">{options.length ? '– wybierz zadanie –' : 'Brak aktywnych zadań'}</option>
+            {['daily', 'weekly', 'monthly'].map((k) => (
+              <optgroup key={k} label={`Zadania ${KIND_LABEL[k]}`}>
+                {options
+                  .filter((o) => o.kind === k)
+                  .map((o) => (
+                    <option key={`${k}|${o.id}`} value={`${k}|${o.id}`}>
+                      {o.title}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Dzień tygodnia">
+          <Select value={f.dow} onChange={(e) => setF({ ...f, dow: e.target.value })} aria-label="Dzień tygodnia zadania">
+            {DOW.map((d, i) => (
+              <option key={d} value={i}>
+                {d}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Pora dnia" hint="opcjonalnie – bez minut">
+          <Select value={f.part} onChange={(e) => setF({ ...f, part: e.target.value })} aria-label="Pora dnia">
+            <option value="">Dowolna</option>
+            {PARTS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Rodzaj" className="sm:col-span-2">
+          <Segmented value={f.mode} onChange={(v) => setF({ ...f, mode: v })} ariaLabel="Rodzaj wpięcia" options={PIN_MODES.map((m) => ({ value: m.id, label: m.label }))} />
+        </Field>
+      </div>
+      <p className="mt-3 flex items-center gap-1 text-[11px] text-stone-500">
+        <Plus size={12} /> Odhaczenie w Planerze odhacza zadanie w Zadaniach (i odwrotnie). Jednorazowe – tylko w tym tygodniu.
+      </p>
+    </Modal>
+  );
+}

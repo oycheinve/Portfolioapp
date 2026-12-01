@@ -116,12 +116,15 @@ export async function deleteExpense(db, userId, id) {
 }
 
 // ── Kopia zapasowa tabel właściciela ──
-export const OWNER_TABLES = { owner_expense_events: 'user_id,id', owner_budget_baselines: 'user_id,month', owner_budget_snapshots: 'user_id,day' };
+export const OWNER_TABLES = { owner_expense_events: 'user_id,id', owner_budget_baselines: 'user_id,month', owner_budget_snapshots: 'user_id,day', owner_planner: 'user_id' };
 export async function exportOwnerTables(db, userId) {
   const out = {};
   for (const t of Object.keys(OWNER_TABLES)) {
     const { data, error } = await db.from(t).select('*').eq('user_id', userId);
-    if (error) throw error;
+    if (error) {
+      if (['42P01', 'PGRST205'].includes(error.code)) continue; // tabela jeszcze nieutworzona – pominięta
+      throw error;
+    }
     out[t] = data || [];
   }
   return out;

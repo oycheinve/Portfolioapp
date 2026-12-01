@@ -20,6 +20,8 @@ import WeeklyTasksView from './views/WeeklyTasks.jsx';
 import ShoppingView from './views/Shopping.jsx';
 import CashFlowView from './views/CashFlow.jsx';
 import AlternativesView from './views/Alternatives.jsx';
+import PlannerView from './views/Planner.jsx';
+import { useOwner } from './lib/owner.js';
 
 const VIEWS = {
   dashboard: Dashboard,
@@ -39,6 +41,7 @@ const VIEWS = {
   shopping: ShoppingView,
   cashflow: CashFlowView,
   alternatives: AlternativesView,
+  planner: PlannerView, // tylko właściciel – dla innych kont widok zwraca pustą stronę
 };
 
 // Stare adresy (sprzed przebudowy) prowadzą do nowych miejsc
@@ -79,7 +82,10 @@ export default function App() {
     setRoute({ id, param });
     window.scrollTo({ top: 0 });
   };
-  const view = route.id;
+  // Widoki właściciela (np. Planer) – dla innych kont adres prowadzi na Pulpit (bez nazwy w nagłówku)
+  const { isOwner } = useOwner();
+  const hiddenView = NAV_ITEMS.find((n) => n.id === route.id)?.ownerOnly && !isOwner;
+  const view = hiddenView ? 'dashboard' : route.id;
 
   const View = VIEWS[view] || Dashboard;
 

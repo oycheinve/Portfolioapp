@@ -21,7 +21,15 @@ export function ownerReceiptStats(r, list = [], { countInStats = null, markDone 
   const planned = r2(matched.reduce((s, l) => s + l.share, 0));
   const impulse = r2(lines.filter((l) => l.it.isImpulse).reduce((s, l) => s + l.share, 0));
   const usable = list.length > 0 && matched.length > 0; // pusta lista albo 0 dopasowań – bez statystyki zgodności (np. apteka)
+  // Na kategorię budżetu: zachcianki i kwota z listy (wpisy dziennika – wykresy wydatków)
+  const byRow = {};
+  for (const l of lines) {
+    const b = (byRow[l.it.rowId] ||= { impulse: 0, list: 0 });
+    if (l.it.isImpulse) b.impulse = r2(b.impulse + l.share);
+    if (l.match) b.list = r2(b.list + l.share);
+  }
   return {
+    byRow,
     total,
     impulse,
     planned,

@@ -112,7 +112,7 @@ export default async function handler(req, res) {
       const user = await userFromRequest(req);
       return send(res, 200, { isOwner: isOwnerUser(user) });
     }
-    if (!['profile', 'expense', 'budget-snapshot', 'export', 'import'].includes(op)) return send(res, 404, { error: 'Nieznana operacja' });
+    if (!['profile', 'expense', 'budget-snapshot', 'export', 'import', 'planner'].includes(op)) return send(res, 404, { error: 'Nieznana operacja' });
     const gate = await requireOwner(req);
     if (!gate.ok) return send(res, gate.status, { error: gate.error });
     const db = serviceDb();
@@ -130,6 +130,22 @@ export default async function handler(req, res) {
       if (req.method !== 'POST') return send(res, 405, { error: 'Użyj POST' });
       const r = await budgetSnapshot(db, gate.userId, await readBody(req));
       return send(res, r.status, r.body);
+    }
+    if (op === 'planner') {
+      // Planer Tygodnia: jeden dokument JSON na użytkownika (bloki, wpięte zadania, start Tygodnia A)
+      if (req.method === 'GET') {
+        const { data, error } = await db.from('owner_planner').select('data, updated_at').eq('user_id', gate.userId).maybeSingle();
+        if (error) throw error;
+        return send(res, 200, { planner: data?.data || null, updatedAt: data?.updated_at || null });
+      }
+      if (req.method !== 'PUT' && req.method !== 'POST') return send(res, 405, { error: 'Użyj GET albo PUT' });
+      const body = await readBody(req);
+      const planner = body?.planner && typeof body.planner === 'object' ? body.planner : null;
+      if (!planner || JSON.stringify(planner).length > 300_000) return send(res, 400, { error: 'Nieprawidłowy planer' });
+      const updatedAt = new Date().toISOString();
+      const { error } = await db.from('owner_planner').upsert({ user_id: gate.userId, data: planner, updated_at: updatedAt }, { onConflict: 'user_id' });
+      if (error) throw error;
+      return send(res, 200, { ok: true, updatedAt });
     }
     if (op === 'export') return send(res, 200, { tables: await exportOwnerTables(db, gate.userId) });
     if (op === 'import') {
@@ -169,7 +185,7 @@ export default async function handler(req, res) {
     if (error) throw error;
     return send(res, 200, { profile: toProfile(data, today) });
   } catch (e) {
-    if (missingTable(e)) return send(res, 503, { error: `Uruchom supabase/${op === 'profile' ? 'owner_coach_profile' : 'owner_budget_tracking'}.sql w Supabase`, missingTable: true });
+    if (missingTable(e)) return send(res, 503, { error: `Uruchom supabase/${op === 'profile' ? 'owner_coach_profile' : op === 'planner' ? 'owner_planner' : 'owner_budget_tracking'}.sql w Supabase`, missingTable: true });
     return send(res, 500, { error: e.message || 'Błąd serwera' });
   }
 }

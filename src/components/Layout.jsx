@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardList, Cloud, CloudOff, Coins, FileText, Gem, Flame, Heart, FlaskConical, LayoutDashboard, LineChart, ListChecks, Menu, Monitor, Moon, Newspaper, PieChart, RefreshCw, Settings, Shield, ShoppingCart, Sun, Table2, Target, Wallet, Waves, X } from 'lucide-react';
+import { CalendarRange, ClipboardList, Cloud, CloudOff, Coins, FileText, Gem, Flame, Heart, FlaskConical, LayoutDashboard, LineChart, ListChecks, Menu, Monitor, Moon, Newspaper, PieChart, RefreshCw, Settings, Shield, ShoppingCart, Sun, Table2, Target, Wallet, Waves, X } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { formatDateTime } from '../lib/format.js';
 import { computeAllocation } from '../lib/allocation.js';
@@ -33,6 +33,8 @@ export const NAV_ITEMS = [
   { id: 'cashflow', label: 'Cash Flow', longLabel: 'Cash Flow Forecast', icon: Waves, hidden: true },
   { id: 'alternatives', label: 'Surowce i Krypto', longLabel: 'Surowce i Krypto', icon: Gem },
   { id: 'shopping', label: 'Zakupy', longLabel: 'Listy zakupów', icon: ShoppingCart, mobile: true },
+  // ownerOnly – tylko właściciel aplikacji (flaga z serwera); dla innych kont pozycji nie ma w żadnym menu
+  { id: 'planner', label: 'Planer', longLabel: 'Planer Tygodnia', icon: CalendarRange, ownerOnly: true },
   { id: 'settings', label: 'Ustawienia', longLabel: 'Konta i ustawienia', icon: Settings, topbar: true },
 ];
 
@@ -41,7 +43,7 @@ const MOBILE_ORDER = ['dashboard', 'portfolio', 'shopping', 'budget', 'tasks', '
 // Pozycje widoczne w menu (bez tymczasowo ukrytych i dostępnych z górnego paska)
 const MENU_ITEMS = NAV_ITEMS.filter((n) => !n.hidden && !n.topbar);
 // Moduły, które można ukryć w Ustawieniach (wszystkie z menu poza Pulpitem)
-export const TOGGLEABLE_MODULES = MENU_ITEMS.filter((n) => n.id !== 'dashboard');
+export const TOGGLEABLE_MODULES = MENU_ITEMS.filter((n) => n.id !== 'dashboard' && !n.ownerOnly);
 export const isModuleHidden = (settings, id) => id !== 'dashboard' && id !== 'settings' && settings?.modules?.[id] === false;
 const MOBILE_ITEMS = MOBILE_ORDER.map((id) => MENU_ITEMS.find((n) => n.id === id)).filter(Boolean);
 
@@ -122,7 +124,7 @@ export function Layout({ view, onNavigate, children }) {
     };
   }, [isOwner]);
   // Moduły wyłączone w Ustawieniach → Aplikacja i dane → Widoczne moduły – znikają z menu (Pulpit i Ustawienia zawsze widoczne)
-  const moduleOn = (n) => !isModuleHidden(state.settings, n.id);
+  const moduleOn = (n) => (!n.ownerOnly || isOwner) && !isModuleHidden(state.settings, n.id);
   useNotificationScheduler(state, cloud?.enabled ? cloud.user?.id : null);
   // Konto „IKE - Julka” usunięte z aplikacji – jego dane (osobny klucz ustawień) usuwane z urządzenia; przy kolejnej
   // synchronizacji znikają też z chmury
