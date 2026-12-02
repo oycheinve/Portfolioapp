@@ -1,0 +1,335 @@
+// Osobisty Trener Finansowo-Nawykowy – silnik kompresji i korelacji (0 tokenów AI). Czysty moduł wspólny dla
+// aplikacji i funkcji serwerowych: liczy WYŁĄCZNIE z danych przekazanych z Supabase (bez localStorage):
+//   raw = { profile (owner_coach_profile), expenses (owner_expense_events), snapshots (owner_budget_snapshots),
+//           budget ({ 'RRRR-MM': wiersze }), budgetLog ({ 'RRRR-MM': wpisy }), tasks ({ daily, weekly, monthly }:
+//           { tasks, logs }), rules (reguły cykliczności zadań), planner (owner_planner.data), state (portfolios.data),
+//           earnings (zapisane analizy wyników spółek) }
+// Wynik – zwięzła „pigułka” liczbowa (~2–3 kB) do kontekstu Trenera (computeCoachPill) i mikro-delta tygodnia
+// (coachDelta). sanitizeCoachPayload – anonimizacja przed wysłaniem do Gemini.
+import { categoryPacing, defaultFoodRow } from './budget.js';
+import { expenseEvents, foodSplit, isWeekendDay, weekdayStats } from './spendingStats.js';
+import { tasksForDay } from './dailyTasks.js';
+import { blockHours, pinsForDay } from './planner.js';
+
+const r0 = (v) => Math.round(Number(v) || 0);
+const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
+const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : null);
+const pad = (n) => String(n).padStart(2, '0');
+export const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (id, n) => {
+  const [y, m, d] = id.split('-').map(Number);
+  return isoDay(new Date(y, m - 1, d + n));
+};
+const dowOf = (id) => {
+  const [y, m, d] = id.split('-').map(Number);
+  return (new Date(y, m - 1, d).getDay() + 6) % 7;
+};
+const DOW = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
+const clip = (t, n) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, n);
+const parseJson = (v, def) => {
+  if (v && typeof v === 'object') return v;
+  try {
+    return JSON.parse(v || 'null') ?? def;
+  } catch {
+    return def;
+  }
+};
+
+// Dane z ustawień konta (portfolios.ui_prefs: wartości jako tekst JSON) → obiekty
+export function prefsData(uiPrefs = {}) {
+  return {
+    budget: parseJson(uiPrefs['wealth-app-budget-v1'], {}),
+    budgetLog: parseJson(uiPrefs['wealth-app-budget-log-v1'], {}),
+    rules: parseJson(uiPrefs['wealth-app-task-rules-v1'], {}),
+    earnings: parseJson(uiPrefs['wealth-app-earnings-v1'], []),
+  };
+}
+
+// ── Finanse: zachcianki, godziny pracy, dyscyplina listy, Jedzenie, dni robocze vs weekend ──
+function financeBlock(events, profile, today, foodName) {
+  const total = events.reduce((s, e) => s + e.amount, 0);
+  const impulse = events.reduce((s, e) => s + e.impulse, 0);
+  const listed = events.filter((e) => e.list !== null);
+  const list = listed.reduce((s, e) => s + e.list, 0);
+  const off = listed.reduce((s, e) => s + (e.offList || 0), 0);
+  const income = Number(profile?.monthly_net_income ?? profile?.monthlyNetIncome) || 0;
+  const hourly = income > 0 ? income / 168 : 0; // ~21 dni × 8 h
+  const work = events.filter((e) => !isWeekendDay(e.date));
+  const wknd = events.filter((e) => isWeekendDay(e.date));
+  const share = (arr) => pct(arr.reduce((s, e) => s + e.impulse, 0), arr.reduce((s, e) => s + e.amount, 0));
+  const days = weekdayStats(events, today, 56);
+  // Weekend (Pt–Nd) jako sygnał tylko, gdy wyraźnie przekracza średnią poprzednich weekendów
+  const weekends = [];
+  // Ostatni ZAKOŃCZONY weekend (Pt–Nd ≤ dziś) i 7 poprzednich
+  let fri0 = addDays(today, -((dowOf(today) - 4 + 7) % 7));
+  if (addDays(fri0, 2) > today) fri0 = addDays(fri0, -7);
+  for (let k = 0; k < 8; k += 1) {
+    const fri = addDays(fri0, -7 * k);
+    const sum = events.filter((e) => e.date >= fri && e.date <= addDays(fri, 2)).reduce((s, e) => s + e.amount, 0);
+    weekends.push(sum);
+  }
+  const prevW = weekends.slice(1).filter((v) => v > 0);
+  const meanW = prevW.length ? prevW.reduce((a, b) => a + b, 0) / prevW.length : 0;
+  const weekendSpike = meanW > 0 && weekends[0] > meanW * 1.4 && weekends[0] - meanW >= 50;
+  // Zachcianki w dni robocze (Pn–Cz): ostatnie 14 dni vs wcześniejsze 14
+  const recentWork = work.filter((e) => e.date > addDays(today, -14));
+  const olderWork = work.filter((e) => e.date <= addDays(today, -14) && e.date > addDays(today, -28));
+  const food = foodName ? events.filter((e) => String(e.category || '').toLowerCase().includes(foodName.toLowerCase())) : [];
+  const split = foodSplit(food, [], today.slice(0, 7), () => true);
+  return {
+    spent: r0(total),
+    impulse: r0(impulse),
+    impulsePct: pct(impulse, total),
+    impulseWorkHours: hourly ? r1(impulse / hourly) : null,
+    list: listed.length ? { fromList: r0(list), offList: r0(off), disciplinePct: pct(list, list + off), receipts: listed.length } : null,
+    weekdays: {
+      avgMonThu: days.monThu,
+      avgFriSun: days.friSun,
+      impulsePctMonThu: share(work),
+      impulsePctFriSun: share(wknd),
+      impulsePctMonThu14d: share(recentWork),
+      impulsePctMonThuPrev14d: share(olderWork),
+      lastWeekend: r0(weekends[0]),
+      avgPrevWeekends: r0(meanW),
+      weekendSpike,
+    },
+    food: foodName ? { category: foodName, spent: r0(food.reduce((s, e) => s + e.amount, 0)), split: split.groups.filter((g) => g.amount > 0).map((g) => `${g.group} ${r0(g.amount)}`), topShops: split.topShops.slice(0, 3).map((s) => `${clip(s.shop, 20)} ${r0(s.amount)}`) } : null,
+  };
+}
+
+// ── Budget Drift względem bazy miesiąca: realokacje vs pompowanie, kierunki przesunięć ──
+function movesOf(deltas = []) {
+  const from = deltas.filter((d) => d.delta < 0).map((d) => ({ ...d, left: -d.delta }));
+  const to = deltas.filter((d) => d.delta > 0).map((d) => ({ ...d, left: d.delta }));
+  const out = [];
+  for (const t of to) {
+    for (const f of from) {
+      if (t.left <= 0) break;
+      const v = Math.min(t.left, f.left);
+      if (v <= 0) continue;
+      out.push({ from: f.name, to: t.name, amount: r0(v), fromVariable: !!f.variable });
+      f.left -= v;
+      t.left -= v;
+    }
+    if (t.left > 0) out.push({ from: '(ponad bazę)', to: t.name, amount: r0(t.left) });
+  }
+  return out;
+}
+function driftBlock(snapshots, budget, month, events) {
+  const byMonth = {};
+  for (const s of snapshots || []) (byMonth[s.month] ||= []).push(s);
+  const lastOf = (m) => (byMonth[m] || []).sort((a, b) => String(a.day).localeCompare(String(b.day))).at(-1) || null;
+  const months = Object.keys(byMonth).sort().slice(-3);
+  const cur = lastOf(month);
+  const rows = budget?.[month] || [];
+  const variable = rows.filter((r) => r.variable).map((r) => clip(r.name, 30));
+  // Czy nadwyżki z kategorii „zmiennych / z góry” zasilają potrzeby czy zachcianki (udział zachcianek w kategorii docelowej)
+  const impulseShare = (name) => {
+    const own = events.filter((e) => String(e.category || '').toLowerCase().includes(String(name).toLowerCase()));
+    return pct(own.reduce((s, e) => s + e.impulse, 0), own.reduce((s, e) => s + e.amount, 0)) ?? 0;
+  };
+  const curMoves = cur ? movesOf(cur.deltas) : [];
+  return {
+    month: cur ? { type: cur.change_type, total: r0(cur.total_plan), baseline: r0(cur.baseline_total), inflation: r0(cur.inflation_amount), day: Number(String(cur.day).slice(8)), moves: curMoves.slice(0, 5) } : null,
+    last3: months.map((m) => {
+      const s = lastOf(m);
+      const inflated = (byMonth[m] || []).some((x) => x.change_type === 'plan_inflation');
+      const lateInflation = (byMonth[m] || []).some((x) => x.change_type === 'plan_inflation' && Number(String(x.day).slice(8)) > 15);
+      return { month: m, type: s?.change_type || 'none', inflation: r0(s?.inflation_amount), inflated, lateInflation, moves: movesOf(s?.deltas).slice(0, 3).map((x) => `${x.from}→${x.to} ${x.amount}`) };
+    }),
+    variable,
+    variableSurplus: curMoves.filter((x) => x.fromVariable).map((x) => ({ from: x.from, to: x.to, amount: x.amount, toImpulsePct: impulseShare(x.to) })),
+  };
+}
+
+// ── Zadania, prokrastynacja, Planer ──
+function tasksBlock(tasks = {}, rules = {}, planner = null, events = [], today) {
+  const daily = tasks.daily || { tasks: [], logs: [] };
+  const weekly = tasks.weekly || { tasks: [], logs: [] };
+  const done = new Set((daily.logs || []).map((l) => `${l.taskId}|${l.day}`));
+  const pinned = new Set((planner?.pins || []).map((p) => `${p.kind}|${p.taskId}`));
+  const days = [];
+  for (let i = 1; i <= 28; i += 1) days.push(addDays(today, -i));
+  const rate = { habit: [0, 0], oneoff: [0, 0], pinned: [0, 0], unpinned: [0, 0], heavy: [0, 0], light: [0, 0] };
+  const perDay = {};
+  for (const d of days) {
+    const list = tasksForDay(daily.tasks || [], d, rules);
+    if (!list.length) continue;
+    const ok = list.filter((t) => done.has(`${t.id}|${d}`)).length;
+    perDay[d] = ok / list.length;
+    for (const t of list) {
+      const hit = done.has(`${t.id}|${d}`) ? 1 : 0;
+      const k = t.isRecurring ? 'habit' : 'oneoff';
+      rate[k][0] += hit;
+      rate[k][1] += 1;
+      const p = pinned.has(`daily|${t.id}`) ? 'pinned' : 'unpinned';
+      rate[p][0] += hit;
+      rate[p][1] += 1;
+    }
+    if (planner) {
+      const h = blockHours(planner, d) >= 4 ? 'heavy' : 'light';
+      rate[h][0] += ok;
+      rate[h][1] += list.length;
+    }
+  }
+  const r = (k) => (rate[k][1] ? pct(rate[k][0], rate[k][1]) : null);
+  // Zadania tygodniowe: dni tygodnia wykonania (done_at) i przekładanie (wykonanie później niż tydzień zadania)
+  const hist = new Array(7).fill(0);
+  let late = 0;
+  let total = 0;
+  const typical = {};
+  for (const l of weekly.logs || []) {
+    if (!l.doneAt) continue;
+    const d = isoDay(new Date(l.doneAt));
+    if (d < addDays(today, -56)) continue;
+    const w = dowOf(d);
+    hist[w] += 1;
+    total += 1;
+    if (w >= 4) late += 1;
+    (typical[l.taskId] ||= new Array(7).fill(0))[w] += 1;
+  }
+  const topDays = hist
+    .map((n, i) => [DOW[i], n])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([d, n]) => `${d} ${n}`);
+  // Nawyki ↔ zachcianki w dni robocze (Pn–Cz): dni z ≥80% zadań vs reszta
+  const workDays = Object.keys(perDay).filter((d) => dowOf(d) <= 3);
+  const imp = (d) => events.filter((e) => e.date === d).reduce((s, e) => s + e.impulse, 0);
+  const good = workDays.filter((d) => perDay[d] >= 0.8);
+  const bad = workDays.filter((d) => perDay[d] < 0.8);
+  const avg = (arr) => (arr.length ? r0(arr.reduce((s, d) => s + imp(d), 0) / arr.length) : null);
+  // Ostatnie 2 dni vs średnia (strażnik: spadek konsekwencji)
+  const lastTwo = [addDays(today, -1), addDays(today, -2)].map((d) => perDay[d]).filter((v) => v !== undefined);
+  const base = Object.values(perDay);
+  return {
+    dailyPct28d: base.length ? Math.round((base.reduce((a, b) => a + b, 0) / base.length) * 100) : null,
+    lastTwoDaysPct: lastTwo.map((v) => Math.round(v * 100)),
+    habitsPct: r('habit'),
+    oneOffPct: r('oneoff'),
+    pinnedPct: r('pinned'),
+    unpinnedPct: r('unpinned'),
+    heavyPlanDaysPct: r('heavy'),
+    lightPlanDaysPct: r('light'),
+    weeklyDoneDays: topDays,
+    weeklyLatePct: pct(late, total),
+    typicalWeeklyDow: Object.fromEntries(Object.entries(typical).map(([id, h]) => [id, h.indexOf(Math.max(...h))])),
+    impulseOnGoodHabitDaysMonThu: avg(good),
+    impulseOnWeakHabitDaysMonThu: avg(bad),
+  };
+}
+
+// ── Portfel: zmiana Net Worth (migawki dzienne), cel, analizy spółek ──
+function portfolioBlock(state, profile, earnings, today) {
+  const snaps = Array.isArray(state?.snapshots) ? state.snapshots : [];
+  const total = (s) => Object.values(s?.accounts || {}).reduce((a, v) => a + (Number(v?.value) || 0), 0);
+  const last = snaps.at(-1);
+  const prev = [...snaps].reverse().find((s) => s.date <= addDays(today, -28));
+  const fire = state?.settings?.fire || {};
+  const nw = last ? total(last) : null;
+  return {
+    netWorth: nw !== null ? r0(nw) : null,
+    change28d: nw !== null && prev ? r0(nw - total(prev)) : null,
+    goal: clip(profile?.main_goal ?? profile?.mainGoal, 160) || null,
+    fireTargetPct: nw !== null && Number(fire.targetNetWorth) > 0 ? pct(nw, Number(fire.targetNetWorth)) : null,
+    companies: (Array.isArray(earnings) ? earnings : [])
+      .slice(0, 3)
+      .map((e) => clip(`${e.analysis?.ticker || e.analysis?.company || ''} ${e.analysis?.quarter || ''}: ${e.analysis?.tldr || e.analysis?.headline || ''}`, 160)),
+  };
+}
+
+// Pigułka: okno `days` dni do `now`
+export function computeCoachPill(raw, { now = new Date(), days = 28 } = {}) {
+  const today = isoDay(now);
+  const from = addDays(today, -days);
+  const month = today.slice(0, 7);
+  const all = expenseEvents(raw.expenses || []).sort((a, b) => a.date.localeCompare(b.date));
+  const events = all.filter((e) => e.date > from && e.date <= today);
+  const rows = raw.budget?.[month] || [];
+  const food = defaultFoodRow(rows);
+  return {
+    v: 1,
+    period: { from, to: today, days },
+    finance: financeBlock(events, raw.profile, today, food?.name || ''),
+    drift: driftBlock(raw.snapshots, raw.budget, month, events),
+    pacing: categoryPacing(rows, month, now, raw.budgetLog?.[month] || []).slice(0, 8),
+    tasks: tasksBlock(raw.tasks, raw.rules, raw.planner, all, today),
+    portfolio: portfolioBlock(raw.state, raw.profile, raw.earnings, today),
+  };
+}
+
+// Mikro-delta tygodnia (tryb „active”): ostatnie 7 dni vs poprzednie 7
+export function coachDelta(raw, { now = new Date() } = {}) {
+  const cur = computeCoachPill(raw, { now, days: 7 });
+  const prevNow = new Date(now);
+  prevNow.setDate(prevNow.getDate() - 7);
+  const prev = computeCoachPill(raw, { now: prevNow, days: 7 });
+  const d = (a, b) => (a === null || b === null || a === undefined || b === undefined ? null : a - b);
+  return {
+    week: cur.period,
+    spent: cur.finance.spent,
+    spentChange: d(cur.finance.spent, prev.finance.spent),
+    impulse: cur.finance.impulse,
+    impulseChange: d(cur.finance.impulse, prev.finance.impulse),
+    impulsePctMonThu: cur.finance.weekdays.impulsePctMonThu,
+    discipline: cur.finance.list?.disciplinePct ?? null,
+    weekendSpike: cur.finance.weekdays.weekendSpike,
+    drift: cur.drift.month,
+    pacing: cur.pacing.filter((p) => p.overPct !== null).map((p) => `${p.name}: ${p.perDay} zł/dz., prognoza ${p.projected} (${p.overPct > 0 ? '+' : ''}${p.overPct}%)`),
+    tasks: { dailyPct: computeCoachPill(raw, { now, days: 7 }).tasks.dailyPct28d, prevDailyPct: prev.tasks.dailyPct28d, weeklyDoneDays: cur.tasks.weeklyDoneDays },
+    food: cur.finance.food,
+  };
+}
+
+// Minimalna próbka danych do zakończenia obserwacji: ≥15 wydatków z notatkami i ≥14 dni logów zadań
+export function sampleReady(raw) {
+  const notes = (raw.expenses || []).filter((e) => String(e.note || '').trim()).length;
+  const logDays = new Set();
+  for (const k of ['daily', 'weekly', 'monthly']) for (const l of raw.tasks?.[k]?.logs || []) if (l.doneAt) logDays.add(isoDay(new Date(l.doneAt)));
+  const sorted = [...logDays].sort();
+  const span = sorted.length ? Math.round((new Date(sorted.at(-1)) - new Date(sorted[0])) / 86400000) + 1 : 0;
+  return { ok: notes >= 15 && span >= 14, notes, logSpanDays: span };
+}
+
+// ── Anonimizacja przed wysłaniem do Gemini ──
+const SENSITIVE_KEYS = /^(email|e-mail|mail|user_?id|userid|uid|id|account_?id|accountid|iban|nrb|phone|telefon|name_?full|first_?name|last_?name|imie|nazwisko|token|endpoint|p256dh|auth)$/i;
+export function scrubText(t) {
+  return String(t)
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[e-mail]')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+    .replace(/\bPL\d{2}[\d ]{20,32}\b/gi, '[konto]')
+    .replace(/\b\d(?:[ -]?\d){9,}\b/g, '[numer]')
+    .replace(/(\+48[ -]?)?\b\d{3}[ -]\d{3}[ -]\d{3}\b/g, '[telefon]');
+}
+export function sanitizeCoachPayload(value, depth = 0) {
+  if (depth > 8 || value === null || value === undefined) return value ?? null;
+  if (typeof value === 'string') return scrubText(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (Array.isArray(value)) return value.slice(0, 50).map((v) => sanitizeCoachPayload(v, depth + 1));
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_KEYS.test(k) || k === 'typicalWeeklyDow') continue; // identyfikatory zadań / kont – nie są potrzebne AI
+      out[k] = sanitizeCoachPayload(v, depth + 1);
+    }
+    return out;
+  }
+  return null;
+}
+
+// Strażnik (cron, 0 tokenów): reguły alarmów dla fazy „active”
+export function coachAlarms(pill, now = new Date()) {
+  const out = [];
+  const t = pill.tasks;
+  if (t.lastTwoDaysPct.length === 2 && t.dailyPct28d !== null && t.lastTwoDaysPct.every((v) => v <= t.dailyPct28d - 25)) out.push({ id: 'consistency', ai: true, text: `2 dni z rzędu konsekwencja ${t.lastTwoDaysPct.join('% i ')}% (średnio ${t.dailyPct28d}%)` });
+  const f = pill.finance.weekdays;
+  if (f.impulsePctMonThu14d !== null && f.impulsePctMonThuPrev14d !== null && f.impulsePctMonThu14d >= f.impulsePctMonThuPrev14d + 10) out.push({ id: 'weekday-impulse', ai: true, text: `zachcianki w dni robocze ${f.impulsePctMonThu14d}% (wcześniej ${f.impulsePctMonThuPrev14d}%)` });
+  const dm = pill.drift.month;
+  if (dm && dm.type === 'plan_inflation' && now.getDate() > 15) out.push({ id: 'plan-inflation', ai: true, text: `budżet podniesiony o ${dm.inflation} zł ponad bazę po 15. dniu` });
+  if (now.getDate() >= 10) {
+    const main = pill.pacing.find((p) => p.name === pill.finance.food?.category) || pill.pacing[0];
+    if (main && main.overPct !== null && main.overPct > 15 && (f.impulsePctMonThu14d ?? 0) >= (f.impulsePctMonThuPrev14d ?? 0)) out.push({ id: 'pace', ai: true, text: `${main.name}: prognoza ${main.projected} zł (+${main.overPct}% ponad plan) przy rosnących zachciankach` });
+  }
+  return out;
+}

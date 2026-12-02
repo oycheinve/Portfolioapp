@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarRange, ClipboardList, Cloud, CloudOff, Coins, FileText, Gem, Flame, Heart, FlaskConical, LayoutDashboard, LineChart, ListChecks, Menu, Monitor, Moon, Newspaper, PieChart, RefreshCw, Settings, Shield, ShoppingCart, Sun, Table2, Target, Wallet, Waves, X } from 'lucide-react';
+import { Brain, CalendarRange, ClipboardList, Cloud, CloudOff, Coins, FileText, Gem, Flame, Heart, FlaskConical, LayoutDashboard, LineChart, ListChecks, Menu, Monitor, Moon, Newspaper, PieChart, RefreshCw, Settings, Shield, ShoppingCart, Sun, Table2, Target, Wallet, Waves, X } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { formatDateTime } from '../lib/format.js';
 import { computeAllocation } from '../lib/allocation.js';
 import { useNotificationScheduler } from '../state/useNotificationScheduler.js';
 import { aiOn } from '../lib/aiFeatures.js';
 import OnboardingTour from './OnboardingTour.jsx';
-import { refreshOwner, useOwner } from '../lib/owner.js';
+import { ownerApi, refreshOwner, useOwner } from '../lib/owner.js';
 import { flushOwnerQueue, scheduleBudgetSnapshot } from '../lib/ownerTracking.js';
 import { BUDGET_KEY } from '../lib/budget.js';
 
@@ -35,6 +35,7 @@ export const NAV_ITEMS = [
   { id: 'shopping', label: 'Zakupy', longLabel: 'Listy zakupów', icon: ShoppingCart, mobile: true },
   // ownerOnly – tylko właściciel aplikacji (flaga z serwera); dla innych kont pozycji nie ma w żadnym menu
   { id: 'planner', label: 'Planer', longLabel: 'Planer Tygodnia', icon: CalendarRange, ownerOnly: true },
+  { id: 'coach', label: 'Trener', longLabel: 'Osobisty Trener', icon: Brain, ownerOnly: true },
   { id: 'settings', label: 'Ustawienia', longLabel: 'Konta i ustawienia', icon: Settings, topbar: true },
 ];
 
@@ -112,6 +113,25 @@ export function Layout({ view, onNavigate, children }) {
     if (!isOwner) return undefined;
     flushOwnerQueue();
     scheduleBudgetSnapshot(5000);
+    // Trener: raz dziennie przy otwarciu aplikacji krok rozruchu / raport niedzielny (serwer pilnuje 24 h i limitu AI)
+    const tickDay = new Date().toLocaleDateString('sv');
+    let lastTick = '';
+    try {
+      lastTick = localStorage.getItem('fintrack-coach-tick') || '';
+      if (lastTick !== tickDay) localStorage.setItem('fintrack-coach-tick', tickDay);
+    } catch {
+      // bez zapamiętania
+    }
+    let tickTimer = null;
+    if (lastTick !== tickDay) {
+      tickTimer = setTimeout(() => ownerApi('coach-tick', { method: 'POST', body: {} }).then((r) => {
+        try {
+          if (r.body?.report?.foodChartsInsight) localStorage.setItem('fintrack-coach-insight', JSON.stringify({ text: r.body.report.foodChartsInsight, at: new Date().toISOString() }));
+        } catch {
+          // bez zapamiętania
+        }
+      }).catch(() => {}), 15000);
+    }
     const onPrefs = (e) => {
       if (!e.detail?.key || e.detail.key === BUDGET_KEY) scheduleBudgetSnapshot();
     };
@@ -119,6 +139,7 @@ export function Layout({ view, onNavigate, children }) {
     window.addEventListener('wealth-app-prefs-changed', onPrefs);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      clearTimeout(tickTimer);
       window.removeEventListener('wealth-app-prefs-changed', onPrefs);
       document.removeEventListener('visibilitychange', onVisible);
     };

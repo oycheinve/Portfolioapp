@@ -21,6 +21,7 @@ import ShoppingView from './views/Shopping.jsx';
 import CashFlowView from './views/CashFlow.jsx';
 import AlternativesView from './views/Alternatives.jsx';
 import PlannerView from './views/Planner.jsx';
+import CoachView from './views/Coach.jsx';
 import { useOwner } from './lib/owner.js';
 
 const VIEWS = {
@@ -42,6 +43,7 @@ const VIEWS = {
   cashflow: CashFlowView,
   alternatives: AlternativesView,
   planner: PlannerView, // tylko właściciel – dla innych kont widok zwraca pustą stronę
+  coach: CoachView,
 };
 
 // Stare adresy (sprzed przebudowy) prowadzą do nowych miejsc

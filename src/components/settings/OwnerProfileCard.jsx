@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { UserRound } from 'lucide-react';
-import { loadProfile, saveProfile, useOwner } from '../../lib/owner.js';
+import { loadProfile, ownerApi, saveProfile, useOwner } from '../../lib/owner.js';
 import { formatDate, formatPLN } from '../../lib/format.js';
 import { Card, Field, Input } from '../ui.jsx';
 
@@ -76,7 +76,23 @@ export default function OwnerProfileCard() {
         {text('habitsContext', 'Nawyki i prokrastynacja – kontekst', 'co działa, co przeszkadza, pory dnia, wyzwalacze')}
         {text('budgetRules', 'Zasady mojego budżetu i wyjątki dla AI', 'reguły stylu życia – AI nie traktuje ich jako błędów ani przekroczeń', 5)}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2 text-[11px] text-stone-500 dark:border-white/5 dark:text-stone-400">
-          <span>{coachLabel(p)}</span>
+          <span>
+            {coachLabel(p)}
+            {p.observationStartedAt && p.coachPhase === 'observing' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!window.confirm('Rozpocząć 7-dniową naukę Trenera już teraz (bez czekania na koniec obserwacji)?')) return;
+                  const r = await ownerApi('coach-start', { method: 'POST', body: {} });
+                  if (r.status === 200) loadProfile();
+                  else window.alert(r.body?.error || `Błąd ${r.status}`);
+                }}
+                className="ml-2 font-semibold text-stone-400 underline decoration-dotted hover:text-violet-600"
+              >
+                Rozpocznij 7-dniową naukę wcześniej
+              </button>
+            )}
+          </span>
           <span className={owner.status === 'error' ? 'text-red-600 dark:text-red-400' : ''} role="status">
             {status}
           </span>

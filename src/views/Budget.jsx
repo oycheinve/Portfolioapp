@@ -99,7 +99,16 @@ const readSavingsAcc = () => {
 function MonthlyBudget() {
   const { state: app, actions: appActions } = useApp(); // Ustawienia → Funkcje AI; konta oszczędnościowe (transfery)
   const { isOwner } = useOwner(); // tag „zmienna / z góry” przy kategoriach – tylko właściciel
-  const foodInsight = null; // komentarz Trenera do wykresów (Etap 3B)
+  // Komentarz Trenera do wykresów Jedzenia (foodChartsInsight z ostatniego raportu tygodnia; tylko właściciel)
+  const foodInsight = useMemo(() => {
+    if (!isOwner) return null;
+    try {
+      const v = JSON.parse(localStorage.getItem('fintrack-coach-insight') || 'null');
+      return v?.text && Date.now() - new Date(v.at).getTime() < 9 * 86400000 ? v.text : null;
+    } catch {
+      return null;
+    }
+  }, [isOwner]);
   const savingsAccounts = useMemo(() => app.accounts.filter((a) => a.type === 'SAVINGS'), [app.accounts]);
   const accountName = (id) => app.accounts.find((a) => a.id === id)?.name || 'konto oszczędnościowe';
   const [savingsAccPref, setSavingsAccPref] = useState(readSavingsAcc);

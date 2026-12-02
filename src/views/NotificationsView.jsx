@@ -21,11 +21,38 @@ import {
 } from '../lib/notifications.js';
 import { fetchNewsMany, notifyTopics } from '../lib/news.js';
 import { Card } from '../components/ui.jsx';
+import { ownerApi, useOwner } from '../lib/owner.js';
 
 const EVENING_HOURS = Array.from({ length: 12 }, (_, i) => i + 12); // 12:00 – 23:00 (zapisana inna godzina też na liście)
 const MAX_TOPICS = 15;
 const THRESHOLDS = [2, 3, 4, 5, 6, 7, 8, 10];
 const pctText = (p) => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p * 100).toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+
+// Tylko właściciel: proaktywne interwencje Trenera AI (Web Push, najwyżej co 60 h, w fazie „active”)
+function CoachInterventionsCard({ ready }) {
+  const { isOwner } = useOwner();
+  const [on, setOn] = useState(null);
+  useEffect(() => {
+    if (isOwner) ownerApi('coach').then((r) => r.status === 200 && setOn(r.body.interventionsOn !== false)).catch(() => {});
+  }, [isOwner]);
+  if (!isOwner || on === null) return null;
+  return (
+    <Card title="Proaktywne interwencje Trenera" subtitle="Krótka, osobista wiadomość AI przy wyraźnym sygnale – najwyżej co 2–3 dni" icon={Activity}>
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span className="text-stone-700 dark:text-stone-200">Interwencje AI (po zakończeniu rozruchu)</span>
+        <Switch
+          on={on}
+          onChange={(v) => {
+            setOn(v);
+            ownerApi('coach-settings', { method: 'PUT', body: { interventionsOn: v } }).catch(() => {});
+          }}
+          label="Proaktywne interwencje Trenera AI"
+          disabled={!ready}
+        />
+      </div>
+    </Card>
+  );
+}
 
 function Switch({ on, onChange, label, disabled }) {
   return (
@@ -250,6 +277,8 @@ export default function NotificationsView() {
           <p className="text-[11px] text-stone-500 dark:text-stone-400">Daty z Twoich danych: koniec promocji – w ustawieniach konta oszczędnościowego; wykup – z daty zakupu i serii obligacji; limity IKE / IKZE – z wpłat w bieżącym roku.</p>
         </div>
       </Card>
+
+      <CoachInterventionsCard ready={ready} />
 
       <Card title="Zmiany notowań" subtitle="Duży ruch ceny spółki lub ETF-u z portfela w ciągu dnia" icon={Activity}>
         <div className="space-y-3 text-sm">

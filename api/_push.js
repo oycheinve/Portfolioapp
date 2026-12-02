@@ -13,6 +13,9 @@ import { quoteDayChangePct } from '../src/lib/engine.js';
 import { articlesMessage, dueKinds, monthlySummaryMessage, weeklySummaryMessage, freshArticles, localClock, quietHour, newsDigest, newsDigestMessage, normalizePrefs, previousDay, priceAlertMessage, priceAlerts, tasksReminderMessage, unfinishedDailyTasks } from '../src/lib/notifyPlan.js';
 
 import { deadlinesMessage, dueDeadlines } from '../src/lib/deadlines.js';
+import { coachAlarms, computeCoachPill } from '../src/lib/coachAnalytics.js';
+import { weekId } from '../src/lib/weeklyTasks.js';
+import { loadCoachRaw } from './_lib/coach.js';
 
 const MAX_TOPICS = 30; // spółki z portfela (do 15) + Twoje frazy z Newsów
 
@@ -212,7 +215,53 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
       await sb.from('push_subscriptions').update({ last_sent: lastSent }).eq('id', sub.id);
     }
   }
+  try {
+    report.push(...(await coachGuard({ cfg, sb, now, dry, loaders, subs: subs || [], send })));
+  } catch (e) {
+    report.push({ kind: 'coach-guard', error: e.message });
+  }
   return report;
+}
+
+// ── Strażnik Trenera (0 wywołań AI w cronie): konto właściciela w fazie „active”, raz dziennie 18:00–20:59 ──
+// Szybkie przypomnienie bez AI: zadanie tygodniowe nieodhaczone w dniu, w którym zwykle je robisz. Alarmy wymagające
+// komentarza AI → osobny endpoint /api/coach-intervention (CRON_SECRET, fastFail), bez czekania na odpowiedź modelu.
+const GUARD_COOLDOWN_H = 60;
+async function coachGuard({ cfg, sb, now, dry, loaders, subs, send }) {
+  const out = [];
+  const { data: owners, error } = await sb.from('owner_coach_profile').select('user_id, coach_phase, interventions_on, last_intervention_at, guard_state').eq('coach_phase', 'active');
+  if (error || !owners?.length) return out;
+  for (const o of owners) {
+    const mine = subs.filter((s) => s.user_id === o.user_id && normalizePrefs(s.prefs).enabled);
+    if (!mine.length) continue;
+    const clock = localClock(now, mine[0].tz || 'Europe/Warsaw');
+    if (!loaders.anyTime && (clock.hour < 18 || clock.hour >= 21)) continue;
+    if (o.guard_state?.day === clock.day) continue;
+    const raw = await (loaders.loadCoachRaw || loadCoachRaw)(sb, o.user_id, { days: 70 });
+    const pill = computeCoachPill(raw, { now });
+    const dow = (new Date(`${clock.day}T12:00:00Z`).getUTCDay() + 6) % 7;
+    const wk = weekId(new Date(`${clock.day}T12:00:00`));
+    const doneWeek = new Set(raw.tasks.weekly.logs.filter((l) => l.weekId === wk).map((l) => l.taskId));
+    const due = raw.tasks.weekly.tasks.filter((t) => pill.tasks.typicalWeeklyDow[t.id] === dow && !doneWeek.has(t.id) && (t.isRecurring || t.weekId === wk));
+    const entry = { kind: 'coach-guard', user: o.user_id, day: clock.day, reminders: due.length, alarms: [] };
+    if (due.length) {
+      const msg = { title: 'FinTrack 🧭 Zwykle dziś', body: `Zwykle właśnie dziś robisz: ${due.slice(0, 3).map((t) => t.title).join(', ')} – jeszcze nieodhaczone w tym tygodniu.`, url: '/#/tasks', tag: 'coach-reminder' };
+      entry.message = msg;
+      if (!dry) for (const s of mine) await send(s, msg);
+    }
+    const alarms = coachAlarms(pill, now).filter((a) => a.ai);
+    entry.alarms = alarms.map((a) => a.id);
+    const cooled = !o.last_intervention_at || now.getTime() - new Date(o.last_intervention_at).getTime() >= GUARD_COOLDOWN_H * 3600000;
+    if (alarms.length && o.interventions_on !== false && cooled && !dry) {
+      // Wywołanie bez czekania na AI (1,5 s na wysłanie zapytania) – endpoint kończy pracę jako osobna funkcja
+      const call = loaders.callIntervention || ((body) => fetch(`${cfg.baseUrl}/api/coach-intervention`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.cronSecret}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(1500) }));
+      if (cfg.baseUrl || loaders.callIntervention) await Promise.resolve(call({ userId: o.user_id, alarms })).catch(() => {});
+      entry.intervention = true;
+    }
+    if (!dry) await sb.from('owner_coach_profile').update({ guard_state: { day: clock.day, alarms: entry.alarms } }).eq('user_id', o.user_id);
+    out.push(entry);
+  }
+  return out;
 }
 
 export function bearer(req) {

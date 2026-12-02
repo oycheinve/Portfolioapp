@@ -12,7 +12,9 @@ export default async function handler(req, res) {
   if (secret !== cfg.cronSecret) return json(res, 401, { error: 'Brak uprawnień' });
   if (cfg.missing.length) return json(res, 503, { error: `Brak zmiennych: ${cfg.missing.join(', ')}` });
   try {
-    const report = await runPushCron({ cfg, sb: serviceClient(cfg), dry: url.searchParams.get('dry') === '1' });
+    // Adres wdrożenia – strażnik Trenera wywołuje /api/coach-intervention jako osobną funkcję
+    const host = req.headers?.host || process.env.VERCEL_URL || '';
+    const report = await runPushCron({ cfg: { ...cfg, baseUrl: host ? `https://${host}` : '' }, sb: serviceClient(cfg), dry: url.searchParams.get('dry') === '1' });
     return json(res, 200, { ok: true, at: new Date().toISOString(), count: report.length, report });
   } catch (e) {
     return json(res, 500, { error: e.message });

@@ -167,3 +167,26 @@ export function spendingPace(row, month, now = new Date(), entries = []) {
   if (planned > 0 && spent >= planned - 0.004 && !todayMoved) return result(Math.round(spent * 100) / 100, 'closed');
   return result(Math.round((spent / elapsed) * daysInMonth), 'pace');
 }
+
+// Tempo per kategoria (wspólne: Budżet, wykresy, Trener na serwerze) – dzienny budżet („Jedzenie: Y zł / dzień”)
+// i prognoza na koniec miesiąca („przy obecnym tempie wydasz ok. X zł”) wyłącznie dla kategorii zmiennych /
+// codziennych: bez stałych opłat (Stałe koszty, Inwestycje, Oszczędności), transferów na konto i kategorii
+// oznaczonych jako „zmienna / z góry” (rozliczane z góry, np. Pociągi). entries – dziennik miesiąca.
+export function categoryPacing(rows, month, now = new Date(), entries = []) {
+  return (rows || [])
+    .filter((r) => String(r?.name || '').trim() && !isTransferRow(r) && !r.variable && !ONE_OFF_TYPES.has(r.type) && num(r.planned) > 0)
+    .map((r) => {
+      const d = dailyAllowance(r, month, now);
+      const pace = spendingPace(r, month, now, entries);
+      return {
+        id: r.id,
+        name: String(r.name).trim(),
+        planned: Math.round(num(r.planned)),
+        spent: Math.round(num(r.spent)),
+        perDay: Math.round(d.perDay),
+        planPerDay: Math.round(d.planPerDay),
+        projected: pace ? Math.round(pace.projected) : null,
+        overPct: pace && num(r.planned) > 0 ? Math.round(((pace.projected - num(r.planned)) / num(r.planned)) * 100) : null,
+      };
+    });
+}
