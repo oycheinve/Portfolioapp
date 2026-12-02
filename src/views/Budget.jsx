@@ -8,7 +8,7 @@ import SpendingCharts from '../components/budget/SpendingCharts.jsx';
 import { useApp } from '../state/AppContext.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import { useOwner } from '../lib/owner.js';
-import { impulseHint } from '../lib/impulse.js';
+import { allocateImpulse, impulseLevel } from '../lib/impulse.js';
 import { deleteExpenseEvent, recentNotes, recordExpense } from '../lib/ownerTracking.js';
 
 const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
@@ -604,8 +604,10 @@ function PurchasePanel({ rows, onAdd, log = null }) {
   const [note, setNote] = useState('');
   // Tylko właściciel (flaga z serwera): notatka wymagana, pigułki ostatnich notatek, przełącznik „Zachcianka”
   const { isOwner } = useOwner();
-  const [impulse, setImpulse] = useState(false);
-  const [impulseTouched, setImpulseTouched] = useState(false);
+  // Zachcianka: 'none' | 'partial' | 'full'; null – podpowiedź ze słownika (dopóki nie wybrano ręcznie)
+  const [impulseMode, setImpulseMode] = useState(null);
+  const [impulsePart, setImpulsePart] = useState('');
+  const [impulseNote, setImpulseNote] = useState('');
   const [msg, setMsg] = useState(null);
   const [split, setSplit] = useState(null); // null – bez podziału; [{ key, id, amount }]
   const fallback = (options.find((r) => FOOD_DEFAULT.test(r.name)) || options[0])?.id || '';
@@ -618,8 +620,12 @@ function PurchasePanel({ rows, onAdd, log = null }) {
   const over = extra.length > 0 && extraSum > total + 0.004;
   const pills = useMemo(() => (isOwner && selected ? recentNotes(selected, mainName, 5, log || undefined) : []), [isOwner, selected, mainName, log]);
   // Słownik zachcianek (0 tokenów): podpowiedź z notatki i nazwy kategorii, dopóki nie przełączono ręcznie
-  const hinted = isOwner && impulseHint(`${note} ${mainName}`);
-  const isImpulse = impulseTouched ? impulse : hinted;
+  // Słownik (0 tokenów): same słowa zachcianek → Całość, z innymi produktami → Częściowo; kategoria bez notatki – jak notatka
+  const hinted = isOwner ? (note.trim() ? impulseLevel(note) : impulseLevel(mainName)) : 'none';
+  const mode = impulseMode ?? hinted;
+  const partAmount = toNum(impulsePart);
+  const partError = isOwner && mode === 'partial' && total > 0 ? (!(partAmount > 0) ? 'Wpisz kwotę zachcianki większą od 0' : partAmount > total + 0.004 ? `Kwota zachcianki nie może przekraczać kwoty wydatku (${zl(total)})` : '') : '';
+  const impulseTotal = !isOwner || total <= 0 || mode === 'none' ? 0 : mode === 'full' ? total : partError ? 0 : Math.round(partAmount * 100) / 100;
 
   useEffect(() => {
     if (!msg) return undefined;
@@ -645,8 +651,18 @@ function PurchasePanel({ rows, onAdd, log = null }) {
     if (isOwner && !note.trim()) return setMsg({ error: true, text: 'Dodaj krótką notatkę – np. co i gdzie (pigułki poniżej podpowiadają ostatnie).' });
     const parts = [{ id: selected, amount: remainder }, ...extra.map((p) => ({ id: p.id, amount: toNum(p.amount) }))];
     const eventId = isOwner ? `ev${newRowId()}` : '';
-    const impulseNow = isOwner && total > 0 && isImpulse;
-    const res = onAdd(parts, null, note, isOwner ? (p) => ({ eventId, impulse: impulseNow, impulseAmount: impulseNow ? p.amount : 0 }) : null);
+    if (partError && mode === 'partial') return setMsg({ error: true, text: partError });
+    // Kwota zachcianki rozdzielona na części zakupu (najpierw kategoria główna) – suma części bez zmian
+    const shares = allocateImpulse(parts, impulseTotal);
+    const iNote = mode === 'partial' ? impulseNote.trim().slice(0, 80) : '';
+    const used = new Set();
+    const res = onAdd(parts, null, note, isOwner ? (p) => {
+      // dopasowanie części (addPurchase zaokrągla kwoty i pomija zerowe) – każda część tylko raz
+      const i = parts.findIndex((x, k) => !used.has(k) && x.id === p.id && Math.abs(Math.round(Number(x.amount) * 100) / 100 - p.amount) < 0.005);
+      if (i >= 0) used.add(i);
+      const v = shares[i] || 0;
+      return { eventId, impulse: v > 0, impulseAmount: v, ...(iNote && v > 0 ? { impulseNote: iNote } : {}) };
+    } : null);
     if (!res) return undefined;
     if (isOwner) {
       recordExpense({
@@ -655,15 +671,22 @@ function PurchasePanel({ rows, onAdd, log = null }) {
         category: res.parts.map((p) => p.name).join(', '),
         amount: total,
         note: note.trim(),
-        isImpulse: impulseNow,
-        impulseAmount: impulseNow ? total : 0,
-        items: res.parts.map((p) => ({ name: note.trim(), amount: p.amount, category: p.name, isImpulse: impulseNow })),
+        isImpulse: impulseTotal > 0,
+        impulseAmount: impulseTotal,
+        ...(iNote ? { impulseNote: iNote } : {}),
+        // Pozycje jak w paragonie: przy „Częściowo” osobno część zachcianki (z „Co było zachcianką?”) i potrzeby
+        items: res.parts.flatMap((p, i) => {
+          const v = shares[i] || 0;
+          const rest = Math.round((p.amount - v) * 100) / 100;
+          return [...(v > 0 ? [{ name: iNote || note.trim(), amount: v, category: p.name, isImpulse: true }] : []), ...(rest > 0 ? [{ name: note.trim(), amount: rest, category: p.name, isImpulse: false }] : [])];
+        }),
       });
     }
     setAmount('');
     setNote('');
-    setImpulse(false);
-    setImpulseTouched(false);
+    setImpulseMode(null);
+    setImpulsePart('');
+    setImpulseNote('');
     setSplit(null);
     setMsg({
       error: false,
@@ -711,19 +734,32 @@ function PurchasePanel({ rows, onAdd, log = null }) {
                   {n}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setImpulse(!isImpulse);
-                  setImpulseTouched(true);
-                }}
-                aria-pressed={isImpulse}
-                title={hinted && !impulseTouched ? 'Podpowiedź ze słownika – kliknij, aby zmienić' : 'Zachcianka: słodycze, przekąski, słodkie napoje, dania gotowe, jedzenie z dostawy'}
-                className={`ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold ${isImpulse ? 'border-pink-500 bg-pink-50 text-pink-800 dark:border-pink-400 dark:bg-pink-500/10 dark:text-pink-200' : 'border-stone-300 bg-white text-stone-600 dark:border-white/15 dark:bg-neutral-800 dark:text-stone-300'}`}
-              >
-                Zachcianka: {isImpulse ? 'Tak' : 'Nie'}
-                {hinted && !impulseTouched && <span className="font-normal opacity-70">· podp.</span>}
-              </button>
+              {/* Zachcianka: Nie / Częściowo / Całość (podpowiedź ze słownika, zawsze do zmiany) */}
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-stone-500">Zachcianka{impulseMode === null && hinted !== 'none' ? ' · podp.' : ''}</span>
+                <span className="inline-flex rounded-full border border-stone-200 bg-white p-0.5 dark:border-white/10 dark:bg-neutral-800" role="radiogroup" aria-label="Zachcianka">
+                  {[
+                    ['none', 'Nie'],
+                    ['partial', 'Częściowo'],
+                    ['full', 'Całość'],
+                  ].map(([v, l]) => (
+                    <button key={v} type="button" role="radio" aria-checked={mode === v} onClick={() => setImpulseMode(v)} className={`h-6 rounded-full px-2 text-[11px] font-semibold ${mode === v ? (v === 'none' ? 'bg-stone-200 text-stone-800 dark:bg-white/15 dark:text-stone-100' : 'bg-pink-500 text-white dark:bg-pink-400 dark:text-neutral-950') : 'text-stone-500 dark:text-stone-400'}`}>
+                      {l}
+                    </button>
+                  ))}
+                </span>
+              </span>
+            </div>
+          )}
+          {isOwner && mode === 'partial' && (
+            <div className="space-y-1" aria-label="Zachcianka częściowa">
+              <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+                <input value={impulsePart} onChange={(e) => setImpulsePart(e.target.value)} inputMode="decimal" placeholder="Kwota zach." aria-label="Kwota zachcianki (zł)" aria-invalid={!!partError} className={`h-8 min-w-0 rounded-md border bg-white px-2 text-sm dark:bg-neutral-800 ${partError && impulsePart ? 'border-red-400' : 'border-stone-200 dark:border-white/10'}`} />
+                <input value={impulseNote} onChange={(e) => setImpulseNote(e.target.value)} maxLength={80} placeholder="Co było zachcianką? (opcjonalnie)" aria-label="Co było zachcianką?" className="h-8 min-w-0 rounded-md border border-stone-200 bg-white px-2 text-sm dark:border-white/10 dark:bg-neutral-800" />
+              </div>
+              <p className={`text-[11px] tabular ${partError && impulsePart ? 'text-red-600 dark:text-red-400' : 'text-stone-500 dark:text-stone-400'}`} role="status">
+                {partError && impulsePart ? partError : total > 0 ? `Potrzeby: ${zl(Math.max(0, total - (partAmount || 0)))} · Zachcianka: ${zl(partAmount || 0)}` : 'Najpierw wpisz kwotę wydatku'}
+              </p>
             </div>
           )}
           <button

@@ -36,7 +36,7 @@ export default async function handler(req, res) {
     if (row.last_intervention_at && Date.now() - new Date(row.last_intervention_at).getTime() < COOLDOWN_H * 3600000) return json(res, 200, { skipped: 'cooldown' });
     // Znacznik od razu – równoległe wywołania nie wyślą drugiej interwencji
     await sb.from('owner_coach_profile').update({ last_intervention_at: new Date().toISOString() }).eq('user_id', userId);
-    const msg = await interventionMessage(userId, alarms, await memoryProfile(sb, userId));
+    const msg = await interventionMessage(userId, alarms, await memoryProfile(sb, userId), String(body?.notes || '').slice(0, 500));
     const { data: subs } = await sb.from('push_subscriptions').select('id, endpoint, p256dh, auth, prefs').eq('user_id', userId);
     let sent = 0;
     for (const s of subs || []) {

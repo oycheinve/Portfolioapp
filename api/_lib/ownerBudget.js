@@ -102,8 +102,14 @@ export async function saveExpense(db, userId, b) {
     count_in_list_stats: b.countInListStats === true,
     items: normItems(b.items),
     updated_at: new Date().toISOString(),
+    ...(str(b.impulseNote, 200) ? { impulse_note: str(b.impulseNote, 200) } : {}),
   };
-  const { error } = await db.from('owner_expense_events').upsert(row, { onConflict: 'user_id,id' });
+  let { error } = await db.from('owner_expense_events').upsert(row, { onConflict: 'user_id,id' });
+  // Kolumna impulse_note jeszcze nie dodana (SQL nieuruchomiony) – zapis bez niej (opis zachcianki i tak jest w items)
+  if (error && 'impulse_note' in row && /impulse_note/.test(error.message || '')) {
+    const { impulse_note: _skip, ...rest } = row; // eslint-disable-line no-unused-vars
+    ({ error } = await db.from('owner_expense_events').upsert(rest, { onConflict: 'user_id,id' }));
+  }
   if (error) throw error;
   return { status: 200, body: { ok: true } };
 }

@@ -255,7 +255,7 @@ async function coachGuard({ cfg, sb, now, dry, loaders, subs, send }) {
     if (alarms.length && o.interventions_on !== false && cooled && !dry) {
       // Wywołanie bez czekania na AI (1,5 s na wysłanie zapytania) – endpoint kończy pracę jako osobna funkcja
       const call = loaders.callIntervention || ((body) => fetch(`${cfg.baseUrl}/api/coach-intervention`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.cronSecret}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(1500) }));
-      if (cfg.baseUrl || loaders.callIntervention) await Promise.resolve(call({ userId: o.user_id, alarms })).catch(() => {});
+      if (cfg.baseUrl || loaders.callIntervention) await Promise.resolve(call({ userId: o.user_id, alarms, notes: String(pill.finance.manualExpenseNotes || '').slice(0, 500) })).catch(() => {});
       entry.intervention = true;
     }
     if (!dry) await sb.from('owner_coach_profile').update({ guard_state: { day: clock.day, alarms: entry.alarms } }).eq('user_id', o.user_id);

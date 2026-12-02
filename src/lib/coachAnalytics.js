@@ -8,6 +8,7 @@
 // (coachDelta). sanitizeCoachPayload – anonimizacja przed wysłaniem do Gemini.
 import { categoryPacing, defaultFoodRow } from './budget.js';
 import { expenseEvents, foodSplit, isWeekendDay, weekdayStats } from './spendingStats.js';
+import { KNOWN_SHOPS } from './impulse.js';
 import { tasksForDay } from './dailyTasks.js';
 import { blockHours, pinsForDay } from './planner.js';
 
@@ -93,8 +94,53 @@ function financeBlock(events, profile, today, foodName) {
       avgPrevWeekends: r0(meanW),
       weekendSpike,
     },
+    // Ręczne wpisy (gdy brak paragonu) – co faktycznie kupiono; słowa powtarzające się w dni robocze i w zachciankach
+    manualExpenseNotes: manualNotesDigest(events),
+    noteWordsMonThu: noteWords(events, { monThuOnly: true }),
+    impulseWords: noteWords(events, { impulseOnly: true }),
     food: foodName ? { category: foodName, spent: r0(food.reduce((s, e) => s + e.amount, 0)), split: split.groups.filter((g) => g.amount > 0).map((g) => `${g.group} ${r0(g.amount)}`), topShops: split.topShops.slice(0, 3).map((s) => `${clip(s.shop, 20)} ${r0(s.amount)}`) } : null,
   };
+}
+
+// ── Ręczne notatki wydatków (bez paragonu) – co faktycznie kupiono ──
+const WDAY = ['pn', 'wt', 'śr', 'cz', 'pt', 'sb', 'nd'];
+const STOP = new Set([...KNOWN_SHOPS, 'oraz', 'dla', 'zakupy', 'zakup', 'obiad', 'kolacja', 'sniadanie', 'paragon', 'cos', 'troche', 'jakies', 'inne', 'rzeczy', 'pln', 'szt']);
+const noteFold = (t) => String(t || '').toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Opis zachcianki: impulse_note, a bez kolumny – nazwa pozycji oznaczonej jako zachcianka (wpis „Częściowo”)
+const impulseTextOf = (e) => e.impulseNote || (e.items || []).find((it) => it.isImpulse && it.name && it.name !== e.note)?.name || '';
+export function manualNotesDigest(events, limit = 850) {
+  const manual = events.filter((e) => e.kind !== 'receipt' && String(e.note || '').trim());
+  const rank = (e) => (e.kind !== 'receipt' ? (e.impulse > 0 ? 0 : 1) : 2);
+  const pool = [...manual, ...events.filter((e) => e.kind === 'receipt' && e.impulse > 0)].sort((a, b) => rank(a) - rank(b) || b.date.localeCompare(a.date));
+  const lines = [];
+  let len = 0;
+  for (const e of pool) {
+    const imp = impulseTextOf(e);
+    const line = `${WDAY[dowOf(e.date)]} | ${clip(e.category, 20) || '—'} | ${r0(e.amount)} zł${e.impulse > 0 ? ` (zachcianka ${r0(e.impulse)} zł${imp ? `: ${clip(imp, 40)}` : ''})` : ''} | ${clip(e.note, 70)}`;
+    if (len + line.length + 1 > limit) break;
+    lines.push(line);
+    len += line.length + 1;
+  }
+  return lines.join('\n');
+}
+// Powtarzające się słowa / produkty z ręcznych notatek i opisów zachcianek (np. „batonik 4”)
+export function noteWords(events, { monThuOnly = false, impulseOnly = false, top = 8 } = {}) {
+  const counts = {};
+  for (const e of events) {
+    if (e.kind === 'receipt' || (monThuOnly && dowOf(e.date) > 3) || (impulseOnly && !(e.impulse > 0))) continue;
+    const text = impulseOnly ? impulseTextOf(e) || e.note : `${e.note} ${impulseTextOf(e)}`;
+    const seen = new Set();
+    for (const w of noteFold(text).split(/[^a-z0-9]+/)) {
+      if (w.length < 3 || /^\d+$/.test(w) || STOP.has(w) || seen.has(w)) continue;
+      seen.add(w);
+      counts[w] = (counts[w] || 0) + 1;
+    }
+  }
+  return Object.entries(counts)
+    .filter(([, n]) => n >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, top)
+    .map(([w, n]) => `${w} ${n}`);
 }
 
 // ── Budget Drift względem bazy miesiąca: realokacje vs pompowanie, kierunki przesunięć ──
@@ -279,6 +325,8 @@ export function coachDelta(raw, { now = new Date() } = {}) {
     pacing: cur.pacing.filter((p) => p.overPct !== null).map((p) => `${p.name}: ${p.perDay} zł/dz., prognoza ${p.projected} (${p.overPct > 0 ? '+' : ''}${p.overPct}%)`),
     tasks: { dailyPct: computeCoachPill(raw, { now, days: 7 }).tasks.dailyPct28d, prevDailyPct: prev.tasks.dailyPct28d, weeklyDoneDays: cur.tasks.weeklyDoneDays },
     food: cur.finance.food,
+    manualExpenseNotes: cur.finance.manualExpenseNotes,
+    impulseWords: cur.finance.impulseWords,
   };
 }
 

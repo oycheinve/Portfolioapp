@@ -2,7 +2,7 @@
 //   { date: 'RRRR-MM-DD', amount, impulse (kwota zachcianek), list / offList (kwota z listy / poza listą – null, gdy
 //     wydatek nie należy do statystyki listy), note, shop, items: [{ name, category, amount, isImpulse }] }
 // – w aplikacji z dziennika Budżetu (logEvents), na serwerze (Trener) – z tabeli owner_expense_events (expenseEvents).
-import { impulseHint } from './impulse.js';
+import { impulseHint, shopFromNote } from './impulse.js';
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const pad = (n) => String(n).padStart(2, '0');
@@ -36,6 +36,7 @@ export function logEvents(log, match) {
         list: e.listAmount !== undefined ? r2(e.listAmount) : null,
         offList: e.offListAmount !== undefined ? r2(e.offListAmount) : null,
         note: String(e.note || ''),
+        impulseNote: String(e.impulseNote || ''),
         receipt: /^Paragon/i.test(String(e.note || '')),
       });
     }
@@ -47,7 +48,7 @@ export function expenseEvents(rows) {
   return (rows || []).map((r) => {
     const amount = r2(r.amount);
     const stats = r.count_in_list_stats === true;
-    return { date: String(r.day), amount, impulse: r2(r.impulse_amount), list: stats ? r2(r.planned_list_amount) : null, offList: stats ? r2(r.off_list_amount) : null, note: String(r.note || ''), category: String(r.category || ''), kind: r.kind, items: Array.isArray(r.items) ? r.items : [] };
+    return { date: String(r.day), amount, impulse: r2(r.impulse_amount), impulseNote: String(r.impulse_note || ''), list: stats ? r2(r.planned_list_amount) : null, offList: stats ? r2(r.off_list_amount) : null, note: String(r.note || ''), category: String(r.category || ''), kind: r.kind, items: Array.isArray(r.items) ? r.items : [] };
   });
 }
 
@@ -138,10 +139,15 @@ export function foodSplit(events, receipts, month, itemMatch) {
     if (e.date.slice(0, 7) !== month || e.receipt) continue;
     if (e.items?.length) {
       for (const it of e.items) out[foodGroup({ name: it.name, category: it.category })] += Number(it.amount) || 0;
+    } else if (e.impulse > 0 && e.impulse < e.amount) {
+      // Wpis ręczny „Częściowo”: zachcianka wg „Co było zachcianką?” (albo notatki), reszta wg notatki
+      const imp = e.impulseNote || e.note;
+      out[impulseHint(imp) ? foodGroup({ name: imp }) : 'Słodycze i napoje'] += e.impulse;
+      const g = foodGroup({ name: e.note }); // potrzeby z tej samej notatki: słowa zachcianek już policzone wyżej
+      out[g === 'Słodycze i napoje' ? 'Spożywcze' : g] += e.amount - e.impulse;
     } else out[foodGroup({ name: e.note })] += e.amount;
-    // Sklep z notatki „Sklep – opis” (bez separatora notatka to opis, nie sklep)
-    const parts = String(e.note || '').split(/\s[–-]\s|:\s/);
-    const shop = parts.length > 1 ? parts[0].trim() : '';
+    // Sklep z notatki („Biedronka: …”, „Żabka energetyk…”, „Sklep – opis”)
+    const shop = shopFromNote(e.note);
     if (shop && shop.length <= 24) addShop(shop, e.amount);
   }
   for (const rc of receipts || []) {
