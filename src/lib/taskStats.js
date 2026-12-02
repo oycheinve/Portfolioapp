@@ -30,9 +30,10 @@ export async function loadAllTasks(userId) {
 
 // Przeniesienie zadań tygodniowych do innego tygodnia w tym samym magazynie co loadAllTasks (chmura, a bez tabel
 // zadań w Supabase – pamięć przeglądarki)
-export async function moveWeeklyTasks(userId, ids, week) {
+// from – tydzień źródłowy: odhaczone podpunkty zadania przechodzą razem z nim
+export async function moveWeeklyTasks(userId, ids, week, from = null) {
   const run = async (store) => {
-    for (const id of ids) await store.moveTask(id, week);
+    for (const id of ids) await store.moveTask(id, week, from);
   };
   if (!userId) return run(localStore);
   try {

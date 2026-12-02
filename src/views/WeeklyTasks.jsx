@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck2, CalendarClock, Check, ChevronLeft, ChevronRight, Gauge, ListChecks, Plus, RefreshCw, Repeat, Target, Trash2 } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
-import { MissingTablesError, archiveWeeks, cloudStore, localStore, logKey, makeTask, markCarryWeek, overdueOneOffs, readCarryWeek, shiftWeek, tasksForWeek, weekId, weekLabel, weekNumber, weekProgress, weekStart } from '../lib/weeklyTasks.js';
+import { MissingTablesError, hasSubtasks, mainEffect, subDoneSet, subKey, subProgress, archiveWeeks, cloudStore, localStore, logKey, makeTask, markCarryWeek, overdueOneOffs, readCarryWeek, shiftWeek, tasksForWeek, weekId, weekLabel, weekNumber, weekProgress, weekStart } from '../lib/weeklyTasks.js';
 import TaskAccordion from '../components/tasks/TaskAccordion.jsx';
+import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList } from '../components/tasks/Subtasks.jsx';
 import { GroupedTaskList, TaskGroupBar, useTaskCategories } from '../components/tasks/TaskGroups.jsx';
 import ScheduledCard, { PlanInput } from '../components/tasks/ScheduledCard.jsx';
 import { dayId } from '../lib/dailyTasks.js';
@@ -63,7 +64,7 @@ export default function TasksView() {
   const carryOver = async () => {
     setMoving(true);
     try {
-      await moveWeeklyTasks(userId, overdue.map((t) => t.id), current);
+      await moveWeeklyTasks(userId, overdue.map((t) => t.id), current, shiftWeek(current, -1)); // z odhaczonymi podpunktami
       const ids = new Set(overdue.map((t) => t.id));
       setAll((prev) => ({ ...prev, weekly: { ...prev.weekly, tasks: prev.weekly.tasks.map((t) => (ids.has(t.id) ? { ...t, weekId: current } : t)) } }));
       closeCarry();
@@ -207,6 +208,9 @@ function WeeklyTasksPanel({ onDataChange }) {
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState('');
   const [recurring, setRecurring] = useState('RECURRING');
+  const [newSubs, setNewSubs] = useState([]); // podpunkty nowego zadania
+  const [formKey, setFormKey] = useState(0);
+  const [openSubs, setOpenSubs] = useState({}); // rozwinięte listy podpunktów
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -239,6 +243,8 @@ function WeeklyTasksPanel({ onDataChange }) {
   };
 
   const doneSet = useMemo(() => new Set(data.logs.map((l) => logKey(l.taskId, l.weekId))), [data.logs]);
+  const subSet = useMemo(() => subDoneSet(data.subLogs || []), [data.subLogs]);
+  const subsReady = data.subtasksReady !== false; // bez SQL podpunktów (po zalogowaniu) – zadania jak dotąd
   const list = useMemo(() => tasksForWeek(data.tasks, week), [data.tasks, week]);
   // Kategorie (BETA): automatyczne grupowanie w sekcje (Dom, Praca, Finanse…) – pamięć, słownik, AI w tle
   const cats = useTaskCategories(list.map((t) => t.title));
@@ -257,18 +263,56 @@ function WeeklyTasksPanel({ onDataChange }) {
     [data.tasks, current],
   );
 
+  // Wynik dla zadania głównego (twarda zasada: wykonane ⇔ wszystkie podpunkty odhaczone) – zapis wiersza wykonania
+  const mainPatch = (d, task, effect) =>
+    effect === 'done' ? [...d.logs.filter((l) => !(l.taskId === task.id && l.weekId === week)), { taskId: task.id, weekId: week, doneAt: new Date().toISOString() }] : effect === 'undone' ? d.logs.filter((l) => !(l.taskId === task.id && l.weekId === week)) : d.logs;
+  const toggleSub = (task, subId) => {
+    const done = !subSet.has(subKey(task.id, week, subId));
+    const subLogs = done ? [...(data.subLogs || []), { taskId: task.id, weekId: week, subtaskId: subId, doneAt: new Date().toISOString() }] : (data.subLogs || []).filter((l) => !(l.taskId === task.id && l.weekId === week && l.subtaskId === subId));
+    const effect = mainEffect(task, subDoneSet(subLogs), week, doneSet.has(logKey(task.id, week)));
+    run(
+      (d) => ({ ...d, subLogs, logs: mainPatch(d, task, effect) }),
+      async () => {
+        await store.setSubDone(task.id, week, subId, done);
+        if (effect) await store.setDone(task.id, week, effect === 'done');
+      },
+    );
+    if (effect === 'done') actions.notify(`Zadanie „${task.title}” wykonane – wszystkie podpunkty odhaczone`, 'success');
+  };
+  // Edycja podpunktów: nowy podpunkt w ukończonym zadaniu cofa wykonanie; usunięcie ostatniego brakującego – zalicza
+  const changeSubs = (task, list) => {
+    const next = { ...task, subtasks: list };
+    const effect = list.length && !isPast ? mainEffect(next, subSet, week, doneSet.has(logKey(task.id, week))) : null;
+    run(
+      (d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? next : t)), logs: mainPatch(d, task, effect) }),
+      async () => {
+        await store.setSubtasks(task.id, list);
+        if (effect && !isFuture) await store.setDone(task.id, week, effect === 'done');
+      },
+    );
+  };
   const toggle = (task) => {
+    // Zadanie z podpunktami: bez „przeskoczenia” całości – checkbox rozwija / zwija listę podpunktów
+    if (hasSubtasks(task)) {
+      const pr = subProgress(task, subSet, week);
+      if (pr.complete && !doneSet.has(logKey(task.id, week)) && !isFuture) return run((d) => ({ ...d, logs: mainPatch(d, task, 'done') }), () => store.setDone(task.id, week, true));
+      setOpenSubs((o) => ({ ...o, [task.id]: !o[task.id] }));
+      return undefined;
+    }
     const done = !doneSet.has(logKey(task.id, week));
     run(
       (d) => ({ ...d, logs: done ? [...d.logs, { taskId: task.id, weekId: week, doneAt: new Date().toISOString() }] : d.logs.filter((l) => !(l.taskId === task.id && l.weekId === week)) }),
       () => store.setDone(task.id, week, done),
     );
+    return undefined;
   };
   const add = (e) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const task = makeTask({ title, isRecurring: recurring === 'RECURRING', week });
+    const task = makeTask({ title, isRecurring: recurring === 'RECURRING', week, subtasks: subsReady ? newSubs : [] });
     setTitle('');
+    setNewSubs([]);
+    setFormKey((k) => k + 1);
     run((d) => ({ ...d, tasks: [...d.tasks, task] }), () => store.addTask(task));
   };
   // Usunięcie: zadanie cykliczne z historią w minionych tygodniach jest archiwizowane (znika od tego tygodnia,
@@ -278,7 +322,7 @@ function WeeklyTasksPanel({ onDataChange }) {
       run((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, archivedWeek: week } : t)) }), () => store.archiveTask(task.id, week));
     } else {
       if (!window.confirm(`Usunąć zadanie „${task.title}”?`)) return;
-      run((d) => ({ tasks: d.tasks.filter((t) => t.id !== task.id), logs: d.logs.filter((l) => l.taskId !== task.id) }), () => store.deleteTask(task.id));
+      run((d) => ({ ...d, tasks: d.tasks.filter((t) => t.id !== task.id), logs: d.logs.filter((l) => l.taskId !== task.id), subLogs: (d.subLogs || []).filter((l) => l.taskId !== task.id) }), () => store.deleteTask(task.id));
     }
   };
 
@@ -353,6 +397,11 @@ function WeeklyTasksPanel({ onDataChange }) {
               <Plus size={16} /> {isCurrent ? 'Dodaj' : 'Zaplanuj'}
             </button>
           </div>
+          {subsReady && (
+            <div className="w-full sm:basis-full">
+              <SubtaskDraft key={formKey} value={newSubs} onChange={setNewSubs} />
+            </div>
+          )}
           <div className="w-full sm:basis-full">
             <PlanInput value={dayId(weekStart(week))} min={dayId(weekStart(current))} onChange={(v) => setWeek(weekId(new Date(`${v}T12:00:00`)))} label="Tydzień zadania (dowolny dzień tygodnia)" />
           </div>
@@ -375,23 +424,36 @@ function WeeklyTasksPanel({ onDataChange }) {
                   cats={cats}
                   renderItem={(t) => {
                     const done = doneSet.has(logKey(t.id, week));
+                    const subs = hasSubtasks(t);
+                    const pr = subs ? subProgress(t, subSet, week) : null;
+                    const open = !!openSubs[t.id];
                     return (
-                      <li key={t.id} className="group flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-stone-50 dark:hover:bg-white/[0.03]">
+                      <li key={t.id} className="rounded-xl hover:bg-stone-50 dark:hover:bg-white/[0.03]">
+                      <div className="group flex items-center gap-2 px-2 py-1.5">
                         <button
                           type="button"
                           role="checkbox"
                           aria-checked={done}
                           onClick={() => toggle(t)}
                           disabled={isFuture}
-                          title={isFuture ? 'Odhaczysz w tym tygodniu' : undefined}
+                          title={isFuture ? 'Odhaczysz w tym tygodniu' : subs ? 'Zadanie zaliczy się po odhaczeniu wszystkich podpunktów' : undefined}
                           className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left disabled:cursor-default"
                         >
-                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/25'}`}>
+                          {subs ? <ProgressBox done={pr.done} total={pr.total} complete={done} /> : <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/25'}`}>
                             {done && <Check size={15} strokeWidth={3} />}
-                          </span>
+                          </span>}
                           <span className={`min-w-0 flex-1 text-sm break-words ${done ? 'text-stone-400 line-through dark:text-stone-500' : 'font-medium'}`}>{t.title}</span>
                           {t.isRecurring && <Repeat size={13} className="shrink-0 text-stone-300 dark:text-stone-600" aria-label="cykliczne" />}
                         </button>
+                        {subs ? (
+                          <SubtaskBadge done={pr.done} total={pr.total} open={open} onClick={() => setOpenSubs((o) => ({ ...o, [t.id]: !open }))} />
+                        ) : (
+                          canEdit && subsReady && (
+                            <button type="button" onClick={() => setOpenSubs((o) => ({ ...o, [t.id]: !open }))} aria-label={`Podpunkty: ${t.title}`} title="Dodaj podpunkty" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-300 hover:bg-stone-100 hover:text-stone-600 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 dark:text-stone-600 dark:hover:bg-white/5">
+                              <ListChecks size={15} />
+                            </button>
+                          )
+                        )}
                         {canEdit && (
                           <button
                             type="button"
@@ -403,6 +465,8 @@ function WeeklyTasksPanel({ onDataChange }) {
                             <Trash2 size={15} />
                           </button>
                         )}
+                      </div>
+                      {open && (subs || canEdit) && <SubtaskList task={t} week={week} subSet={subSet} canToggle={!isFuture && !isPast} canEdit={canEdit && subsReady} onToggle={(id) => toggleSub(t, id)} onChange={(list) => changeSubs(t, list)} />}
                       </li>
                     );
                   }}

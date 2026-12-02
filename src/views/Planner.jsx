@@ -5,7 +5,8 @@ import { useOwner } from '../lib/owner.js';
 import { DOW, EMPTY_PLANNER, PARTS, PIN_MODES, REPEATS, addDays, blocksForDay, dowOf, isPinDone, loadPlanner, mondayOf, newId, periodFor, pinsForDay, savePlanner, weekLetter } from '../lib/planner.js';
 import { loadAllTasks } from '../lib/taskStats.js';
 import { dailyCloudStore, dailyLocalStore, dayId, tasksForDay } from '../lib/dailyTasks.js';
-import { MissingTablesError, cloudStore, localStore, tasksForWeek, weekId } from '../lib/weeklyTasks.js';
+import { MissingTablesError, cloudStore, hasSubtasks, localStore, mainEffect, subDoneSet, subKey, subProgress, tasksForWeek, weekId } from '../lib/weeklyTasks.js';
+import { ProgressBox, SubtaskBadge, SubtaskList } from '../components/tasks/Subtasks.jsx';
 import { monthId, monthlyCloudStore, monthlyLocalStore, tasksForMonth } from '../lib/monthlyTasks.js';
 import { Card, Field, Input, Modal, Segmented, Select } from '../components/ui.jsx';
 
@@ -85,15 +86,30 @@ export default function PlannerView({ onNavigate }) {
     }
   };
   const step = view === 'DAY' ? 1 : view === 'DAY3' ? 3 : 7;
-  const toggle = async (pin, day) => {
+  // subId – odhaczenie podpunktu zadania tygodniowego (całość zalicza się po ostatnim podpunkcie, cofa po odznaczeniu)
+  const toggle = async (pin, day, subId = null) => {
     const done = isPinDone(pin, day, tasks);
     const period = periodFor(pin.kind, day);
-    try {
+    const withStore = async (fn) => {
       try {
-        await storeFor(pin.kind, userId).setDone(pin.taskId, period, !done);
+        await fn(storeFor(pin.kind, userId));
       } catch (e) {
         if (!(e instanceof MissingTablesError)) throw e;
-        await storeFor(pin.kind, userId, true).setDone(pin.taskId, period, !done);
+        await fn(storeFor(pin.kind, userId, true));
+      }
+    };
+    try {
+      if (subId) {
+        const w = tasks?.weekly || {};
+        const task = (w.tasks || []).find((t) => t.id === pin.taskId);
+        if (!task) return;
+        const subNow = !subDoneSet(w.subLogs || []).has(subKey(task.id, period, subId));
+        const nextLogs = subNow ? [...(w.subLogs || []), { taskId: task.id, weekId: period, subtaskId: subId }] : (w.subLogs || []).filter((l) => !(l.taskId === task.id && l.weekId === period && l.subtaskId === subId));
+        const effect = mainEffect(task, subDoneSet(nextLogs), period, done);
+        await withStore((st) => st.setSubDone(task.id, period, subId, subNow));
+        if (effect) await withStore((st) => st.setDone(task.id, period, effect === 'done'));
+      } else {
+        await withStore((st) => st.setDone(pin.taskId, period, !done));
       }
       await reloadTasks();
     } catch (e) {
@@ -191,20 +207,32 @@ export default function PlannerView({ onNavigate }) {
 
 function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
   const done = isPinDone(pin, day, tasks);
+  const [open, setOpen] = useState(false);
+  // Zadanie tygodniowe z podpunktami: postęp „2/4”, kliknięcie rozwija podpunkty (bez zaliczania całości na skróty)
+  const task = pin.kind === 'weekly' ? (tasks?.weekly?.tasks || []).find((t) => t.id === pin.taskId) : null;
+  const subs = task && hasSubtasks(task);
+  const period = subs ? periodFor('weekly', day) : '';
+  const subSet = subs ? subDoneSet(tasks.weekly.subLogs || []) : null;
+  const pr = subs ? subProgress(task, subSet, period) : null;
+  const main = () => (subs && !(pr.complete && !done) ? setOpen((v) => !v) : onToggle(pin, day));
   return (
-    <li className="flex items-start gap-1.5">
-      <button type="button" onClick={() => onToggle(pin, day)} aria-pressed={done} aria-label={`${done ? 'Cofnij' : 'Odhacz'}: ${pin.title}`} className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/20'}`}>
-        {done && <Check size={12} />}
+    <li>
+    <div className="flex items-start gap-1.5">
+      <button type="button" onClick={main} aria-pressed={done} aria-label={`${subs ? 'Podpunkty' : done ? 'Cofnij' : 'Odhacz'}: ${pin.title}`} className={subs ? 'mt-0.5 shrink-0' : `mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/20'}`}>
+        {subs ? <ProgressBox done={pr.done} total={pr.total} complete={done} size={20} /> : done && <Check size={12} />}
       </button>
       <span className={`min-w-0 flex-1 ${compact ? 'text-[11px]' : 'text-sm'} ${done ? 'text-stone-400 line-through' : ''}`}>
         {pin.title}
         {!compact && <span className="ml-1 text-[10px] text-stone-400">{PIN_MODES.find((m) => m.id === pin.mode)?.label.toLowerCase()}{pin.mode === 'variable' && pin.dows?.length > 1 ? ` (${pin.dows.map((d) => DOW[d]).join('/')}${pin.repeat === 'weekA' ? ', tydz. A' : pin.repeat === 'weekB' ? ', tydz. B' : ''})` : ''} · {KIND_LABEL[pin.kind]}</span>}
       </span>
+      {subs && <SubtaskBadge done={pr.done} total={pr.total} open={open} onClick={() => setOpen((v) => !v)} />}
       {onRemove && (
         <button type="button" onClick={() => onRemove(pin.id)} className="shrink-0 text-stone-300 hover:text-red-600" aria-label={`Odepnij: ${pin.title}`}>
           <X size={12} />
         </button>
       )}
+    </div>
+    {subs && open && <SubtaskList task={task} week={period} subSet={subSet} canToggle canEdit={false} compact onToggle={(id) => onToggle(pin, day, id)} onChange={() => {}} />}
     </li>
   );
 }

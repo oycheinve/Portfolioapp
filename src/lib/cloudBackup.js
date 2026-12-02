@@ -9,12 +9,13 @@ import { getSession, getClient, isLocalMode } from './cloud.js';
 import { ownerApi, ownerSnapshot, restoreProfile } from './owner.js';
 
 // Kolejność: tabele nadrzędne przed zależnymi (klucze obce)
-export const CLOUD_TABLES = ['daily_tasks', 'daily_task_logs', 'weekly_tasks', 'weekly_task_logs', 'monthly_tasks', 'monthly_task_logs', 'shopping_lists', 'shopping_items'];
+export const CLOUD_TABLES = ['daily_tasks', 'daily_task_logs', 'weekly_tasks', 'weekly_task_logs', 'weekly_subtask_logs', 'monthly_tasks', 'monthly_task_logs', 'shopping_lists', 'shopping_items'];
 export const CLOUD_TABLE_LABELS = {
   daily_tasks: 'Zadania dzienne',
   daily_task_logs: 'Zadania dzienne – odhaczenia',
   weekly_tasks: 'Zadania tygodniowe',
   weekly_task_logs: 'Zadania tygodniowe – odhaczenia',
+  weekly_subtask_logs: 'Zadania tygodniowe – podpunkty',
   monthly_tasks: 'Zadania miesięczne',
   monthly_task_logs: 'Zadania miesięczne – postęp',
   shopping_lists: 'Listy zakupów',
