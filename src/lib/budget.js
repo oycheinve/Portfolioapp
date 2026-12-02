@@ -151,19 +151,22 @@ export function dailyAllowance(row, month, now = new Date(), { closedToday = fal
 // • pozostałe (kilka wpisów) – średnie dzienne tempo tej kategorii (wydane / dni, które minęły × dni w miesiącu).
 // entries – dziennik miesiąca (wpisy z „Dodaj zakup” / paragonów: { rowId, amount, at }). Od 3. dnia miesiąca.
 const ONE_OFF_TYPES = new Set(['Stałe koszty', 'Inwestycje', 'Oszczędności']);
-export function spendingPace(row, month, now = new Date(), entries = []) {
+// minDays – od którego dnia miesiąca liczyć (domyślnie 3: wykresy i Trener); kafelek „Na co dzień” podaje 1 –
+// w 1.–2. dniu prognoza wstępna (early: true), liczona z tempa dla kategorii codziennych
+export function spendingPace(row, month, now = new Date(), entries = [], { minDays = 3 } = {}) {
   if (!row || month !== monthKey(now)) return null;
   const [y, m] = month.split('-').map(Number);
   const daysInMonth = new Date(y, m, 0).getDate();
   const elapsed = now.getDate();
   const spent = num(row.spent);
   const planned = num(row.planned);
-  if (elapsed < 3 || spent <= 0) return null;
+  if (elapsed < minDays || spent <= 0) return null;
+  const early = elapsed < 3;
   const own = (entries || []).filter((e) => e && e.rowId === row.id);
   const today = now.toLocaleDateString('sv');
   const todayMoved = own.some((e) => e.at && new Date(e.at).toLocaleDateString('sv') === today);
-  const result = (projected, mode) => ({ projected, planned, diff: projected - planned, over: planned > 0 && projected > planned + 0.004, elapsed, daysInMonth, mode });
-  if (ONE_OFF_TYPES.has(row.type) || own.length <= 1) return result(Math.round(Math.max(spent, planned) * 100) / 100, 'oneoff');
+  const result = (projected, mode) => ({ projected, planned, diff: projected - planned, over: planned > 0 && projected > planned + 0.004, elapsed, daysInMonth, mode, early });
+  if (ONE_OFF_TYPES.has(row.type) || (own.length <= 1 && !early)) return result(Math.round(Math.max(spent, planned) * 100) / 100, 'oneoff');
   if (planned > 0 && spent >= planned - 0.004 && !todayMoved) return result(Math.round(spent * 100) / 100, 'closed');
   return result(Math.round((spent / elapsed) * daysInMonth), 'pace');
 }
