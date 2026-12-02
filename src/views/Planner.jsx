@@ -198,7 +198,7 @@ function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
       </button>
       <span className={`min-w-0 flex-1 ${compact ? 'text-[11px]' : 'text-sm'} ${done ? 'text-stone-400 line-through' : ''}`}>
         {pin.title}
-        {!compact && <span className="ml-1 text-[10px] text-stone-400">{PIN_MODES.find((m) => m.id === pin.mode)?.label.toLowerCase()} · {KIND_LABEL[pin.kind]}</span>}
+        {!compact && <span className="ml-1 text-[10px] text-stone-400">{PIN_MODES.find((m) => m.id === pin.mode)?.label.toLowerCase()}{pin.mode === 'variable' && pin.dows?.length > 1 ? ` (${pin.dows.map((d) => DOW[d]).join('/')}${pin.repeat === 'weekA' ? ', tydz. A' : pin.repeat === 'weekB' ? ', tydz. B' : ''})` : ''} · {KIND_LABEL[pin.kind]}</span>}
       </span>
       {onRemove && (
         <button type="button" onClick={() => onRemove(pin.id)} className="shrink-0 text-stone-300 hover:text-red-600" aria-label={`Odepnij: ${pin.title}`}>
@@ -337,15 +337,28 @@ function PinEditor({ day, tasks, onClose, onSave }) {
     for (const t of tasks?.monthly?.tasks ? tasksForMonth(tasks.monthly.tasks, monthId()) : []) out.push({ kind: 'monthly', id: t.id, title: t.title });
     return out;
   }, [tasks]);
-  const [f, setF] = useState({ key: '', dow: dowOf(day), part: '', mode: 'fixed' });
+  const [f, setF] = useState({ key: '', dow: dowOf(day), dows: [dowOf(day)], repeat: 'weekly', part: '', mode: 'fixed' });
   const sel = options.find((o) => `${o.kind}|${o.id}` === f.key);
+  const variable = f.mode === 'variable';
+  const toggleDow = (i) => setF((x) => ({ ...x, dows: x.dows.includes(i) ? x.dows.filter((d) => d !== i) : [...x.dows, i].sort() }));
+  const ok = sel && (!variable || f.dows.length > 0);
+  const pin = () => ({
+    id: newId('p'),
+    kind: sel.kind,
+    taskId: sel.id,
+    title: sel.title,
+    part: f.part,
+    mode: f.mode,
+    ...(variable ? { dow: f.dows[0], dows: f.dows, repeat: f.repeat } : { dow: Number(f.dow) }),
+    ...(f.mode === 'once' ? { week: mondayOf(day) } : {}),
+  });
   return (
     <Modal
       open
       onClose={onClose}
       title="Wepnij zadanie w dzień"
       footer={
-        <button type="button" disabled={!sel} onClick={() => onSave({ id: newId('p'), kind: sel.kind, taskId: sel.id, title: sel.title, dow: Number(f.dow), part: f.part, mode: f.mode, ...(f.mode === 'once' ? { week: mondayOf(addDays(mondayOf(day), Number(f.dow))) } : {}) })} className="h-10 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950">
+        <button type="button" disabled={!ok} onClick={() => onSave(pin())} className="h-10 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950">
           Wepnij
         </button>
       }
@@ -367,15 +380,36 @@ function PinEditor({ day, tasks, onClose, onSave }) {
             ))}
           </Select>
         </Field>
-        <Field label="Dzień tygodnia">
-          <Select value={f.dow} onChange={(e) => setF({ ...f, dow: e.target.value })} aria-label="Dzień tygodnia zadania">
-            {DOW.map((d, i) => (
-              <option key={d} value={i}>
-                {d}
-              </option>
-            ))}
-          </Select>
+        <Field label="Rodzaj" className="sm:col-span-2">
+          <Segmented value={f.mode} onChange={(v) => setF({ ...f, mode: v })} ariaLabel="Rodzaj wpięcia" options={PIN_MODES.map((m) => ({ value: m.id, label: m.label }))} />
         </Field>
+        {variable ? (
+          <>
+            {/* Zmienne: możliwe dni (zadanie widać w każdym z nich, aż je odhaczysz) i powtarzalność */}
+            <Field label="Możliwe dni" hint="zaznacz jeden lub kilka" className="sm:col-span-2">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Możliwe dni zadania">
+                {DOW.map((d, i) => (
+                  <button key={d} type="button" onClick={() => toggleDow(i)} aria-pressed={f.dows.includes(i)} className={`h-9 min-w-[2.6rem] rounded-lg border px-2 text-sm font-semibold ${f.dows.includes(i) ? 'border-blue-600 bg-blue-600 text-white dark:border-blue-400 dark:bg-blue-500 dark:text-neutral-950' : 'border-stone-200 text-stone-600 dark:border-white/10 dark:text-stone-300'}`}>
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label="Powtarzalność" className="sm:col-span-2">
+              <Segmented value={f.repeat} onChange={(v) => setF({ ...f, repeat: v })} ariaLabel="Powtarzalność zadania zmiennego" options={[{ value: 'weekly', label: 'Co tydzień' }, { value: 'weekA', label: 'Tydzień A' }, { value: 'weekB', label: 'Tydzień B' }]} />
+            </Field>
+          </>
+        ) : (
+          <Field label="Dzień tygodnia">
+            <Select value={f.dow} onChange={(e) => setF({ ...f, dow: e.target.value })} aria-label="Dzień tygodnia zadania">
+              {DOW.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         <Field label="Pora dnia" hint="opcjonalnie – bez minut">
           <Select value={f.part} onChange={(e) => setF({ ...f, part: e.target.value })} aria-label="Pora dnia">
             <option value="">Dowolna</option>
@@ -386,12 +420,9 @@ function PinEditor({ day, tasks, onClose, onSave }) {
             ))}
           </Select>
         </Field>
-        <Field label="Rodzaj" className="sm:col-span-2">
-          <Segmented value={f.mode} onChange={(v) => setF({ ...f, mode: v })} ariaLabel="Rodzaj wpięcia" options={PIN_MODES.map((m) => ({ value: m.id, label: m.label }))} />
-        </Field>
       </div>
       <p className="mt-3 flex items-center gap-1 text-[11px] text-stone-500">
-        <Plus size={12} /> Odhaczenie w Planerze odhacza zadanie w Zadaniach (i odwrotnie). Jednorazowe – tylko w tym tygodniu.
+        <Plus size={12} /> Odhaczenie w Planerze odhacza zadanie w Zadaniach (i odwrotnie). Zmienne – widać je w każdym z wybranych dni, aż je odhaczysz. Jednorazowe – tylko w tym tygodniu.
       </p>
     </Modal>
   );

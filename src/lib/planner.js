@@ -57,7 +57,16 @@ export function pinsForDay(planner, day) {
   const dow = dowOf(day);
   const week = mondayOf(day);
   const order = { morning: 0, afternoon: 1, evening: 2, '': 3 };
-  return (planner?.pins || []).filter((p) => p.dow === dow && (p.mode !== 'once' || p.week === week)).sort((a, b) => (order[a.part || ''] ?? 3) - (order[b.part || ''] ?? 3));
+  const letter = weekLetter(planner, day);
+  return (planner?.pins || [])
+    .filter((p) => {
+      if (p.mode === 'once') return p.dow === dow && p.week === week;
+      // Zmienne: kilka możliwych dni (p.dows) i powtarzalność co tydzień / co 2 tygodnie (Tydzień A / B)
+      const days = p.mode === 'variable' && Array.isArray(p.dows) && p.dows.length ? p.dows : [p.dow];
+      if (!days.includes(dow)) return false;
+      return !p.repeat || p.repeat === 'weekly' || (p.repeat === 'weekA' && letter === 'A') || (p.repeat === 'weekB' && letter === 'B');
+    })
+    .sort((a, b) => (order[a.part || ''] ?? 3) - (order[b.part || ''] ?? 3));
 }
 // Godziny planu zajęć w dniu – miara „ciężkości” dnia (korelacje Trenera)
 export function blockHours(planner, day) {
