@@ -1,4 +1,4 @@
-import { mergePref } from '../lib/prefsMerge.js';
+import { isRetiredPref, mergePref } from '../lib/prefsMerge.js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { reducer } from './reducer.js';
 import { COLLECTIONS, STATE_VERSION, STORAGE_KEY, migrateState } from './schema.js';
@@ -37,7 +37,7 @@ function restoreUiPrefs(uiPrefs) {
   try {
     for (const [k, v] of Object.entries(uiPrefs)) {
       // Listy analiz / historia spółek – scalane z wersją na urządzeniu (nie nadpisywane starszą kopią z innego urządzenia)
-      if (k.startsWith('wealth-app-') && k !== STORAGE_KEY && typeof v === 'string') localStorage.setItem(k, mergePref(k, localStorage.getItem(k), v, uiPrefs));
+      if (k.startsWith('wealth-app-') && k !== STORAGE_KEY && !isRetiredPref(k) && typeof v === 'string') localStorage.setItem(k, mergePref(k, localStorage.getItem(k), v, uiPrefs));
     }
   } catch {
     // brak localStorage – ustawienia widoków pozostaną domyślne
@@ -371,7 +371,7 @@ export function AppProvider({ children, cloud = null }) {
         try {
           for (let i = 0; i < localStorage.length; i += 1) {
             const k = localStorage.key(i);
-            if (k && k.startsWith('wealth-app-') && k !== STORAGE_KEY && k !== 'wealth-app-logos') uiPrefs[k] = localStorage.getItem(k);
+            if (k && k.startsWith('wealth-app-') && k !== STORAGE_KEY && k !== 'wealth-app-logos' && !isRetiredPref(k)) uiPrefs[k] = localStorage.getItem(k);
           }
         } catch {
           // brak localStorage – kopia bez ustawień widoków

@@ -5,6 +5,7 @@
 // Konfiguracja: zmienne VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY albo wpisana w Ustawieniach (localStorage).
 
 import { STORAGE_KEY } from '../state/schema.js';
+import { isRetiredPref } from './prefsMerge.js';
 
 const CONFIG_KEY = 'portfolio-cloud-config';
 export const MODE_KEY = 'portfolio-cloud-mode'; // 'local' – użytkownik wybrał pracę bez konta
@@ -157,7 +158,7 @@ export function collectUiPrefs() {
   try {
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('wealth-app-') && k !== STORAGE_KEY && k !== 'wealth-app-logos') uiPrefs[k] = localStorage.getItem(k);
+      if (k && k.startsWith('wealth-app-') && k !== STORAGE_KEY && k !== 'wealth-app-logos' && !isRetiredPref(k)) uiPrefs[k] = localStorage.getItem(k);
     }
   } catch {
     // brak localStorage

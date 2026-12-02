@@ -3,6 +3,19 @@
 //  • analizy wyników (`wealth-app-earnings-v1`, tablica { key, at, … }) – wpis o tym samym kluczu: nowszy `at` wygrywa;
 //    usunięte świadomie (✕) – zapamiętane w `wealth-app-earnings-deleted-v1` i nie wracają;
 //  • historia spółek (`wealth-app-earnings-history-v1`) – spółki i okresy z obu stron (okres z obu: nowszy `at` wygrywa).
+// Klucze wycofanych modułów (usunięte z aplikacji) – nie są przywracane z kopii / chmury, nie trafiają do synchronizacji
+// i są kasowane z urządzenia przy starcie
+export const isRetiredPref = (k) => /^wealth-app-ike-/.test(String(k || ''));
+export function purgeRetiredPrefs() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i += 1) if (isRetiredPref(localStorage.key(i))) keys.push(localStorage.key(i));
+    for (const k of keys) localStorage.removeItem(k);
+    if (keys.length) window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: keys[0] } }));
+  } catch {
+    // brak localStorage
+  }
+}
 export const EARNINGS_KEY = 'wealth-app-earnings-v1';
 export const EARNINGS_DELETED_KEY = 'wealth-app-earnings-deleted-v1';
 export const EARNINGS_HISTORY_KEY = 'wealth-app-earnings-history-v1';

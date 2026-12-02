@@ -456,10 +456,6 @@ W zakładce „Zadania” w nowym tygodniu, gdy w poprzednim zostały niewykonan
 
 Endpointy: `api/push-cron.js` (przegląd subskrypcji w strefie czasowej użytkownika, zadania z `daily_tasks` / `daily_task_logs`, wiadomości przez `api/news.js` + klasyfikację podmiotu, wysyłka `web-push`, usuwanie wygasłych subskrypcji 404/410, `?dry=1` – podgląd planu), `api/push-test.js` (POST z tokenem sesji – test na urządzenia użytkownika), wspólna logika `api/_push.js`. Service worker: zdarzenia `push` (JSON `{ title, body, url, tag }` → `showNotification`), `pushsubscriptionchange`, `notificationclick` (otwiera aplikację w danym widoku). Ten sam `tag` powiadomień lokalnych i z serwera – system zastępuje je zamiast dublować. Bez konfiguracji wszystko działa w trybie lokalnym.
 
-## IKE - Julka (usunięte)
-
-Konto „IKE - Julka” (osobny moduł z zakupami ETF w Ustawieniach) zostało usunięte z aplikacji: sekcja w Ustawieniach, automatyczne zakupy przy starcie i jego dane (`wealth-app-ike-julka-v1` – usuwane z urządzenia przy starcie, a przy kolejnej synchronizacji także z chmury). Nie było częścią portfela, więc zestawienia, wykresy i limity IKE pozostają bez zmian.
-
 ## Cash Flow Forecast i Poduszka – źródła, wpłaty IKE, wagi i limit do celu (BETA)
 
 - **Źródła:** pigułki na górze Cash Flow Forecast (Dywidendy / Obligacje skarbowe / Konto oszczędnościowe) przeliczają wykres, tabele, średnią, pokrycie budżetu i symulator wieloletni tylko dla zaznaczonych źródeł (`settings.cashflow.sources`).
@@ -753,7 +749,7 @@ Karta „Analityk wyników spółek” na dole Portfela: ticker / nazwa spółki
 
 ## Minimalizm i mniej przewijania (pakiet UI)
 
-- **Ustawienia → Moduły i widok → Porządkowanie list**: jeden globalny przełącznik „Grupuj elementy według kategorii (AI i pamięć)” dla Zakupów i Zadań (`settings.groupByCategory`, domyślnie włączony) – zastępuje lokalne pola w widokach. IKE - Julka pozostaje wyłącznie w Ustawieniach.
+- **Ustawienia → Moduły i widok → Porządkowanie list**: jeden globalny przełącznik „Grupuj elementy według kategorii (AI i pamięć)” dla Zakupów i Zadań (`settings.groupByCategory`, domyślnie włączony) – zastępuje lokalne pola w widokach.
 - **Zakupy**: jedna stała lista (tworzona automatycznie, lokalnie i w Supabase); bez tworzenia nowych list. Listy z wcześniejszych wersji – wybór w nagłówku (i usuwanie w trybie „Edytuj”), dane nie są tracone.
 - **Budżet miesięczny**: miesiąc ze strzałkami w nagłówku (dotknięcie nazwy otwiera wybór miesiąca), krótsze nagłówki tabeli (Plan / Wydano / Zostało), ciaśniejsze wiersze.
 - **Newsy**: pasek spółek i fraz zwijany przyciskiem „Spółki i frazy: N z M” (domyślnie zwinięty, stan zapamiętany).

@@ -9,6 +9,7 @@ import OnboardingTour from './OnboardingTour.jsx';
 import { ownerApi, refreshOwner, useOwner } from '../lib/owner.js';
 import { flushOwnerQueue, scheduleBudgetSnapshot } from '../lib/ownerTracking.js';
 import { BUDGET_KEY } from '../lib/budget.js';
+import { purgeRetiredPrefs } from '../lib/prefsMerge.js';
 
 // mobile: true = zakładka w dolnym pasku na telefonie; pozostałe w arkuszu „Więcej”
 // hidden: true = tymczasowo ukryta we wszystkich menu (widok i adres #/… nadal działają, kod bez zmian)
@@ -147,17 +148,9 @@ export function Layout({ view, onNavigate, children }) {
   // Moduły wyłączone w Ustawieniach → Aplikacja i dane → Widoczne moduły – znikają z menu (Pulpit i Ustawienia zawsze widoczne)
   const moduleOn = (n) => (!n.ownerOnly || isOwner) && !isModuleHidden(state.settings, n.id);
   useNotificationScheduler(state, cloud?.enabled ? cloud.user?.id : null);
-  // Konto „IKE - Julka” usunięte z aplikacji – jego dane (osobny klucz ustawień) usuwane z urządzenia; przy kolejnej
-  // synchronizacji znikają też z chmury
+  // Dane wycofanych modułów – kasowane z urządzenia (i przy kolejnej synchronizacji z chmury)
   useEffect(() => {
-    try {
-      if (localStorage.getItem('wealth-app-ike-julka-v1') !== null) {
-        localStorage.removeItem('wealth-app-ike-julka-v1');
-        window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: 'wealth-app-ike-julka-v1' } }));
-      }
-    } catch {
-      // brak localStorage
-    }
+    purgeRetiredPrefs();
   }, []);
   // Surowce i Krypto (BETA): świeże notowania przy starcie, gdy są posiadane pozycje (wartość w Majątku Całkowitym)
   const latestState = useRef(state);

@@ -57,4 +57,4 @@ Po zmianie zmiennych: **Deployments** → ostatnie wdrożenie → **Redeploy**.
 - **Przeglądarka:** po zalogowaniu klucze danych (`wealth-app-*`, `fintrack-*`, stan synchronizacji) są zapisywane jako
   `u:<id>:<klucz>` (`src/lib/userStorage.js`); globalne zostają tylko konfiguracja Supabase, sesja logowania i motyw
   ekranu logowania.
-- **IKE - Julka, listy zakupów, kategorie produktów, zadania, ustawienia** – wszystko per konto.
+- **Listy zakupów, kategorie produktów, zadania, ustawienia** – wszystko per konto.
