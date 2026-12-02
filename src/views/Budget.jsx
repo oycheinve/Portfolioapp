@@ -9,7 +9,7 @@ import { useApp } from '../state/AppContext.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import { useOwner } from '../lib/owner.js';
 import { allocateImpulse, impulseLevel } from '../lib/impulse.js';
-import { deleteExpenseEvent, recentNotes, recordExpense } from '../lib/ownerTracking.js';
+import { deleteExpenseEvent, recordExpense } from '../lib/ownerTracking.js';
 
 const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
 const monthName = (key) => {
@@ -618,7 +618,6 @@ function PurchasePanel({ rows, onAdd, log = null }) {
   const extraSum = Math.round(extra.reduce((s, p) => s + toNum(p.amount), 0) * 100) / 100;
   const remainder = Math.round((total - extraSum) * 100) / 100;
   const over = extra.length > 0 && extraSum > total + 0.004;
-  const pills = useMemo(() => (isOwner && selected ? recentNotes(selected, mainName, 5, log || undefined) : []), [isOwner, selected, mainName, log]);
   // Słownik zachcianek (0 tokenów): podpowiedź z notatki i nazwy kategorii, dopóki nie przełączono ręcznie
   // Słownik (0 tokenów): same słowa zachcianek → Całość, z innymi produktami → Częściowo; kategoria bez notatki – jak notatka
   const hinted = isOwner ? (note.trim() ? impulseLevel(note) : impulseLevel(mainName)) : 'none';
@@ -648,7 +647,7 @@ function PurchasePanel({ rows, onAdd, log = null }) {
     if (!total) return setMsg({ error: true, text: 'Wpisz kwotę zakupu (z minusem – zwrot / korekta).' });
     if (total < 0 && extra.length) return setMsg({ error: true, text: 'Korektę (kwotę ujemną) wpisz bez podziału na kategorie.' });
     if (over) return setMsg({ error: true, text: `Suma podziału (${zl(extraSum)}) przekracza kwotę paragonu (${zl(total)}).` });
-    if (isOwner && !note.trim()) return setMsg({ error: true, text: 'Dodaj krótką notatkę – np. co i gdzie (pigułki poniżej podpowiadają ostatnie).' });
+    if (isOwner && !note.trim()) return setMsg({ error: true, text: 'Dodaj krótką notatkę – np. co i gdzie kupione.' });
     const parts = [{ id: selected, amount: remainder }, ...extra.map((p) => ({ id: p.id, amount: toNum(p.amount) }))];
     const eventId = isOwner ? `ev${newRowId()}` : '';
     if (partError && mode === 'partial') return setMsg({ error: true, text: partError });
@@ -728,12 +727,7 @@ function PurchasePanel({ rows, onAdd, log = null }) {
             className="h-9 w-full min-w-0 rounded-md border border-stone-200 bg-white px-2 text-sm outline-none focus:border-[#1f3864] focus:ring-1 focus:ring-[#1f3864]/30 dark:border-white/10 dark:bg-neutral-800"
           />
           {isOwner && (
-            <div className="flex flex-wrap items-center gap-1.5" aria-label="Szybkie notatki i zachcianka">
-              {pills.map((n) => (
-                <button key={n} type="button" onClick={() => setNote(n)} aria-pressed={note === n} className={`max-w-[11rem] truncate rounded-full border px-2.5 py-1 text-[11px] ${note === n ? 'border-[#1f3864] bg-[#1f3864] text-white dark:border-blue-400 dark:bg-blue-500 dark:text-neutral-950' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:bg-neutral-800 dark:text-stone-300'}`}>
-                  {n}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Zachcianka">
               {/* Zachcianka: Nie / Częściowo / Całość (podpowiedź ze słownika, zawsze do zmiany) */}
               <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
                 <span className="text-[11px] font-semibold text-stone-500">Zachcianka{impulseMode === null && hinted !== 'none' ? ' · podp.' : ''}</span>
