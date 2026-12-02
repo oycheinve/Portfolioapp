@@ -196,7 +196,13 @@ export default async function handler(req, res) {
     if (error) throw error;
     return send(res, 200, { profile: toProfile(data, today) });
   } catch (e) {
-    if (missingTable(e)) return send(res, 503, { error: `Uruchom supabase/${op === 'profile' ? 'owner_coach_profile' : op === 'planner' ? 'owner_planner' : op.startsWith('coach') || op === 'memory' ? 'owner_coach' : 'owner_budget_tracking'}.sql w Supabase`, missingTable: true });
+    if (missingTable(e)) {
+      // Dokładnie której tabeli brakuje (z komunikatu Supabase) → właściwy plik SQL
+      const table = (String(e?.message || '').match(/owner_[a-z_]+/) || [])[0] || '';
+      const FILES = { owner_coach_profile: 'owner_coach_profile', owner_ai_memory: 'owner_coach', owner_planner: 'owner_planner', owner_expense_events: 'owner_budget_tracking', owner_budget_baselines: 'owner_budget_tracking', owner_budget_snapshots: 'owner_budget_tracking' };
+      const file = FILES[table] || (op === 'profile' ? 'owner_coach_profile' : op === 'planner' ? 'owner_planner' : op.startsWith('coach') || op === 'memory' ? 'owner_coach' : 'owner_budget_tracking');
+      return send(res, 503, { error: `Brak tabeli ${table || 'w bazie'} – uruchom supabase/${file}.sql w Supabase (SQL Editor)`, missingTable: true });
+    }
     if (/column .* does not exist|last_learning_at|interventions_on/i.test(e?.message || '')) return send(res, 503, { error: 'Uruchom supabase/owner_coach.sql w Supabase (nowe kolumny Trenera)', missingTable: true });
     if (e?.status === 429 || e?.status === 502 || e?.status === 503) return send(res, e.status === 429 ? 429 : 503, { error: e.message });
     return send(res, 500, { error: e.message || 'Błąd serwera' });
@@ -214,9 +220,18 @@ async function coachOp(op, req, url, db, userId) {
   if (op === 'coach') {
     const raw = await loadCoachRaw(db, userId);
     const pill = sanitizeCoachPayload(computeCoachPill(raw));
-    const memory = await readMemory(db, userId);
+    // Brak tabeli pamięci (SQL Trenera jeszcze nieuruchomiony) – widok działa dalej, z dokładną wskazówką
+    let memory = [];
+    const setup = [];
+    try {
+      memory = await readMemory(db, userId);
+    } catch (e) {
+      if (missingTable(e)) setup.push('owner_coach.sql (tabela owner_ai_memory)');
+      else throw e;
+    }
+    if (!('interventions_on' in row) || !('last_learning_at' in row)) setup.push('owner_coach.sql (nowe kolumny owner_coach_profile)');
     const report = memory.find((m) => m.kind === 'report');
-    return { status: 200, body: { phase: st.coach_phase, observationDay: observationDay(row, today), observationDays: OBSERVATION_DAYS, learningDay: st.learning_day, sample: sampleReady(raw), pill, report: report ? { ...report.data, createdAt: report.created_at } : null, interventionsOn: row.interventions_on !== false, lastLearningAt: row.last_learning_at || null } };
+    return { status: 200, body: { setup: [...new Set(setup)], phase: st.coach_phase, observationDay: observationDay(row, today), observationDays: OBSERVATION_DAYS, learningDay: st.learning_day, sample: sampleReady(raw), pill, report: report ? { ...report.data, createdAt: report.created_at } : null, interventionsOn: row.interventions_on !== false, lastLearningAt: row.last_learning_at || null } };
   }
   if (op === 'memory') {
     if (req.method === 'GET') return { status: 200, body: { memory: await readMemory(db, userId) } };

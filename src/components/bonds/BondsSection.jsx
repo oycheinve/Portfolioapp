@@ -75,7 +75,8 @@ export default function BondsSection() {
         <span className="flex gap-1.5">
           {/* Import z BM PKO BP / Pekao (CSV, XLSX, schowek) – Ustawienia → Majątek i konta → Import */}
           <Button icon={Upload} onClick={() => (window.location.hash = '#/settings/imports')} title="Importuj obligacje (CSV / XLSX / schowek)">
-            <span className="hidden sm:inline">Importuj</span>
+            <span className="sm:hidden">Import</span>
+            <span className="hidden sm:inline">Importuj obligacje</span>
           </Button>
           <Button variant="primary" icon={Plus} onClick={() => setForm(emptyBond(registry?.id || BUILTIN_BONDS_ID))}>
             Dodaj transzę

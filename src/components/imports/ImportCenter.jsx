@@ -6,7 +6,7 @@ import { builtinBondsAccount } from '../../lib/constants.js';
 import { readSpreadsheet } from '../../lib/xlsx.js';
 import { formatPLN, uid } from '../../lib/format.js';
 import { belkaRateForAccount } from '../../lib/tax.js';
-import { BOND_CODES, SAVINGS_TEMPLATES_KEY, applyPpkPoints, bondDuplicate, guessColumns, guessPpkColumns, parseBondRows, parsePpkRows, parseSavingsRows, pasteRows, savingsDuplicate } from '../../lib/importers.js';
+import { BOND_CODES, SAVINGS_TEMPLATES_KEY, applyPpkPoints, bondDuplicate, guessColumns, guessPpkColumns, parseBondRows, parsePpkRows, markFileDuplicates, parseSavingsRows, pasteRows, savingsDuplicate } from '../../lib/importers.js';
 import { Card, ChartTooltip, Segmented } from '../ui.jsx';
 
 const cell = 'h-8 min-w-0 rounded border border-stone-200 bg-white px-1.5 text-xs dark:border-white/10 dark:bg-neutral-800';
@@ -121,12 +121,12 @@ function SavingsImport() {
     setMap(t ? { ...guessColumns(r), ...t } : guessColumns(r));
     setOver({});
   };
-  const items = useMemo(() => (rows && map ? parseSavingsRows(rows, map, belkaRateForAccount(account)) : []), [rows, map, account]);
+  const items = useMemo(() => (rows && map ? markFileDuplicates(parseSavingsRows(rows, map, belkaRateForAccount(account))) : []), [rows, map, account]);
   const view = items.map((x) => {
     const kind = over[x.key]?.kind || x.kind;
     const belka = belkaRateForAccount(account);
     const it = kind === 'INTEREST' && !x.gross ? { ...x, kind, gross: belka > 0 ? Math.round((x.amount / (1 - belka)) * 100) / 100 : x.amount } : { ...x, kind };
-    const dup = savingsDuplicate(it, accountId, state);
+    const dup = x.dupInFile || savingsDuplicate(it, accountId, state);
     return { ...it, dup, on: over[x.key]?.on ?? !dup };
   });
   const chosen = view.filter((x) => x.on);
@@ -236,42 +236,23 @@ function SavingsImport() {
 }
 
 // ── PPK: szybka aktualizacja z wyciągu miesięcznego + import CSV ──
-function PpkImport() {
+// Szybka aktualizacja z wyciągu miesięcznego PPK (data, nowa wpłata, wycena) + wykres historii – także w karcie PPK
+export function PpkQuickUpdate({ embedded = false }) {
   const { state, actions } = useApp();
   const ppk = state.settings.ppk || {};
   const hist = Array.isArray(ppk.history) ? ppk.history : [];
   const [f, setF] = useState({ date: new Date().toISOString().slice(0, 10), contribution: '', value: '' });
-  const [rows, setRows] = useState(null);
-  const [map, setMap] = useState(null);
-  const points = useMemo(() => (rows && map ? parsePpkRows(rows, map) : []), [rows, map]);
-  const apply = (pts, msg) => {
-    actions.updateSettings({ ppk: applyPpkPoints(ppk, pts) });
-    actions.notify(msg, 'success');
-  };
   const quick = (e) => {
     e.preventDefault();
     const value = Number(String(f.value).replace(',', '.'));
     if (!(value > 0)) return;
-    apply([{ date: f.date, contribution: Number(String(f.contribution).replace(',', '.')) || 0, value }], `PPK: saldo ${formatPLN(value)} na ${f.date} – Majątek zaktualizowany`);
+    actions.updateSettings({ ppk: applyPpkPoints(ppk, [{ date: f.date, contribution: Number(String(f.contribution).replace(',', '.')) || 0, value }]) });
+    actions.notify(`PPK: saldo ${formatPLN(value)} na ${f.date} – Majątek zaktualizowany`, 'success');
     setF({ ...f, contribution: '', value: '' });
   };
-  const cols = rows ? Math.max(...rows.slice(0, 20).map((r) => r.length)) : 0;
-  const pick = (k, label) => (
-    <label className="flex min-w-0 flex-col gap-0.5 text-[11px] text-stone-500">
-      {label}
-      <select value={map[k]} onChange={(e) => setMap({ ...map, [k]: Number(e.target.value) })} className={cell} aria-label={`Kolumna PPK: ${label}`}>
-        {k !== 'date' && <option value={-1}>— brak —</option>}
-        {Array.from({ length: cols }, (_, i) => (
-          <option key={i} value={i}>
-            {i + 1}. {String(rows[map.header]?.[i] || '').slice(0, 22)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
   return (
-    <div className="space-y-3">
-      <form onSubmit={quick} className="rounded-lg border border-violet-200 bg-violet-50/50 p-2.5 dark:border-violet-400/20 dark:bg-violet-500/[0.06]" aria-label="Szybka aktualizacja PPK">
+    <div className={embedded ? 'mt-3 space-y-2 border-t border-violet-200/70 pt-3 dark:border-violet-400/20' : 'space-y-3'}>
+      <form onSubmit={quick} className={embedded ? '' : 'rounded-lg border border-violet-200 bg-violet-50/50 p-2.5 dark:border-violet-400/20 dark:bg-violet-500/[0.06]'} aria-label="Szybka aktualizacja PPK">
         <div className="mb-1.5 text-xs font-semibold">Szybka aktualizacja z wyciągu miesięcznego</div>
         <div className="grid grid-cols-3 gap-2">
           <input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className={cell} aria-label="Data wyciągu PPK" />
@@ -294,6 +275,37 @@ function PpkImport() {
           </ResponsiveContainer>
         </div>
       )}
+    </div>
+  );
+}
+
+function PpkImport() {
+  const { state, actions } = useApp();
+  const ppk = state.settings.ppk || {};
+  const apply = (pts, msg) => {
+    actions.updateSettings({ ppk: applyPpkPoints(ppk, pts) });
+    actions.notify(msg, 'success');
+  };
+  const [rows, setRows] = useState(null);
+  const [map, setMap] = useState(null);
+  const points = useMemo(() => (rows && map ? parsePpkRows(rows, map) : []), [rows, map]);
+  const cols = rows ? Math.max(...rows.slice(0, 20).map((r) => r.length)) : 0;
+  const pick = (k, label) => (
+    <label className="flex min-w-0 flex-col gap-0.5 text-[11px] text-stone-500">
+      {label}
+      <select value={map[k]} onChange={(e) => setMap({ ...map, [k]: Number(e.target.value) })} className={cell} aria-label={`Kolumna PPK: ${label}`}>
+        {k !== 'date' && <option value={-1}>— brak —</option>}
+        {Array.from({ length: cols }, (_, i) => (
+          <option key={i} value={i}>
+            {i + 1}. {String(rows[map.header]?.[i] || '').slice(0, 22)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <div className="space-y-3">
+      <PpkQuickUpdate />
       {!rows ? (
         <Source onRows={(r) => (setRows(r), setMap(guessPpkColumns(r)))} hint="Albo wklej / wczytaj historię PPK: data, wpłata pracownika, pracodawcy, dopłata państwa, wycena" />
       ) : (

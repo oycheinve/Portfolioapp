@@ -7,6 +7,7 @@ import { chartChrome, seriesColor } from '../../lib/colors.js';
 import { formatAxisPLN, formatPLN } from '../../lib/format.js';
 import { Card, ChartTooltip, Field, Input, Toggle } from '../ui.jsx';
 import { ownerFinance, useOwner } from '../../lib/owner.js';
+import { PpkQuickUpdate } from '../imports/ImportCenter.jsx';
 import { Legend } from '../charts/chartUtils.jsx';
 
 const num = (v) => (v === '' || v === null || v === undefined ? '' : Number(v));
@@ -106,6 +107,8 @@ export default function PpkCard({ embedded = false }) {
         <div className="mt-2">
           <Toggle checked={ppk.inNetWorth !== false} onChange={(v) => set({ inNetWorth: v })} label="Wliczaj saldo PPK do poduszki finansowej i majątku całkowitego" />
         </div>
+        {/* 15-sekundowa aktualizacja z wyciągu: punkt historii + saldo „stan na” (start od 0 zł bez danych) */}
+        <PpkQuickUpdate embedded />
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">

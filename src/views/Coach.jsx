@@ -105,9 +105,16 @@ export default function CoachView() {
     });
 
   if (!data) {
-    return (
+    return error ? (
+      <Card title="Osobisty Trener" subtitle="Konfiguracja bazy" icon={Brain}>
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">{error}</p>
+        <button type="button" onClick={() => (setError(''), load().catch((e) => setError(e.message)))} className={`${btn} mt-3 border border-stone-200 dark:border-white/10`}>
+          Spróbuj ponownie
+        </button>
+      </Card>
+    ) : (
       <p className="flex items-center gap-2 p-4 text-sm text-stone-500">
-        {error ? <span className="text-red-600">{error}</span> : <><Loader2 size={16} className="animate-spin" /> Trener zbiera dane…</>}
+        <Loader2 size={16} className="animate-spin" /> Trener zbiera dane…
       </p>
     );
   }
@@ -115,6 +122,7 @@ export default function CoachView() {
   return (
     <div className="space-y-3">
       <Card title="Osobisty Trener" subtitle="Finanse i nawyki – na podstawie Twoich danych z Supabase" icon={Brain}>
+        {data.setup?.length > 0 && <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">Do pełnego działania uruchom w Supabase: {data.setup.map((f) => `supabase/${f}`).join(', ')}. Obserwacja i tak trwa.</p>}
         {data.phase === 'none' && <p className="text-sm text-stone-600 dark:text-stone-300">{data.message}</p>}
         {data.phase === 'observing' && (
           <div className="space-y-2">

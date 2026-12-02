@@ -4,6 +4,7 @@
 import { readCsv } from './xlsx.js';
 
 const fold = (t) => String(t ?? '').toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+const headCell = (t) => fold(t).replace(/^[^a-z0-9]+/, ''); // nagłówek bez znaków wiodących (np. mBank „#Kwota”)
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
 // Tabela wklejona ze schowka (tabulatory z przeglądarki / Excela, średniki, przecinki) → wiersze
@@ -46,7 +47,7 @@ const SERIES_RE = /\b(EDO|COI|TOS|OTS|ROR|DOR|ROS|ROD)\s?(\d{4})\b/i;
 // Każdy wiersz z kodem serii (np. EDO1135) = transza; kolumny rozpoznawane po nagłówku albo po zawartości
 export function parseBondRows(rows) {
   const head = rows.findIndex((r) => r.some((c) => /seri|emisj|kod|nazwa/.test(fold(c))) && r.some((c) => /data|liczba|ilosc|sztuk/.test(fold(c))));
-  const h = head >= 0 ? rows[head].map(fold) : [];
+  const h = head >= 0 ? rows[head].map(headCell) : [];
   const col = (re) => h.findIndex((c) => re.test(c));
   const cDate = col(/data (zakupu|nabycia|zapisu|transakcji|operacji)|^data$/);
   const cQty = col(/liczba|ilosc|sztuk|szt/);
@@ -90,14 +91,18 @@ export const SAVINGS_TEMPLATES_KEY = 'wealth-app-import-templates-v1';
 // Najbardziej prawdopodobne kolumny z nagłówka (PKO BP, mBank, Santander, Revolut, ING…)
 export function guessColumns(rows) {
   const head = rows.findIndex((r) => r.some((c) => /data|date/.test(fold(c))) && r.some((c) => /kwota|amount|obciazen|uznan|wartosc/.test(fold(c))));
-  const h = head >= 0 ? rows[head].map(fold) : [];
+  const h = head >= 0 ? rows[head].map(headCell) : [];
   const find = (re) => h.findIndex((c) => re.test(c));
-  return {
-    header: head,
-    date: Math.max(0, find(/data (operacji|transakcji|ksiegowania)|^data$|completed date|started date|date/)),
-    desc: Math.max(0, find(/opis|tytul|description|nazwa|szczegol|kontrahent/)),
-    amount: Math.max(0, find(/^kwota|kwota operacji|amount|wartosc/)),
-  };
+  const date = Math.max(0, find(/data (operacji|transakcji|ksiegowania)|^data$|completed date|started date|date/));
+  let amount = find(/^kwota|kwota operacji|amount|wartosc/);
+  // Bez rozpoznanego nagłówka kwoty (albo trafił na datę) – kolumna, w której większość wartości to liczby, nie daty
+  if (amount < 0 || amount === date) {
+    const body = rows.slice(head + 1, head + 21);
+    const cols = Math.max(0, ...body.map((r) => r.length));
+    const score = (j) => body.filter((r) => parseNum(r[j]) !== null && !parseDate(r[j])).length;
+    amount = Array.from({ length: cols }, (_, j) => j).filter((j) => j !== date).sort((a, b) => score(b) - score(a))[0] ?? 0;
+  }
+  return { header: head, date, desc: Math.max(0, find(/opis|tytul|description|nazwa|szczegol|kontrahent/)), amount };
 }
 const INTEREST_RE = /odsetk|kapitaliz|interest|oprocentowan|zysk z oszczedn/;
 const TAX_RE = /podatek|belk|\btax\b|withholding/;
@@ -121,16 +126,31 @@ export function parseSavingsRows(rows, map, belka = 0.19) {
     .filter((x) => x.kind !== 'TAX')
     .map((x) => (x.kind === 'INTEREST' ? { ...x, gross: taxDays.has(x.date) || !(belka > 0) ? x.amount : r2(x.amount / (1 - belka)), net: taxDays.has(x.date) ? r2(x.amount * (1 - belka)) : x.amount } : x));
 }
+// Deduplikacja po dacie + kwocie + opisie: rekord z tym samym opisem (wcześniejszy import) albo wpis ręczny bez
+// opisu / z innym opisem tego samego dnia i kwoty i rodzaju (np. wpisany ręcznie przed importem) – „już jest”.
+// Dwie różne operacje z tą samą kwotą tego samego dnia, ale z innymi opisami, w pliku – obie do importu.
+const sameText = (a, b) => fold(a).replace(/\s+/g, ' ') === fold(b).replace(/\s+/g, ' ');
 export function savingsDuplicate(x, accountId, state) {
   const same = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
-  if (x.kind === 'INTEREST') return (state.income || []).some((i) => i.accountId === accountId && i.type === 'INTEREST' && i.date === x.date && (same(i.gross, x.gross) || same(i.gross * 0.81, x.amount) || same(i.gross, x.amount)));
-  return (state.cashflows || []).some((c) => c.accountId === accountId && c.date === x.date && same(c.amount, Math.abs(x.amount)) && c.type === x.kind);
+  const textOk = (note, source) => !note || sameText(note, x.desc) || source !== 'IMPORT';
+  if (x.kind === 'INTEREST') return (state.income || []).some((i) => i.accountId === accountId && i.type === 'INTEREST' && i.date === x.date && (same(i.gross, x.gross) || same(i.gross * 0.81, x.amount) || same(i.gross, x.amount)) && textOk(i.note, i.source));
+  return (state.cashflows || []).some((c) => c.accountId === accountId && c.date === x.date && same(c.amount, Math.abs(x.amount)) && c.type === x.kind && textOk(c.note, c.source));
+}
+// Powtórzony wiersz w samym pliku (ta sama data, kwota i opis) – drugi i kolejne oznaczone
+export function markFileDuplicates(items) {
+  const seen = new Set();
+  return items.map((x) => {
+    const k = `${x.date}|${x.amount}|${fold(x.desc)}`;
+    const dupInFile = seen.has(k);
+    seen.add(k);
+    return dupInFile ? { ...x, dupInFile: true } : x;
+  });
 }
 
 // ══ PPK – CSV z mapowaniem (data, wpłata pracownika, pracodawcy, dopłata państwa, wycena) ══
 export function guessPpkColumns(rows) {
   const head = rows.findIndex((r) => r.some((c) => /data|date|okres/.test(fold(c))));
-  const h = head >= 0 ? rows[head].map(fold) : [];
+  const h = head >= 0 ? rows[head].map(headCell) : [];
   const find = (re) => h.findIndex((c) => re.test(c));
   return { header: head, date: Math.max(0, find(/data|okres|date/)), employee: find(/uczestnik|pracownik|wlasn/), employer: find(/pracodawc|podmiot/), state: find(/panstw|doplat|powitaln|roczn/), value: find(/wycen|wartosc|saldo|stan/) };
 }
