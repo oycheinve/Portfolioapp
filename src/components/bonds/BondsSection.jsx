@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Landmark, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Landmark, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { BOND_TYPES, BUILTIN_BONDS_ID, builtinBondsAccount } from '../../lib/constants.js';
 import { bondSchedule, earlyRedemption, getCpiTable, valueBond } from '../../lib/bonds.js';
@@ -72,9 +72,15 @@ export default function BondsSection() {
       subtitle="Wbudowany rejestr poduszki finansowej (osobna kategoria, poza IKE/IKZE) · transze EDO / COI / TOS / ROR, odsetki narosłe, kupony i wykup"
       icon={Landmark}
       actions={
-        <Button variant="primary" icon={Plus} onClick={() => setForm(emptyBond(registry?.id || BUILTIN_BONDS_ID))}>
-          Dodaj transzę
-        </Button>
+        <span className="flex gap-1.5">
+          {/* Import z BM PKO BP / Pekao (CSV, XLSX, schowek) – Ustawienia → Majątek i konta → Import */}
+          <Button icon={Upload} onClick={() => (window.location.hash = '#/settings/imports')} title="Importuj obligacje (CSV / XLSX / schowek)">
+            <span className="hidden sm:inline">Importuj</span>
+          </Button>
+          <Button variant="primary" icon={Plus} onClick={() => setForm(emptyBond(registry?.id || BUILTIN_BONDS_ID))}>
+            Dodaj transzę
+          </Button>
+        </span>
       }
       bodyClassName="p-0 sm:p-0"
     >

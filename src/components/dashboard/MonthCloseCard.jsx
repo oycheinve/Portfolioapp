@@ -9,7 +9,7 @@ export const MONTH_CLOSE_KEY = 'wealth-app-month-close-v1';
 const MONTHS = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
 export const CLOSE_STEPS = [
   { id: 'xtb', label: 'Wgraj raport / transakcje XTB', to: 'settings/cash' },
-  { id: 'balances', label: 'Zaktualizuj salda KO / obligacji / PPK', to: 'safe' },
+  { id: 'balances', label: 'Zaktualizuj salda KO / obligacji / PPK', to: 'settings/imports' },
   { id: 'budget', label: 'Skopiuj szablon budżetu na nowy miesiąc', to: 'budget' },
   { id: 'summary', label: 'Sprawdź podsumowanie minionego miesiąca', to: 'budget' },
 ];

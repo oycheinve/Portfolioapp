@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Bell, Building2, CalendarCheck2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, FileText, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, UserRound, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
+import { ArrowLeftRight, Bell, Building2, CalendarCheck2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, FileText, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Upload, UserRound, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { ACCOUNT_TYPES, OTHER_ASSET_CATEGORIES, TAX_BRACKETS, XTB_FX_FEE_PCT } from '../lib/constants.js';
 import { accountFxPct } from '../lib/engine.js';
@@ -24,6 +24,7 @@ import CompanyProfilesCard from '../components/settings/CompanyProfilesCard.jsx'
 import OwnerProfileCard from '../components/settings/OwnerProfileCard.jsx';
 import TaskHistoryEditor from '../components/settings/TaskHistoryEditor.jsx';
 import MonthCloseCard from '../components/dashboard/MonthCloseCard.jsx';
+import ImportCenter from '../components/imports/ImportCenter.jsx';
 import { useOwner } from '../lib/owner.js';
 import { AccountFormModal, BelkaBadge, DeleteAccountModal, INVEST_ACCOUNT_TYPES } from '../components/settings/AccountForm.jsx';
 
@@ -73,6 +74,7 @@ const SECTIONS = {
   cloud: { title: 'Konto i synchronizacja w chmurze', hint: 'Logowanie i zapis w Supabase', icon: Cloud, render: () => <CloudCard /> },
   notifications: { title: 'Powiadomienia', hint: 'Zadania, zmiany notowań, raport, Web Push', icon: Bell, render: () => <NotificationsView /> },
   inflation: { title: 'Inflacja CPI (GUS)', hint: 'Odczyty miesięczne, korekty, benchmark', icon: LineChart, render: () => <InflationCard /> },
+  imports: { title: 'Import: obligacje, KO, PPK', hint: 'CSV / XLSX / tabela ze schowka – podgląd przed zapisem', icon: Upload, render: (nav) => <ImportCenter onNavigate={nav} /> },
   'month-close': { title: 'Zamknięcie miesiąca', hint: 'Checklista na początek miesiąca: XTB, salda, budżet, podsumowanie', icon: CalendarCheck2, render: (nav) => <MonthCloseCard onNavigate={nav} /> },
   backup: { title: 'Kopia zapasowa danych', hint: 'Eksport i wczytanie pliku JSON', icon: Database, render: () => <BackupCard /> },
   // Tylko właściciel aplikacji (flaga z serwera) – dla innych kont sekcja nie istnieje w menu ani pod adresem
@@ -91,7 +93,7 @@ const GROUPS = [
     title: 'Majątek i konta',
     subtitle: 'Konta, wpłaty, limity IKE / IKZE, inne aktywa',
     sections: [
-      { label: 'Konta', items: ['accounts', 'cash', 'limits', 'month-close'] },
+      { label: 'Konta', items: ['accounts', 'cash', 'imports', 'limits', 'month-close'] },
       { label: 'Inne aktywa', items: ['other-assets'] },
     ],
   },
