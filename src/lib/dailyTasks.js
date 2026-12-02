@@ -3,6 +3,7 @@
 // po zalogowaniu, a w trybie lokalnym (albo gdy tabel jeszcze nie utworzono) localStorage `wealth-app-daily-tasks-v1`.
 // Osobne tabele i klucz – zadania tygodniowe (weeklyTasks.js) i portfel pozostają bez zmian.
 import { getClient } from './cloud.js';
+import { cloudSetSubDone, cloudSetSubtasks, cloudSubtaskExtras, hasSubtasks, normSubtasks, toggleSubLog } from './subtasks.js';
 import { MissingTablesError } from './weeklyTasks.js';
 
 import { isScheduled, prevScheduled, readRules } from './taskRules.js';
@@ -104,20 +105,23 @@ export function habitStreak(task, doneSet, day) {
 
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
 
-export function makeDailyTask({ title, isRecurring, day }) {
-  return { id: newId(), title: String(title).trim().slice(0, 120), isRecurring: !!isRecurring, day, archivedDay: null, sortOrder: Date.now() % 2147483647, createdAt: new Date().toISOString() };
+export function makeDailyTask({ title, isRecurring, day, subtasks = [] }) {
+  return { id: newId(), title: String(title).trim().slice(0, 120), isRecurring: !!isRecurring, day, archivedDay: null, sortOrder: Date.now() % 2147483647, createdAt: new Date().toISOString(), subtasks: normSubtasks(subtasks) };
 }
+const SUB = { table: 'daily_tasks', logTable: 'daily_subtask_logs', periodCol: 'day', field: 'day' };
+const SUB_SQL = 'daily_monthly_subtasks.sql';
 
 // ── Zapis lokalny ──
 function readLocal() {
   try {
     const v = JSON.parse(localStorage.getItem(DAILY_LOCAL_KEY) || 'null');
-    return { tasks: Array.isArray(v?.tasks) ? v.tasks : [], logs: Array.isArray(v?.logs) ? v.logs : [] };
+    return { tasks: Array.isArray(v?.tasks) ? v.tasks : [], logs: Array.isArray(v?.logs) ? v.logs : [], subLogs: Array.isArray(v?.subLogs) ? v.subLogs : [], subtasksReady: true };
   } catch {
-    return { tasks: [], logs: [] };
+    return { tasks: [], logs: [], subLogs: [], subtasksReady: true };
   }
 }
-function writeLocal(data) {
+function writeLocal({ tasks = [], logs = [], subLogs = [] }) {
+  const data = subLogs.length ? { tasks, logs, subLogs } : { tasks, logs };
   try {
     localStorage.setItem(DAILY_LOCAL_KEY, JSON.stringify(data));
     window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: DAILY_LOCAL_KEY } }));
@@ -141,7 +145,15 @@ export const dailyLocalStore = {
   },
   async deleteTask(id) {
     const d = readLocal();
-    writeLocal({ tasks: d.tasks.filter((t) => t.id !== id), logs: d.logs.filter((l) => l.taskId !== id) });
+    writeLocal({ tasks: d.tasks.filter((t) => t.id !== id), logs: d.logs.filter((l) => l.taskId !== id), subLogs: d.subLogs.filter((l) => l.taskId !== id) });
+  },
+  async setSubtasks(id, subtasks) {
+    const d = readLocal();
+    writeLocal({ ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, subtasks: normSubtasks(subtasks) } : t)) });
+  },
+  async setSubDone(taskId, period, subtaskId, done) {
+    const d = readLocal();
+    writeLocal({ ...d, subLogs: toggleSubLog(d.subLogs, 'day', taskId, period, subtaskId, done) });
   },
   async setDone(taskId, day, done) {
     const d = readLocal();
@@ -160,8 +172,9 @@ function check(error) {
 }
 
 export function dailyCloudStore(userId) {
-  return {
+  const store = {
     kind: 'cloud',
+    subtasksReady: true,
     async load() {
       const sb = await getClient();
       const [t, l] = await Promise.all([
@@ -170,11 +183,15 @@ export function dailyCloudStore(userId) {
       ]);
       check(t.error);
       check(l.error);
-      return { tasks: (t.data || []).map(fromRow), logs: (l.data || []).map((r) => ({ taskId: r.task_id, day: r.day, doneAt: r.done_at })) };
+      // Podpunkty (supabase/daily_monthly_subtasks.sql) – osobne lekkie zapytanie; bez SQL zadania jak dotąd
+      const x = await cloudSubtaskExtras(sb, userId, SUB);
+      store.subtasksReady = x.ready;
+      return { tasks: (t.data || []).map((r) => ({ ...fromRow(r), subtasks: x.byId.get(r.id) || [] })), logs: (l.data || []).map((r) => ({ taskId: r.task_id, day: r.day, doneAt: r.done_at })), subLogs: x.subLogs, subtasksReady: x.ready };
     },
     async addTask(task) {
       const sb = await getClient();
-      const { error } = await sb.from('daily_tasks').insert({ id: task.id, user_id: userId, title: task.title, is_recurring: task.isRecurring, day: task.day, sort_order: task.sortOrder });
+      const row = { id: task.id, user_id: userId, title: task.title, is_recurring: task.isRecurring, day: task.day, sort_order: task.sortOrder };
+      const { error } = await sb.from('daily_tasks').insert(hasSubtasks(task) && store.subtasksReady ? { ...row, subtasks: task.subtasks } : row);
       check(error);
     },
     async archiveTask(id, day) {
@@ -194,5 +211,12 @@ export function dailyCloudStore(userId) {
         : await sb.from('daily_task_logs').delete().eq('task_id', taskId).eq('day', day).eq('user_id', userId);
       check(error);
     },
+    async setSubtasks(id, subtasks) {
+      check(await cloudSetSubtasks(await getClient(), userId, SUB.table, id, subtasks, SUB_SQL));
+    },
+    async setSubDone(taskId, day, subtaskId, done) {
+      check(await cloudSetSubDone(await getClient(), userId, SUB, taskId, day, subtaskId, done, SUB_SQL));
+    },
   };
+  return store;
 }

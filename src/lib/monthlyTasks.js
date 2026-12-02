@@ -3,6 +3,7 @@
 // (albo gdy tabel jeszcze nie utworzono) localStorage `wealth-app-monthly-tasks-v1`.
 // Osobne tabele i klucz – zadania dzienne, tygodniowe i portfel pozostają bez zmian.
 import { getClient } from './cloud.js';
+import { cloudSetSubDone, cloudSetSubtasks, cloudSubtaskExtras, hasSubtasks, normSubtasks, toggleSubLog } from './subtasks.js';
 import { MissingTablesError } from './weeklyTasks.js';
 
 export const MONTHLY_LOCAL_KEY = 'wealth-app-monthly-tasks-v1';
@@ -67,7 +68,7 @@ export function historyMonths(tasks, doneSet, current, limit = 12) {
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
 
 // target / unit / step – opcjonalny postęp liczbowy na miesiąc (jak w Celach)
-export function makeMonthlyTask({ title, isRecurring, month, target = null, unit = '', step = 1 }) {
+export function makeMonthlyTask({ title, isRecurring, month, target = null, unit = '', step = 1, subtasks = [] }) {
   const t = Number(target) > 0 ? Number(target) : null;
   return {
     id: newId(),
@@ -80,6 +81,7 @@ export function makeMonthlyTask({ title, isRecurring, month, target = null, unit
     target: t,
     unit: t ? String(unit || '').trim().slice(0, 20) : '',
     step: t ? Number(step) > 0 ? Number(step) : 1 : null,
+    subtasks: t ? [] : normSubtasks(subtasks), // podpunkty – tylko w zadaniach bez celu liczbowego
   };
 }
 
@@ -87,12 +89,13 @@ export function makeMonthlyTask({ title, isRecurring, month, target = null, unit
 function readLocal() {
   try {
     const v = JSON.parse(localStorage.getItem(MONTHLY_LOCAL_KEY) || 'null');
-    return { tasks: Array.isArray(v?.tasks) ? v.tasks : [], logs: Array.isArray(v?.logs) ? v.logs : [] };
+    return { tasks: Array.isArray(v?.tasks) ? v.tasks : [], logs: Array.isArray(v?.logs) ? v.logs : [], subLogs: Array.isArray(v?.subLogs) ? v.subLogs : [], subtasksReady: true };
   } catch {
-    return { tasks: [], logs: [] };
+    return { tasks: [], logs: [], subLogs: [], subtasksReady: true };
   }
 }
-function writeLocal(data) {
+function writeLocal({ tasks = [], logs = [], subLogs = [] }) {
+  const data = subLogs.length ? { tasks, logs, subLogs } : { tasks, logs };
   try {
     localStorage.setItem(MONTHLY_LOCAL_KEY, JSON.stringify(data));
     window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: MONTHLY_LOCAL_KEY } }));
@@ -116,7 +119,15 @@ export const monthlyLocalStore = {
   },
   async deleteTask(id) {
     const d = readLocal();
-    writeLocal({ tasks: d.tasks.filter((t) => t.id !== id), logs: d.logs.filter((l) => l.taskId !== id) });
+    writeLocal({ tasks: d.tasks.filter((t) => t.id !== id), logs: d.logs.filter((l) => l.taskId !== id), subLogs: d.subLogs.filter((l) => l.taskId !== id) });
+  },
+  async setSubtasks(id, subtasks) {
+    const d = readLocal();
+    writeLocal({ ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, subtasks: normSubtasks(subtasks) } : t)) });
+  },
+  async setSubDone(taskId, period, subtaskId, done) {
+    const d = readLocal();
+    writeLocal({ ...d, subLogs: toggleSubLog(d.subLogs, 'month', taskId, period, subtaskId, done) });
   },
   async setDone(taskId, month, done) {
     const d = readLocal();
@@ -159,6 +170,8 @@ function check(error) {
   throw new Error(error.message || 'Błąd zapisu w chmurze');
 }
 
+const SUB = { table: 'monthly_tasks', logTable: 'monthly_subtask_logs', periodCol: 'month', field: 'month' };
+const SUB_SQL = 'daily_monthly_subtasks.sql';
 const BASE_TASK_COLS = 'id, title, is_recurring, month, archived_month, sort_order, created_at';
 const BASE_LOG_COLS = 'task_id, month, done_at';
 
@@ -167,6 +180,13 @@ export function monthlyCloudStore(userId) {
   const store = {
     kind: 'cloud',
     progressReady: true,
+    subtasksReady: true,
+    async setSubtasks(id, subtasks) {
+      check(await cloudSetSubtasks(await getClient(), userId, SUB.table, id, subtasks, SUB_SQL));
+    },
+    async setSubDone(taskId, month, subtaskId, done) {
+      check(await cloudSetSubDone(await getClient(), userId, SUB, taskId, month, subtaskId, done, SUB_SQL));
+    },
     async load() {
       const sb = await getClient();
       const query = (full) =>
@@ -179,15 +199,20 @@ export function monthlyCloudStore(userId) {
       if (!store.progressReady) [t, l] = await query(false);
       check(t.error);
       check(l.error);
+      const x = await cloudSubtaskExtras(sb, userId, SUB); // podpunkty – bez SQL zadania jak dotąd
+      store.subtasksReady = x.ready;
       return {
-        tasks: (t.data || []).map(fromRow),
+        tasks: (t.data || []).map((r) => ({ ...fromRow(r), subtasks: x.byId.get(r.id) || [] })),
         logs: (l.data || []).map((r) => ({ taskId: r.task_id, month: r.month, doneAt: r.done_at, progress: r.progress != null ? Number(r.progress) : undefined, done: r.done })),
+        subLogs: x.subLogs,
+        subtasksReady: x.ready,
       };
     },
     async addTask(task) {
       const sb = await getClient();
       const row = { id: task.id, user_id: userId, title: task.title, is_recurring: task.isRecurring, month: task.month, sort_order: task.sortOrder };
       if (store.progressReady && task.target) Object.assign(row, { target: task.target, unit: task.unit || null, step: task.step });
+      if (hasSubtasks(task) && store.subtasksReady) row.subtasks = task.subtasks;
       const { error } = await sb.from('monthly_tasks').insert(row);
       check(error);
     },

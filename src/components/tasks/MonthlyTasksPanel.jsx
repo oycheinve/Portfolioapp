@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, CalendarRange, Check, ChevronLeft, ChevronRight, Flame, Minus, Pencil, Plus, Repeat, Target, Trash2 } from 'lucide-react';
+import { CalendarCheck2, CalendarRange, Check, ChevronLeft, ChevronRight, Flame, ListChecks, Minus, Pencil, Plus, Repeat, Target, Trash2 } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { MissingTablesError } from '../../lib/weeklyTasks.js';
 import { daysLeftInMonth, hasTarget, historyMonths, makeMonthlyTask, monthDoneSet, monthId, monthKey, monthLabel, monthProgress, monthProgressMap, monthlyCloudStore, monthlyLocalStore, shiftMonthId, tasksForMonth } from '../../lib/monthlyTasks.js';
@@ -8,6 +8,8 @@ import { Card, Segmented } from '../ui.jsx';
 import TaskAccordion from './TaskAccordion.jsx';
 import { GroupedTaskList, TaskGroupBar, useTaskCategories } from './TaskGroups.jsx';
 import ScheduledCard, { PlanInput } from './ScheduledCard.jsx';
+import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList, useSubtasks } from './Subtasks.jsx';
+import { hasSubtasks } from '../../lib/subtasks.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const plDays = (n) => (n === 1 ? 'dzień' : 'dni');
@@ -102,7 +104,12 @@ export default function MonthlyTasksPanel({ onDataChange }) {
   };
   const bump = (task, dir) => setProgressValue(task, (progressMap.get(monthKey(task.id, month)) || 0) + dir * (Number(task.step) || 1));
 
+  // Podpunkty (checklista; tylko zadania bez celu liczbowego): całość po ostatnim podpunkcie, cofa po odznaczeniu
+  const sub = useSubtasks({ data, run, store, period: month, field: 'month', doneSet, isPast: month < current, isFuture, notify: actions.notify });
+  const [newSubs, setNewSubs] = useState([]);
+  const [formKey, setFormKey] = useState(0);
   const toggle = (task) => {
+    if (sub.clickMain(task)) return;
     // Zadanie z celem liczbowym: odhaczenie = cel osiągnięty, odznaczenie = jeden krok przed celem
     if (hasTarget(task) && store.setProgress) {
       const isDone = doneSet.has(monthKey(task.id, month));
@@ -119,7 +126,9 @@ export default function MonthlyTasksPanel({ onDataChange }) {
     e.preventDefault();
     if (!title.trim()) return;
     const target = withTarget && progressReady ? Number(String(goal.target).replace(',', '.')) : null;
-    const task = makeMonthlyTask({ title, isRecurring: kind === 'HABIT', month, target, unit: goal.unit, step: Number(String(goal.step).replace(',', '.')) || 1 });
+    const task = makeMonthlyTask({ title, isRecurring: kind === 'HABIT', month, target, unit: goal.unit, step: Number(String(goal.step).replace(',', '.')) || 1, subtasks: sub.ready && !target ? newSubs : [] });
+    setNewSubs([]);
+    setFormKey((k) => k + 1);
     setTitle('');
     setGoal({ target: '', unit: '', step: '1' });
     setWithTarget(false);
@@ -232,6 +241,11 @@ export default function MonthlyTasksPanel({ onDataChange }) {
               <Plus size={16} /> {isCurrent ? 'Dodaj' : 'Zaplanuj'}
             </button>
           </div>
+          {sub.ready && !withTarget && (
+            <div className="w-full sm:basis-full">
+              <SubtaskDraft key={formKey} value={newSubs} onChange={setNewSubs} />
+            </div>
+          )}
           <div className="w-full sm:basis-full">
             <div className="mb-2">
               <PlanInput type="month" value={month} min={current} onChange={(v) => setMonth(v)} label="Miesiąc zadania" />
@@ -287,13 +301,16 @@ export default function MonthlyTasksPanel({ onDataChange }) {
                     const target = hasTarget(t) ? Number(t.target) : null;
                     const value = progressMap.get(monthKey(t.id, month)) || (target && done ? target : 0);
                     const share = target ? Math.min(1, value / target) : 0;
+                    const subs = !target && hasSubtasks(t);
+                    const pr = subs ? sub.progress(t) : null;
+                    const open = !!sub.open[t.id];
                     return (
                       <li key={t.id} className="group rounded-xl px-2 py-1.5 hover:bg-stone-50 dark:hover:bg-white/[0.03]">
                        <div className="flex items-center gap-2">
-                        <button type="button" role="checkbox" aria-checked={done} onClick={() => toggle(t)} disabled={isFuture} title={isFuture ? 'Odhaczysz w tym miesiącu' : undefined} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left disabled:cursor-default">
-                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/25'}`}>
+                        <button type="button" role="checkbox" aria-checked={done} onClick={() => toggle(t)} disabled={isFuture} title={isFuture ? 'Odhaczysz w tym miesiącu' : subs ? 'Zadanie zaliczy się po odhaczeniu wszystkich podpunktów' : undefined} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left disabled:cursor-default">
+                          {subs ? <ProgressBox done={pr.done} total={pr.total} complete={done} /> : (<span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/25'}`}>
                             {done && <Check size={15} strokeWidth={3} />}
-                          </span>
+                          </span>)}
                           <span className={`min-w-0 flex-1 text-sm break-words ${done ? 'text-stone-400 line-through dark:text-stone-500' : 'font-medium'}`}>{t.title}</span>
                           {streak > 1 && (
                             <span
@@ -306,7 +323,16 @@ export default function MonthlyTasksPanel({ onDataChange }) {
                             </span>
                           )}
                         </button>
-                        {canEdit && progressReady && (
+                        {subs ? (
+                          <SubtaskBadge done={pr.done} total={pr.total} open={open} onClick={() => sub.toggleOpen(t.id)} />
+                        ) : (
+                          canEdit && sub.ready && !target && (
+                            <button type="button" onClick={() => sub.toggleOpen(t.id)} aria-label={`Podpunkty: ${t.title}`} title="Dodaj podpunkty" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-300 hover:bg-stone-100 hover:text-stone-600 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 dark:text-stone-600 dark:hover:bg-white/5">
+                              <ListChecks size={15} />
+                            </button>
+                          )
+                        )}
+                        {canEdit && progressReady && !subs && (
                           <button
                             type="button"
                             onClick={() => setEditing(editing?.id === t.id ? null : { id: t.id, target: target ?? '', unit: t.unit || '', step: t.step ?? 1 })}
@@ -381,6 +407,7 @@ export default function MonthlyTasksPanel({ onDataChange }) {
                             </button>
                           </div>
                         )}
+                        {open && !target && (subs || canEdit) && <SubtaskList task={t} week={month} subSet={sub.subSet} canToggle={!isFuture && month >= current} canEdit={canEdit && sub.ready} onToggle={(id) => sub.toggleSub(t, id)} onChange={(list) => sub.changeSubs(t, list)} />}
                       </li>
                     );
                   }}

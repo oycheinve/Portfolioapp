@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, Check, ChevronLeft, ChevronRight, Flame, Plus, Repeat, Sun, Trash2 } from 'lucide-react';
+import { CalendarCheck2, Check, ChevronLeft, ChevronRight, Flame, ListChecks, Plus, Repeat, Sun, Trash2 } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { MissingTablesError } from '../../lib/weeklyTasks.js';
 import { RULES_KEY, describeRule, nextDates, parseRule, readRules, writeRule } from '../../lib/taskRules.js';
@@ -8,6 +8,8 @@ import { Card, Segmented } from '../ui.jsx';
 import TaskAccordion from './TaskAccordion.jsx';
 import { GroupedTaskList, TaskGroupBar, useTaskCategories } from './TaskGroups.jsx';
 import ScheduledCard, { PlanInput } from './ScheduledCard.jsx';
+import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList, useSubtasks } from './Subtasks.jsx';
+import { hasSubtasks } from '../../lib/subtasks.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const plDays = (n) => (n === 1 ? 'dzień' : 'dni');
@@ -85,7 +87,12 @@ export default function DailyTasksPanel({ onDataChange }) {
     [data.tasks, today],
   );
 
+  // Podpunkty (checklista): całość zalicza się po ostatnim podpunkcie, cofa po odznaczeniu któregokolwiek
+  const sub = useSubtasks({ data, run, store, period: day, field: 'day', doneSet, isPast: day < today, isFuture, notify: actions.notify });
+  const [newSubs, setNewSubs] = useState([]);
+  const [formKey, setFormKey] = useState(0);
   const toggle = (task) => {
+    if (sub.clickMain(task)) return;
     const done = !doneSet.has(dayKey(task.id, day));
     run(
       (d) => ({ ...d, logs: done ? [...d.logs, { taskId: task.id, day, doneAt: new Date().toISOString() }] : d.logs.filter((l) => !(l.taskId === task.id && l.day === day)) }),
@@ -96,7 +103,9 @@ export default function DailyTasksPanel({ onDataChange }) {
     e.preventDefault();
     if (!title.trim()) return;
     if (kind === 'RULE' && !rule) return actions.notify('Nie rozpoznano reguły – np. „co 3 dni”, „co drugi tydzień w środę”, „w dni robocze”', 'warn');
-    const task = makeDailyTask({ title, isRecurring: kind !== 'TODAY', day });
+    const task = makeDailyTask({ title, isRecurring: kind !== 'TODAY', day, subtasks: sub.ready ? newSubs : [] });
+    setNewSubs([]);
+    setFormKey((k) => k + 1);
     if (kind === 'RULE') {
       writeRule(task.id, rule);
       setRules(readRules());
@@ -111,7 +120,7 @@ export default function DailyTasksPanel({ onDataChange }) {
       run((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, archivedDay: day } : t)) }), () => store.archiveTask(task.id, day));
     } else {
       if (!window.confirm(`Usunąć zadanie „${task.title}”?`)) return;
-      run((d) => ({ tasks: d.tasks.filter((t) => t.id !== task.id), logs: d.logs.filter((l) => l.taskId !== task.id) }), () => store.deleteTask(task.id));
+      run((d) => ({ ...d, tasks: d.tasks.filter((t) => t.id !== task.id), logs: d.logs.filter((l) => l.taskId !== task.id), subLogs: (d.subLogs || []).filter((l) => l.taskId !== task.id) }), () => store.deleteTask(task.id));
       if (rules[task.id]) writeRule(task.id, null);
     }
   };
@@ -208,6 +217,11 @@ export default function DailyTasksPanel({ onDataChange }) {
               </p>
             </div>
           )}
+          {sub.ready && (
+            <div className="w-full sm:basis-full">
+              <SubtaskDraft key={formKey} value={newSubs} onChange={setNewSubs} />
+            </div>
+          )}
           <div className="w-full sm:basis-full">
             <PlanInput value={day} min={today} onChange={(v) => setDay(v)} label="Dzień zadania" />
           </div>
@@ -232,12 +246,16 @@ export default function DailyTasksPanel({ onDataChange }) {
                     const done = doneSet.has(dayKey(t.id, day));
                     const info = t.isRecurring ? habitStreakInfo(t, doneSet, day, rules) : { n: 0, gaps: 0, atRisk: false };
                     const streak = info.n;
+                    const subs = hasSubtasks(t);
+                    const pr = subs ? sub.progress(t) : null;
+                    const open = !!sub.open[t.id];
                     return (
-                      <li key={t.id} className="group flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-stone-50 dark:hover:bg-white/[0.03]">
-                        <button type="button" role="checkbox" aria-checked={done} onClick={() => toggle(t)} disabled={isFuture} title={isFuture ? 'Odhaczysz w dniu zadania' : undefined} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left disabled:cursor-default">
-                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/25'}`}>
+                      <li key={t.id} className="rounded-xl hover:bg-stone-50 dark:hover:bg-white/[0.03]">
+                      <div className="group flex items-center gap-2 px-2 py-1.5">
+                        <button type="button" role="checkbox" aria-checked={done} onClick={() => toggle(t)} disabled={isFuture} title={isFuture ? 'Odhaczysz w dniu zadania' : subs ? 'Zadanie zaliczy się po odhaczeniu wszystkich podpunktów' : undefined} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left disabled:cursor-default">
+                          {subs ? <ProgressBox done={pr.done} total={pr.total} complete={done} /> : (<span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/25'}`}>
                             {done && <Check size={15} strokeWidth={3} />}
-                          </span>
+                          </span>)}
                           <span className={`min-w-0 flex-1 text-sm break-words ${done ? 'text-stone-400 line-through dark:text-stone-500' : 'font-medium'}`}>
                             {t.title}
                             {rules[t.id] && <span className="ml-1.5 text-[11px] font-normal text-blue-600 no-underline dark:text-blue-400">· {describeRule(rules[t.id])}</span>}
@@ -253,6 +271,15 @@ export default function DailyTasksPanel({ onDataChange }) {
                             </span>
                           )}
                         </button>
+                        {subs ? (
+                          <SubtaskBadge done={pr.done} total={pr.total} open={open} onClick={() => sub.toggleOpen(t.id)} />
+                        ) : (
+                          canEdit && sub.ready && (
+                            <button type="button" onClick={() => sub.toggleOpen(t.id)} aria-label={`Podpunkty: ${t.title}`} title="Dodaj podpunkty" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-300 hover:bg-stone-100 hover:text-stone-600 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 dark:text-stone-600 dark:hover:bg-white/5">
+                              <ListChecks size={15} />
+                            </button>
+                          )
+                        )}
                         {canEdit && (
                           <button
                             type="button"
@@ -264,6 +291,8 @@ export default function DailyTasksPanel({ onDataChange }) {
                             <Trash2 size={15} />
                           </button>
                         )}
+                      </div>
+                      {open && (subs || canEdit) && <SubtaskList task={t} week={day} subSet={sub.subSet} canToggle={!isFuture && day >= today} canEdit={canEdit && sub.ready} onToggle={(id) => sub.toggleSub(t, id)} onChange={(list) => sub.changeSubs(t, list)} />}
                       </li>
                     );
                   }}

@@ -3,6 +3,9 @@
 // (albo gdy tabel jeszcze nie utworzono) w localStorage `wealth-app-weekly-tasks-v1` (także w kopii zapasowej JSON).
 // Moduł nie zmienia stanu portfela ani tabeli `portfolios`.
 import { getClient } from './cloud.js';
+import { hasSubtasks, normSubtasks, subtasksMissing } from './subtasks.js';
+
+export { hasSubtasks, mainEffect, newSubId, normSubtasks, subDoneSet, subKey, subProgress } from './subtasks.js';
 
 export const LOCAL_KEY = 'wealth-app-weekly-tasks-v1';
 
@@ -75,33 +78,7 @@ export function makeTask({ title, isRecurring, week, subtasks = [] }) {
   return { id: newId(), title: String(title).trim().slice(0, 120), isRecurring: !!isRecurring, weekId: week, archivedWeek: null, sortOrder: Date.now() % 2147483647, createdAt: now, subtasks: normSubtasks(subtasks) };
 }
 
-// ── Podpunkty (checklista w zadaniu) ──
-// task.subtasks: [{ id, title }] (puste – zadanie jak dotąd). Odhaczenia podpunktów: subLogs [{ taskId, weekId,
-// subtaskId, doneAt }] – osobno od logs (wiersz w logs = całe zadanie wykonane, semantyka bez zmian).
-// Zasada: zadanie z podpunktami jest wykonane wtedy i tylko wtedy, gdy odhaczono wszystkie jego podpunkty w tygodniu.
-export const newSubId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-export const normSubtasks = (list) =>
-  (Array.isArray(list) ? list : [])
-    .map((x) => ({ id: String(x?.id || newSubId()).slice(0, 64), title: String(x?.title || '').trim().slice(0, 120) }))
-    .filter((x) => x.title)
-    .slice(0, 50);
-export const hasSubtasks = (task) => Array.isArray(task?.subtasks) && task.subtasks.length > 0;
-export const subKey = (taskId, week, subId) => `${taskId}|${week}|${subId}`;
-export const subDoneSet = (subLogs = []) => new Set(subLogs.map((l) => subKey(l.taskId, l.weekId, l.subtaskId)));
-export function subProgress(task, subSet, week) {
-  const list = hasSubtasks(task) ? task.subtasks : [];
-  const done = list.filter((x) => subSet.has(subKey(task.id, week, x.id))).length;
-  return { done, total: list.length, complete: list.length > 0 && done === list.length };
-}
-// Skutek dla zadania głównego po zmianie stanu podpunktów: 'done' (zapisz wykonanie), 'undone' (cofnij), null (bez zmian)
-export function mainEffect(task, subSet, week, mainDone) {
-  if (!hasSubtasks(task)) return null;
-  const { complete } = subProgress(task, subSet, week);
-  if (complete && !mainDone) return 'done';
-  if (!complete && mainDone) return 'undone';
-  return null;
-}
-
+// Podpunkty (checklista w zadaniu) – wspólne dla zadań dziennych, tygodniowych i miesięcznych: src/lib/subtasks.js
 // ── Zapis lokalny ──
 function readLocal() {
   try {
@@ -164,8 +141,6 @@ export const localStore = {
 export class MissingTablesError extends Error {}
 const fromRow = (r) => ({ id: r.id, title: r.title, isRecurring: r.is_recurring, weekId: r.week_id, archivedWeek: r.archived_week, sortOrder: r.sort_order ?? 0, createdAt: r.created_at, subtasks: normSubtasks(r.subtasks) });
 const TASK_COLS = 'id, title, is_recurring, week_id, archived_week, sort_order, created_at';
-// Brak kolumny / tabeli podpunktów (supabase/weekly_subtasks.sql nieuruchomiony) – zadania działają jak dotąd
-const subtasksMissing = (e) => !!e && (e.code === '42703' || e.code === '42P01' || e.code === 'PGRST205' || e.code === 'PGRST204' || /subtask/i.test(e.message || ''));
 function check(error) {
   if (!error) return;
   // Brak tabel (skrypt SQL nie został uruchomiony): 42P01 (Postgres) / PGRST205 (PostgREST)

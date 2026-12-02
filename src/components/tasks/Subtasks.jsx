@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, Plus, X } from 'lucide-react';
-import { newSubId, subKey } from '../../lib/weeklyTasks.js';
+import { hasSubtasks, mainEffect, newSubId, subDoneSet, subKey, subProgress } from '../../lib/subtasks.js';
 
 // Główny checkbox zadania z podpunktami: stan częściowy jako delikatne wypełnienie (pierścień postępu), bez „ptaszka”
 export function ProgressBox({ done, total, complete, size = 24 }) {
@@ -146,4 +146,55 @@ export function SubtaskDraft({ value, onChange }) {
       />
     </div>
   );
+}
+
+// Logika podpunktów dla panelu zadań (dzienne / miesięczne): okres (dzień / miesiąc), pole okresu w logach ('day' /
+// 'month'), zapis optymistyczny przez run(apply, persist). Twarda zasada: całość wykonana ⇔ wszystkie podpunkty.
+export function useSubtasks({ data, run, store, period, field, doneSet, isPast, isFuture, notify }) {
+  const subSet = useMemo(() => subDoneSet(data.subLogs || []), [data.subLogs]);
+  const [open, setOpen] = useState({});
+  const ready = data.subtasksReady !== false;
+  const isMainDone = (t) => doneSet.has(`${t.id}|${period}`);
+  const mainPatch = (d, task, effect) => {
+    const rest = d.logs.filter((l) => !(l.taskId === task.id && l[field] === period));
+    return effect === 'done' ? [...rest, { taskId: task.id, [field]: period, doneAt: new Date().toISOString() }] : effect === 'undone' ? rest : d.logs;
+  };
+  const toggleSub = (task, subId) => {
+    const done = !subSet.has(subKey(task.id, period, subId));
+    const subLogs = done ? [...(data.subLogs || []), { taskId: task.id, [field]: period, subtaskId: subId, doneAt: new Date().toISOString() }] : (data.subLogs || []).filter((l) => !(l.taskId === task.id && l[field] === period && l.subtaskId === subId));
+    const effect = mainEffect(task, subDoneSet(subLogs), period, isMainDone(task));
+    run(
+      (d) => ({ ...d, subLogs, logs: mainPatch(d, task, effect) }),
+      async () => {
+        await store.setSubDone(task.id, period, subId, done);
+        if (effect) await store.setDone(task.id, period, effect === 'done');
+      },
+    );
+    if (effect === 'done') notify?.(`Zadanie „${task.title}” wykonane – wszystkie podpunkty odhaczone`, 'success');
+  };
+  // Nowy podpunkt w ukończonym zadaniu cofa wykonanie; usunięcie ostatniego brakującego – zalicza
+  const changeSubs = (task, list) => {
+    const next = { ...task, subtasks: list };
+    const effect = list.length && !isPast && !isFuture ? mainEffect(next, subSet, period, isMainDone(task)) : null;
+    run(
+      (d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? next : t)), logs: mainPatch(d, task, effect) }),
+      async () => {
+        await store.setSubtasks(task.id, list);
+        if (effect) await store.setDone(task.id, period, effect === 'done');
+      },
+    );
+  };
+  // Klik w główny checkbox: z podpunktami – rozwija listę (bez zaliczania na skróty); true = obsłużone
+  const clickMain = (task) => {
+    if (!hasSubtasks(task)) return false;
+    const pr = subProgress(task, subSet, period);
+    if (pr.complete && !isMainDone(task) && !isFuture) {
+      run((d) => ({ ...d, logs: mainPatch(d, task, 'done') }), () => store.setDone(task.id, period, true));
+      return true;
+    }
+    setOpen((o) => ({ ...o, [task.id]: !o[task.id] }));
+    return true;
+  };
+  const toggleOpen = (id) => setOpen((o) => ({ ...o, [id]: !o[id] }));
+  return { subSet, ready, open, toggleOpen, toggleSub, changeSubs, clickMain, progress: (t) => subProgress(t, subSet, period) };
 }

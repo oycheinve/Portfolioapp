@@ -100,11 +100,12 @@ export default function PlannerView({ onNavigate }) {
     };
     try {
       if (subId) {
-        const w = tasks?.weekly || {};
+        const w = tasks?.[pin.kind] || {};
+        const field = { daily: 'day', weekly: 'weekId', monthly: 'month' }[pin.kind];
         const task = (w.tasks || []).find((t) => t.id === pin.taskId);
         if (!task) return;
         const subNow = !subDoneSet(w.subLogs || []).has(subKey(task.id, period, subId));
-        const nextLogs = subNow ? [...(w.subLogs || []), { taskId: task.id, weekId: period, subtaskId: subId }] : (w.subLogs || []).filter((l) => !(l.taskId === task.id && l.weekId === period && l.subtaskId === subId));
+        const nextLogs = subNow ? [...(w.subLogs || []), { taskId: task.id, [field]: period, subtaskId: subId }] : (w.subLogs || []).filter((l) => !(l.taskId === task.id && l[field] === period && l.subtaskId === subId));
         const effect = mainEffect(task, subDoneSet(nextLogs), period, done);
         await withStore((st) => st.setSubDone(task.id, period, subId, subNow));
         if (effect) await withStore((st) => st.setDone(task.id, period, effect === 'done'));
@@ -208,11 +209,11 @@ export default function PlannerView({ onNavigate }) {
 function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
   const done = isPinDone(pin, day, tasks);
   const [open, setOpen] = useState(false);
-  // Zadanie tygodniowe z podpunktami: postęp „2/4”, kliknięcie rozwija podpunkty (bez zaliczania całości na skróty)
-  const task = pin.kind === 'weekly' ? (tasks?.weekly?.tasks || []).find((t) => t.id === pin.taskId) : null;
+  // Zadanie z podpunktami (dzienne / tygodniowe / miesięczne): postęp „2/4”, kliknięcie rozwija podpunkty (bez zaliczania na skróty)
+  const task = (tasks?.[pin.kind]?.tasks || []).find((t) => t.id === pin.taskId) || null;
   const subs = task && hasSubtasks(task);
-  const period = subs ? periodFor('weekly', day) : '';
-  const subSet = subs ? subDoneSet(tasks.weekly.subLogs || []) : null;
+  const period = subs ? periodFor(pin.kind, day) : '';
+  const subSet = subs ? subDoneSet(tasks[pin.kind].subLogs || []) : null;
   const pr = subs ? subProgress(task, subSet, period) : null;
   const main = () => (subs && !(pr.complete && !done) ? setOpen((v) => !v) : onToggle(pin, day));
   return (
