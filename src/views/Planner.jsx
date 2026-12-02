@@ -7,6 +7,7 @@ import { loadAllTasks } from '../lib/taskStats.js';
 import { dailyCloudStore, dailyLocalStore, dayId, tasksForDay } from '../lib/dailyTasks.js';
 import { MissingTablesError, cloudStore, hasSubtasks, localStore, mainEffect, subDoneSet, subKey, subProgress, tasksForWeek, weekId } from '../lib/weeklyTasks.js';
 import { ProgressBox, SubtaskBadge, SubtaskList } from '../components/tasks/Subtasks.jsx';
+import { withPeriodSubs } from '../lib/subtasks.js';
 import { monthId, monthlyCloudStore, monthlyLocalStore, tasksForMonth } from '../lib/monthlyTasks.js';
 import { Card, Field, Input, Modal, Segmented, Select } from '../components/ui.jsx';
 
@@ -211,8 +212,8 @@ function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
   const [open, setOpen] = useState(false);
   // Zadanie z podpunktami (dzienne / tygodniowe / miesięczne): postęp „2/4”, kliknięcie rozwija podpunkty (bez zaliczania na skróty)
   const task = (tasks?.[pin.kind]?.tasks || []).find((t) => t.id === pin.taskId) || null;
-  const subs = task && hasSubtasks(task);
-  const period = subs ? periodFor(pin.kind, day) : '';
+  const period = periodFor(pin.kind, day);
+  const subs = task && hasSubtasks(task, period); // cykliczne: tylko podpunkty tego okresu
   const subSet = subs ? subDoneSet(tasks[pin.kind].subLogs || []) : null;
   const pr = subs ? subProgress(task, subSet, period) : null;
   const main = () => (subs && !(pr.complete && !done) ? setOpen((v) => !v) : onToggle(pin, day));
@@ -233,7 +234,7 @@ function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
         </button>
       )}
     </div>
-    {subs && open && <SubtaskList task={task} week={period} subSet={subSet} canToggle canEdit={false} compact onToggle={(id) => onToggle(pin, day, id)} onChange={() => {}} />}
+    {subs && open && <SubtaskList task={withPeriodSubs(task, period)} week={period} subSet={subSet} canToggle canEdit={false} compact onToggle={(id) => onToggle(pin, day, id)} onChange={() => {}} />}
     </li>
   );
 }

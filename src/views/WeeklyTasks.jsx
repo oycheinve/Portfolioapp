@@ -4,6 +4,7 @@ import { useApp } from '../state/AppContext.jsx';
 import { MissingTablesError, hasSubtasks, mainEffect, subDoneSet, subKey, subProgress, archiveWeeks, cloudStore, localStore, logKey, makeTask, markCarryWeek, overdueOneOffs, readCarryWeek, shiftWeek, tasksForWeek, weekId, weekLabel, weekNumber, weekProgress, weekStart } from '../lib/weeklyTasks.js';
 import TaskAccordion from '../components/tasks/TaskAccordion.jsx';
 import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList } from '../components/tasks/Subtasks.jsx';
+import { mergeSubtasks, withPeriodSubs } from '../lib/subtasks.js';
 import { GroupedTaskList, TaskGroupBar, useTaskCategories } from '../components/tasks/TaskGroups.jsx';
 import ScheduledCard, { PlanInput } from '../components/tasks/ScheduledCard.jsx';
 import { dayId } from '../lib/dailyTasks.js';
@@ -281,19 +282,20 @@ function WeeklyTasksPanel({ onDataChange }) {
   };
   // Edycja podpunktów: nowy podpunkt w ukończonym zadaniu cofa wykonanie; usunięcie ostatniego brakującego – zalicza
   const changeSubs = (task, list) => {
-    const next = { ...task, subtasks: list };
+    // list – podpunkty tego tygodnia; cykliczne: podpunkty innych tygodni zostają w archiwum
+    const next = { ...task, subtasks: mergeSubtasks(task, week, list) };
     const effect = list.length && !isPast ? mainEffect(next, subSet, week, doneSet.has(logKey(task.id, week))) : null;
     run(
       (d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? next : t)), logs: mainPatch(d, task, effect) }),
       async () => {
-        await store.setSubtasks(task.id, list);
+        await store.setSubtasks(task.id, next.subtasks);
         if (effect && !isFuture) await store.setDone(task.id, week, effect === 'done');
       },
     );
   };
   const toggle = (task) => {
     // Zadanie z podpunktami: bez „przeskoczenia” całości – checkbox rozwija / zwija listę podpunktów
-    if (hasSubtasks(task)) {
+    if (hasSubtasks(task, week)) {
       const pr = subProgress(task, subSet, week);
       if (pr.complete && !doneSet.has(logKey(task.id, week)) && !isFuture) return run((d) => ({ ...d, logs: mainPatch(d, task, 'done') }), () => store.setDone(task.id, week, true));
       setOpenSubs((o) => ({ ...o, [task.id]: !o[task.id] }));
@@ -309,7 +311,7 @@ function WeeklyTasksPanel({ onDataChange }) {
   const add = (e) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const task = makeTask({ title, isRecurring: recurring === 'RECURRING', week, subtasks: subsReady ? newSubs : [] });
+    const task = makeTask({ title, isRecurring: recurring === 'RECURRING', week, subtasks: subsReady ? newSubs.map((x) => ({ ...x, p: week })) : [] });
     setTitle('');
     setNewSubs([]);
     setFormKey((k) => k + 1);
@@ -424,7 +426,7 @@ function WeeklyTasksPanel({ onDataChange }) {
                   cats={cats}
                   renderItem={(t) => {
                     const done = doneSet.has(logKey(t.id, week));
-                    const subs = hasSubtasks(t);
+                    const subs = hasSubtasks(t, week); // cykliczne: tylko podpunkty tego tygodnia
                     const pr = subs ? subProgress(t, subSet, week) : null;
                     const open = !!openSubs[t.id];
                     return (
@@ -466,7 +468,7 @@ function WeeklyTasksPanel({ onDataChange }) {
                           </button>
                         )}
                       </div>
-                      {open && (subs || canEdit) && <SubtaskList task={t} week={week} subSet={subSet} canToggle={!isFuture && !isPast} canEdit={canEdit && subsReady} onToggle={(id) => toggleSub(t, id)} onChange={(list) => changeSubs(t, list)} />}
+                      {open && (subs || canEdit) && <SubtaskList task={withPeriodSubs(t, week)} week={week} subSet={subSet} canToggle={!isFuture && !isPast} canEdit={canEdit && subsReady} onToggle={(id) => toggleSub(t, id)} onChange={(list) => changeSubs(t, list)} />}
                       </li>
                     );
                   }}

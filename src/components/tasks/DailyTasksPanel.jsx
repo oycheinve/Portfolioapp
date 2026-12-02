@@ -9,7 +9,7 @@ import TaskAccordion from './TaskAccordion.jsx';
 import { GroupedTaskList, TaskGroupBar, useTaskCategories } from './TaskGroups.jsx';
 import ScheduledCard, { PlanInput } from './ScheduledCard.jsx';
 import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList, useSubtasks } from './Subtasks.jsx';
-import { hasSubtasks } from '../../lib/subtasks.js';
+import { hasSubtasks, withPeriodSubs } from '../../lib/subtasks.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const plDays = (n) => (n === 1 ? 'dzień' : 'dni');
@@ -103,7 +103,7 @@ export default function DailyTasksPanel({ onDataChange }) {
     e.preventDefault();
     if (!title.trim()) return;
     if (kind === 'RULE' && !rule) return actions.notify('Nie rozpoznano reguły – np. „co 3 dni”, „co drugi tydzień w środę”, „w dni robocze”', 'warn');
-    const task = makeDailyTask({ title, isRecurring: kind !== 'TODAY', day, subtasks: sub.ready ? newSubs : [] });
+    const task = makeDailyTask({ title, isRecurring: kind !== 'TODAY', day, subtasks: sub.ready ? newSubs.map((x) => ({ ...x, p: day })) : [] });
     setNewSubs([]);
     setFormKey((k) => k + 1);
     if (kind === 'RULE') {
@@ -246,7 +246,7 @@ export default function DailyTasksPanel({ onDataChange }) {
                     const done = doneSet.has(dayKey(t.id, day));
                     const info = t.isRecurring ? habitStreakInfo(t, doneSet, day, rules) : { n: 0, gaps: 0, atRisk: false };
                     const streak = info.n;
-                    const subs = hasSubtasks(t);
+                    const subs = hasSubtasks(t, day); // cykliczne: tylko podpunkty tego dnia
                     const pr = subs ? sub.progress(t) : null;
                     const open = !!sub.open[t.id];
                     return (
@@ -292,7 +292,7 @@ export default function DailyTasksPanel({ onDataChange }) {
                           </button>
                         )}
                       </div>
-                      {open && (subs || canEdit) && <SubtaskList task={t} week={day} subSet={sub.subSet} canToggle={!isFuture && day >= today} canEdit={canEdit && sub.ready} onToggle={(id) => sub.toggleSub(t, id)} onChange={(list) => sub.changeSubs(t, list)} />}
+                      {open && (subs || canEdit) && <SubtaskList task={withPeriodSubs(t, day)} week={day} subSet={sub.subSet} canToggle={!isFuture && day >= today} canEdit={canEdit && sub.ready} onToggle={(id) => sub.toggleSub(t, id)} onChange={(list) => sub.changeSubs(t, list)} />}
                       </li>
                     );
                   }}

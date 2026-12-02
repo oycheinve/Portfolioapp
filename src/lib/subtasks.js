@@ -4,23 +4,60 @@
 // semantyka bez zmian). Zasada: zadanie z podpunktami jest wykonane wtedy i tylko wtedy, gdy w danym okresie
 // odhaczono wszystkie jego podpunkty. SQL: supabase/weekly_subtasks.sql, supabase/daily_monthly_subtasks.sql.
 export const newSubId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+// p – okres, do którego należy podpunkt (tydzień / dzień / miesiąc): w zadaniach cyklicznych podpunkty są tylko
+// w swoim okresie – w nowym tygodniu (dniu, miesiącu) zostaje samo zadanie główne, archiwum pokazuje dawne podpunkty
 export const normSubtasks = (list) =>
   (Array.isArray(list) ? list : [])
-    .map((x) => ({ id: String(x?.id || newSubId()).slice(0, 64), title: String(x?.title || '').trim().slice(0, 120) }))
+    .map((x) => ({ id: String(x?.id || newSubId()).slice(0, 64), title: String(x?.title || '').trim().slice(0, 120), ...(x?.p ? { p: String(x.p).slice(0, 10) } : {}) }))
     .filter((x) => x.title)
-    .slice(0, 50);
-export const hasSubtasks = (task) => Array.isArray(task?.subtasks) && task.subtasks.length > 0;
+    .slice(-50);
+
+// Okres podpunktu bez pola p (zapisanego przed tą zmianą) – z chwili utworzenia zakodowanej w id (s + czas base36)
+const pad = (n) => String(n).padStart(2, '0');
+function isoWeek(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const y = d.getUTCFullYear();
+  return `${y}-W${pad(Math.ceil(((d - Date.UTC(y, 0, 1)) / 86400000 + 1) / 7))}`;
+}
+function periodLike(period, date) {
+  if (/^\d{4}-W\d{2}$/.test(period)) return isoWeek(date);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(period)) return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+}
+const createdAt = (x) => {
+  const n = parseInt(String(x?.id || '').slice(1, 9), 36);
+  return Number.isFinite(n) && n > 1.5e12 && n < 4e12 ? new Date(n) : null;
+};
+const subPeriod = (x, period) => x.p || (createdAt(x) ? periodLike(period, createdAt(x)) : null);
+// Podpunkty widoczne w okresie: cykliczne – tylko z tego okresu; jednorazowe – wszystkie (zadanie żyje w jednym okresie)
+export function subtasksFor(task, period) {
+  const list = Array.isArray(task?.subtasks) ? task.subtasks : [];
+  if (!task?.isRecurring || period === undefined) return list;
+  return list.filter((x) => {
+    const p = subPeriod(x, period);
+    return !p || p === period;
+  });
+}
+export const hasSubtasks = (task, period) => subtasksFor(task, period).length > 0;
+// Zapis listy podpunktów okresu: podpunkty innych okresów zostają (archiwum), nowe dostają okres
+export function mergeSubtasks(task, period, visible) {
+  const others = task?.isRecurring ? (task.subtasks || []).filter((x) => subPeriod(x, period) && subPeriod(x, period) !== period) : [];
+  return normSubtasks([...others, ...visible.map((x) => ({ ...x, p: x.p || period }))]);
+}
+export const withPeriodSubs = (task, period) => ({ ...task, subtasks: subtasksFor(task, period) });
 export const periodOf = (l) => l.weekId ?? l.day ?? l.month ?? l.period;
 export const subKey = (taskId, period, subId) => `${taskId}|${period}|${subId}`;
 export const subDoneSet = (subLogs = []) => new Set(subLogs.map((l) => subKey(l.taskId, periodOf(l), l.subtaskId)));
 export function subProgress(task, subSet, period) {
-  const list = hasSubtasks(task) ? task.subtasks : [];
+  const list = subtasksFor(task, period);
   const done = list.filter((x) => subSet.has(subKey(task.id, period, x.id))).length;
   return { done, total: list.length, complete: list.length > 0 && done === list.length };
 }
 // Skutek dla zadania głównego po zmianie podpunktów: 'done' (zapisz wykonanie), 'undone' (cofnij), null (bez zmian)
 export function mainEffect(task, subSet, period, mainDone) {
-  if (!hasSubtasks(task)) return null;
+  if (!hasSubtasks(task, period)) return null;
   const { complete } = subProgress(task, subSet, period);
   if (complete && !mainDone) return 'done';
   if (!complete && mainDone) return 'undone';

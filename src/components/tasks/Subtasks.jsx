@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, Plus, X } from 'lucide-react';
-import { hasSubtasks, mainEffect, newSubId, subDoneSet, subKey, subProgress } from '../../lib/subtasks.js';
+import { hasSubtasks, mainEffect, mergeSubtasks, newSubId, subDoneSet, subKey, subProgress } from '../../lib/subtasks.js';
 
 // Główny checkbox zadania z podpunktami: stan częściowy jako delikatne wypełnienie (pierścień postępu), bez „ptaszka”
 export function ProgressBox({ done, total, complete, size = 24 }) {
@@ -174,19 +174,20 @@ export function useSubtasks({ data, run, store, period, field, doneSet, isPast, 
   };
   // Nowy podpunkt w ukończonym zadaniu cofa wykonanie; usunięcie ostatniego brakującego – zalicza
   const changeSubs = (task, list) => {
-    const next = { ...task, subtasks: list };
+    // list – podpunkty tego okresu; podpunkty innych okresów (archiwum) zostają w zadaniu
+    const next = { ...task, subtasks: mergeSubtasks(task, period, list) };
     const effect = list.length && !isPast && !isFuture ? mainEffect(next, subSet, period, isMainDone(task)) : null;
     run(
       (d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? next : t)), logs: mainPatch(d, task, effect) }),
       async () => {
-        await store.setSubtasks(task.id, list);
+        await store.setSubtasks(task.id, next.subtasks);
         if (effect) await store.setDone(task.id, period, effect === 'done');
       },
     );
   };
   // Klik w główny checkbox: z podpunktami – rozwija listę (bez zaliczania na skróty); true = obsłużone
   const clickMain = (task) => {
-    if (!hasSubtasks(task)) return false;
+    if (!hasSubtasks(task, period)) return false;
     const pr = subProgress(task, subSet, period);
     if (pr.complete && !isMainDone(task) && !isFuture) {
       run((d) => ({ ...d, logs: mainPatch(d, task, 'done') }), () => store.setDone(task.id, period, true));

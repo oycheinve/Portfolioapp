@@ -9,7 +9,7 @@ import TaskAccordion from './TaskAccordion.jsx';
 import { GroupedTaskList, TaskGroupBar, useTaskCategories } from './TaskGroups.jsx';
 import ScheduledCard, { PlanInput } from './ScheduledCard.jsx';
 import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList, useSubtasks } from './Subtasks.jsx';
-import { hasSubtasks } from '../../lib/subtasks.js';
+import { hasSubtasks, withPeriodSubs } from '../../lib/subtasks.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const plDays = (n) => (n === 1 ? 'dzień' : 'dni');
@@ -126,7 +126,7 @@ export default function MonthlyTasksPanel({ onDataChange }) {
     e.preventDefault();
     if (!title.trim()) return;
     const target = withTarget && progressReady ? Number(String(goal.target).replace(',', '.')) : null;
-    const task = makeMonthlyTask({ title, isRecurring: kind === 'HABIT', month, target, unit: goal.unit, step: Number(String(goal.step).replace(',', '.')) || 1, subtasks: sub.ready && !target ? newSubs : [] });
+    const task = makeMonthlyTask({ title, isRecurring: kind === 'HABIT', month, target, unit: goal.unit, step: Number(String(goal.step).replace(',', '.')) || 1, subtasks: sub.ready && !target ? newSubs.map((x) => ({ ...x, p: month })) : [] });
     setNewSubs([]);
     setFormKey((k) => k + 1);
     setTitle('');
@@ -301,7 +301,7 @@ export default function MonthlyTasksPanel({ onDataChange }) {
                     const target = hasTarget(t) ? Number(t.target) : null;
                     const value = progressMap.get(monthKey(t.id, month)) || (target && done ? target : 0);
                     const share = target ? Math.min(1, value / target) : 0;
-                    const subs = !target && hasSubtasks(t);
+                    const subs = !target && hasSubtasks(t, month); // cykliczne: tylko podpunkty tego miesiąca
                     const pr = subs ? sub.progress(t) : null;
                     const open = !!sub.open[t.id];
                     return (
@@ -407,7 +407,7 @@ export default function MonthlyTasksPanel({ onDataChange }) {
                             </button>
                           </div>
                         )}
-                        {open && !target && (subs || canEdit) && <SubtaskList task={t} week={month} subSet={sub.subSet} canToggle={!isFuture && month >= current} canEdit={canEdit && sub.ready} onToggle={(id) => sub.toggleSub(t, id)} onChange={(list) => sub.changeSubs(t, list)} />}
+                        {open && !target && (subs || canEdit) && <SubtaskList task={withPeriodSubs(t, month)} week={month} subSet={sub.subSet} canToggle={!isFuture && month >= current} canEdit={canEdit && sub.ready} onToggle={(id) => sub.toggleSub(t, id)} onChange={(list) => sub.changeSubs(t, list)} />}
                       </li>
                     );
                   }}
