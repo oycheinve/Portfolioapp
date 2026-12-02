@@ -104,7 +104,7 @@ function financeBlock(events, profile, today, foodName) {
 
 // ── Ręczne notatki wydatków (bez paragonu) – co faktycznie kupiono ──
 const WDAY = ['pn', 'wt', 'śr', 'cz', 'pt', 'sb', 'nd'];
-const STOP = new Set([...KNOWN_SHOPS, 'oraz', 'dla', 'zakupy', 'zakup', 'obiad', 'kolacja', 'sniadanie', 'paragon', 'cos', 'troche', 'jakies', 'inne', 'rzeczy', 'pln', 'szt']);
+const STOP = new Set([...KNOWN_SHOPS, 'mail', 'numer', 'konto', 'telefon', 'oraz', 'dla', 'zakupy', 'zakup', 'obiad', 'kolacja', 'sniadanie', 'paragon', 'cos', 'troche', 'jakies', 'inne', 'rzeczy', 'pln', 'szt']);
 const noteFold = (t) => String(t || '').toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 // Opis zachcianki: impulse_note, a bez kolumny – nazwa pozycji oznaczonej jako zachcianka (wpis „Częściowo”)
 const impulseTextOf = (e) => e.impulseNote || (e.items || []).find((it) => it.isImpulse && it.name && it.name !== e.note)?.name || '';
@@ -116,7 +116,7 @@ export function manualNotesDigest(events, limit = 850) {
   let len = 0;
   for (const e of pool) {
     const imp = impulseTextOf(e);
-    const line = `${WDAY[dowOf(e.date)]} | ${clip(e.category, 20) || '—'} | ${r0(e.amount)} zł${e.impulse > 0 ? ` (zachcianka ${r0(e.impulse)} zł${imp ? `: ${clip(imp, 40)}` : ''})` : ''} | ${clip(e.note, 70)}`;
+    const line = scrubText(`${WDAY[dowOf(e.date)]} | ${clip(e.category, 20) || '—'} | ${r0(e.amount)} zł${e.impulse > 0 ? ` (zachcianka ${r0(e.impulse)} zł${imp ? `: ${clip(imp, 40)}` : ''})` : ''} | ${clip(e.note, 70)}`);
     if (len + line.length + 1 > limit) break;
     lines.push(line);
     len += line.length + 1;
@@ -128,7 +128,8 @@ export function noteWords(events, { monThuOnly = false, impulseOnly = false, top
   const counts = {};
   for (const e of events) {
     if (e.kind === 'receipt' || (monThuOnly && dowOf(e.date) > 3) || (impulseOnly && !(e.impulse > 0))) continue;
-    const text = impulseOnly ? impulseTextOf(e) || e.note : `${e.note} ${impulseTextOf(e)}`;
+    // anonimizacja PRZED podziałem na słowa (e-mail / numer rozbity na słowa ominąłby filtr)
+    const text = scrubText(impulseOnly ? impulseTextOf(e) || e.note : `${e.note} ${impulseTextOf(e)}`);
     const seen = new Set();
     for (const w of noteFold(text).split(/[^a-z0-9]+/)) {
       if (w.length < 3 || /^\d+$/.test(w) || STOP.has(w) || seen.has(w)) continue;
