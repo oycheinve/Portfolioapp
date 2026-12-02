@@ -14,7 +14,7 @@ npm run preview  # podgląd buildu (również z proxy /api/yahoo)
 ## Etap 1 – zakres
 
 - Szkielet: motyw jasny/ciemny/systemowy, nawigacja boczna (desktop) i dolna (mobile).
-- **Pulpit (Majątek)**: Majątek Całkowity (bezpieczne vs rynkowe vs inne, podział na klasy, historia; rozbicie **Net Worth / Wpłaty netto / Wynik All-Time (zł i %)** – wszystkie konta: maklerskie, IKE / IKZE, oszczędnościowe – tylko z wypłaconymi odsetkami, obligacje skarbowe, a także PPK oraz surowce i krypto; nieruchomości tylko w Net Worth), Statystyki i Prawdziwy Zysk (Całość/YTD/1M, filtr konta, TWR, CAGR, ważony TER, limity IKE/IKZE + kalkulator zwrotu PIT z IKZE), Mapa Cieplna Dnia, Notowania z przelicznikiem walut.
+- **Pulpit (Majątek)**: Majątek Całkowity (bezpieczne vs rynkowe vs inne, podział na klasy, historia; konto oszczędnościowe liczone tylko z wypłaconymi odsetkami), Statystyki i Prawdziwy Zysk (Całość/YTD/1M, filtr konta, TWR, CAGR, ważony TER, limity IKE/IKZE + kalkulator zwrotu PIT z IKZE), Mapa Cieplna Dnia, Notowania z przelicznikiem walut.
 - **Rejestr Wpłat/Wypłat**: filtrowanie, dodawanie/edycja/usuwanie, ostrzeżenia o limitach i dostępnej gotówce.
 - **Konta i ustawienia**: konta, podatki i limity, źródła notowań, nieruchomości/inne aktywa, eksport/import JSON.
 

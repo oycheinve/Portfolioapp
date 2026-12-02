@@ -3,7 +3,7 @@ import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContaine
 import { Building2, Landmark, ShieldCheck, TrendingUp } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { assetClassColor, chartChrome, seriesColor } from '../../lib/colors.js';
-import { formatAxisPLN, formatDate, formatPLN, formatPercent, signClass } from '../../lib/format.js';
+import { formatAxisPLN, formatDate, formatPLN, formatPercent } from '../../lib/format.js';
 import { ChartTooltip, Segmented } from '../ui.jsx';
 import { isoDay, netFlows, otherAssetsValue } from '../../lib/engine.js';
 import { alternativesValue } from '../../lib/alternatives.js';
@@ -186,22 +186,6 @@ export default function NetWorthPanel({ valuation, compact = false }) {
             </div>
           </div>
 
-          {/* Wartość, wpłaty netto i czysty wynik All-Time (wszystkie konta, PPK, surowce i krypto) */}
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3 sm:gap-2" aria-label="Majątek, wpłaty netto i wynik All-Time">
-            <SumTile label="Net Worth" value={formatPLN(netWorth, { compact: true })} sub="wszystkie aktywa" />
-            <SumTile label="Wpłaty netto" value={formatPLN(nw.contributions, { compact: true })} sub="wpłaty − wypłaty" />
-            <SumTile
-              label="Wynik All-Time"
-              value={`${nw.profit >= 0 ? '+' : ''}${formatPLN(nw.profit, { compact: true })}`}
-              sub={nw.profitPct === null ? '—' : formatPercent(nw.profitPct, { digits: 1, sign: true })}
-              tone={signClass(nw.profit)}
-              title={nw.parts.map((p) => `${p.label}: ${formatPLN(p.value - p.contrib)}`).join(' · ')}
-            />
-          </div>
-          <p className="-mt-3 text-[11px] text-stone-500 dark:text-stone-400">
-            Wynik = wartość − wpłaty netto ({nw.parts.map((p) => p.label).join(', ')}){other.realValue !== 0 ? '; nieruchomości tylko w Net Worth' : ''}.{nw.accrued > 0.005 ? ` Odsetki narosłe na koncie oszczędnościowym (${formatPLN(nw.accrued)}) doliczymy po wypłacie.` : ''}
-          </p>
-
           {/* Bezpieczne vs rynkowe */}
           <div className="space-y-2">
             <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full" aria-label="Podział majątku: bezpieczne, rynkowe, inne">
@@ -289,20 +273,6 @@ export default function NetWorthPanel({ valuation, compact = false }) {
         )}
       </div>
     </section>
-  );
-}
-
-function SumTile({ label, value, sub, tone = '', title }) {
-  return (
-    // Telefon: wiersz (etykieta – wartość); od sm: kafelek
-    <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-stone-100 bg-stone-50 px-3 py-2 sm:block sm:px-2.5 dark:border-white/5 dark:bg-white/[0.03]" title={title}>
-      <div className="min-w-0">
-        <div className="truncate text-[11px] text-stone-500 dark:text-stone-400">{label}</div>
-        <div className={`truncate text-[11px] tabular sm:hidden ${tone || 'text-stone-500 dark:text-stone-400'}`}>{sub}</div>
-      </div>
-      <div className={`shrink-0 text-base font-semibold tabular sm:truncate ${tone}`}>{value}</div>
-      <div className={`hidden truncate text-[11px] tabular sm:block ${tone || 'text-stone-500 dark:text-stone-400'}`}>{sub}</div>
-    </div>
   );
 }
 
