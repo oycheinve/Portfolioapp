@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarRange, Check, ChevronLeft, ChevronRight, Clock, Loader2, Pin, Plus, X } from 'lucide-react';
+import { CalendarRange, Check, ChevronLeft, ChevronRight, Clock, Loader2, Pin, PinOff, Plus, X } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { useOwner } from '../lib/owner.js';
 import { DOW, EMPTY_PLANNER, PARTS, PIN_MODES, REPEATS, addDays, blocksForDay, dowOf, isPinDone, loadPlanner, mondayOf, newId, periodFor, pinsForDay, savePlanner, weekLetter } from '../lib/planner.js';
@@ -49,7 +49,7 @@ export default function PlannerView({ onNavigate }) {
   };
   const today = dayId();
   const [anchor, setAnchor] = useState(today);
-  const [editor, setEditor] = useState(null); // { type: 'block' | 'pin', day }
+  const [editor, setEditor] = useState(null); // { type: 'block' | 'pin', day, pin? (edycja wpięcia) }
 
   const reloadTasks = useCallback(() => loadAllTasks(userId).then(setTasks).catch(() => setTasks({})), [userId]);
   useEffect(() => {
@@ -86,6 +86,9 @@ export default function PlannerView({ onNavigate }) {
       setError(e.message);
     }
   };
+  // Odpięcie usuwa tylko wpięcie z Planera – zadanie i jego odhaczenia w Zadaniach zostają
+  const removePin = (id) => persist({ ...planner, pins: planner.pins.filter((p) => p.id !== id) });
+  const editPin = (pin, day) => setEditor({ type: 'pin', day, pin });
   const step = view === 'DAY' ? 1 : view === 'DAY3' ? 3 : 7;
   // subId – odhaczenie podpunktu zadania tygodniowego (całość zalicza się po ostatnim podpunkcie, cofa po odznaczeniu)
   const toggle = async (pin, day, subId = null) => {
@@ -171,7 +174,7 @@ export default function PlannerView({ onNavigate }) {
       {view === 'WEEK' ? (
         <div className="space-y-1.5" aria-label="Cały tydzień">
           {days.map((d) => (
-            <WeekRow key={d} day={d} today={today} planner={planner} tasks={tasks} onToggle={toggle} onOpen={() => (setAnchor(d), setView('DAY'))} />
+            <WeekRow key={d} day={d} today={today} planner={planner} tasks={tasks} onToggle={toggle} onRemovePin={removePin} onEditPin={editPin} onOpen={() => (setAnchor(d), setView('DAY'))} />
           ))}
         </div>
       ) : (
@@ -186,7 +189,8 @@ export default function PlannerView({ onNavigate }) {
               tasks={tasks}
               onToggle={toggle}
               onRemoveBlock={(id) => persist({ ...planner, blocks: planner.blocks.filter((b) => b.id !== id) })}
-              onRemovePin={(id) => persist({ ...planner, pins: planner.pins.filter((p) => p.id !== id) })}
+              onRemovePin={removePin}
+              onEditPin={editPin}
             />
           ))}
         </div>
@@ -202,12 +206,22 @@ export default function PlannerView({ onNavigate }) {
       </Card>
 
       {editor?.type === 'block' && <BlockEditor day={editor.day} onClose={() => setEditor(null)} onSave={(b) => (persist({ ...planner, blocks: [...planner.blocks, b] }), setEditor(null))} />}
-      {editor?.type === 'pin' && <PinEditor day={editor.day} tasks={tasks} onClose={() => setEditor(null)} onSave={(p) => (persist({ ...planner, pins: [...planner.pins, p] }), setEditor(null))} />}
+      {editor?.type === 'pin' && (
+        <PinEditor
+          key={editor.pin?.id || 'new'}
+          day={editor.day}
+          tasks={tasks}
+          initial={editor.pin}
+          onClose={() => setEditor(null)}
+          onRemove={editor.pin ? () => (removePin(editor.pin.id), setEditor(null)) : null}
+          onSave={(p) => (persist({ ...planner, pins: editor.pin ? planner.pins.map((x) => (x.id === p.id ? p : x)) : [...planner.pins, p] }), setEditor(null))}
+        />
+      )}
     </div>
   );
 }
 
-function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
+function PinRow({ pin, day, tasks, onToggle, onRemove, onEdit, compact }) {
   const done = isPinDone(pin, day, tasks);
   const [open, setOpen] = useState(false);
   // Zadanie z podpunktami (dzienne / tygodniowe / miesięczne): postęp „2/4”, kliknięcie rozwija podpunkty (bez zaliczania na skróty)
@@ -223,14 +237,15 @@ function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
       <button type="button" onClick={main} aria-pressed={done} aria-label={`${subs ? 'Podpunkty' : done ? 'Cofnij' : 'Odhacz'}: ${pin.title}`} className={subs ? 'mt-0.5 shrink-0' : `mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border ${done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 dark:border-white/20'}`}>
         {subs ? <ProgressBox done={pr.done} total={pr.total} complete={done} size={20} /> : done && <Check size={12} />}
       </button>
-      <span className={`min-w-0 flex-1 ${compact ? 'text-[11px]' : 'text-sm'} ${done ? 'text-stone-400 line-through' : ''}`}>
+      {/* Klik w nazwę – edycja wpięcia (dzień, rodzaj, pora) lub odpięcie */}
+      <button type="button" onClick={onEdit ? () => onEdit(pin, day) : undefined} disabled={!onEdit} aria-label={`Edytuj wpięcie: ${pin.title}`} className={`min-w-0 flex-1 break-words text-left disabled:cursor-default ${compact ? 'text-[11px]' : 'text-sm'} ${done ? 'text-stone-400 line-through' : ''}`}>
         {pin.title}
         {!compact && <span className="ml-1 text-[10px] text-stone-400">{PIN_MODES.find((m) => m.id === pin.mode)?.label.toLowerCase()}{pin.mode === 'variable' && pin.dows?.length > 1 ? ` (${pin.dows.map((d) => DOW[d]).join('/')}${pin.repeat === 'weekA' ? ', tydz. A' : pin.repeat === 'weekB' ? ', tydz. B' : ''})` : ''} · {KIND_LABEL[pin.kind]}</span>}
-      </span>
+      </button>
       {subs && <SubtaskBadge done={pr.done} total={pr.total} open={open} onClick={() => setOpen((v) => !v)} />}
       {onRemove && (
-        <button type="button" onClick={() => onRemove(pin.id)} className="shrink-0 text-stone-300 hover:text-red-600" aria-label={`Odepnij: ${pin.title}`}>
-          <X size={12} />
+        <button type="button" onClick={() => onRemove(pin.id)} className="-my-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-stone-400 hover:text-red-600 dark:text-stone-500" aria-label={`Odepnij: ${pin.title}`} title="Odepnij">
+          <X size={13} />
         </button>
       )}
     </div>
@@ -239,7 +254,7 @@ function PinRow({ pin, day, tasks, onToggle, onRemove, compact }) {
   );
 }
 
-function DayColumn({ day, today, compact, planner, tasks, onToggle, onRemoveBlock, onRemovePin }) {
+function DayColumn({ day, today, compact, planner, tasks, onToggle, onRemoveBlock, onRemovePin, onEditPin }) {
   const blocks = blocksForDay(planner, day);
   const pins = pinsForDay(planner, day);
   const groups = [...PARTS, { id: '', label: 'W ciągu dnia' }].map((p) => ({ ...p, pins: pins.filter((x) => (x.part || '') === p.id) })).filter((g) => g.pins.length);
@@ -269,7 +284,7 @@ function DayColumn({ day, today, compact, planner, tasks, onToggle, onRemoveBloc
           <div className="text-[10px] font-semibold tracking-wide text-stone-400 uppercase">{g.label}</div>
           <ul className="mt-0.5 space-y-1">
             {g.pins.map((p) => (
-              <PinRow key={p.id} pin={p} day={day} tasks={tasks} onToggle={onToggle} onRemove={onRemovePin} compact={compact} />
+              <PinRow key={p.id} pin={p} day={day} tasks={tasks} onToggle={onToggle} onRemove={onRemovePin} onEdit={onEditPin} compact={compact} />
             ))}
           </ul>
         </div>
@@ -279,7 +294,7 @@ function DayColumn({ day, today, compact, planner, tasks, onToggle, onRemoveBloc
   );
 }
 
-function WeekRow({ day, today, planner, tasks, onToggle, onOpen }) {
+function WeekRow({ day, today, planner, tasks, onToggle, onRemovePin, onEditPin, onOpen }) {
   const blocks = blocksForDay(planner, day);
   const pins = pinsForDay(planner, day);
   const done = pins.filter((p) => isPinDone(p, day, tasks)).length;
@@ -293,7 +308,7 @@ function WeekRow({ day, today, planner, tasks, onToggle, onOpen }) {
         {pins.length > 0 && (
           <ul className="space-y-0.5">
             {pins.map((p) => (
-              <PinRow key={p.id} pin={p} day={day} tasks={tasks} onToggle={onToggle} compact />
+              <PinRow key={p.id} pin={p} day={day} tasks={tasks} onToggle={onToggle} onRemove={onRemovePin} onEdit={onEditPin} compact />
             ))}
           </ul>
         )}
@@ -357,7 +372,8 @@ function BlockEditor({ day, onClose, onSave }) {
   );
 }
 
-function PinEditor({ day, tasks, onClose, onSave }) {
+// initial – edycja istniejącego wpięcia (ten sam id; „Odepnij” w stopce)
+function PinEditor({ day, tasks, initial = null, onClose, onSave, onRemove = null }) {
   // Zadania aktywne w bieżącym okresie (dzienne – nawyki i dzisiejsze, tygodniowe – ten tydzień, miesięczne – ten miesiąc)
   const options = useMemo(() => {
     const out = [];
@@ -365,32 +381,47 @@ function PinEditor({ day, tasks, onClose, onSave }) {
     for (const t of d) out.push({ kind: 'daily', id: t.id, title: t.title });
     for (const t of tasks?.weekly?.tasks ? tasksForWeek(tasks.weekly.tasks, weekId()) : []) out.push({ kind: 'weekly', id: t.id, title: t.title });
     for (const t of tasks?.monthly?.tasks ? tasksForMonth(tasks.monthly.tasks, monthId()) : []) out.push({ kind: 'monthly', id: t.id, title: t.title });
+    // Edycja: zadanie spoza bieżącego okresu nadal do wyboru
+    if (initial && !out.some((o) => o.kind === initial.kind && o.id === initial.taskId)) out.push({ kind: initial.kind, id: initial.taskId, title: initial.title });
     return out;
-  }, [tasks]);
-  const [f, setF] = useState({ key: '', dow: dowOf(day), dows: [dowOf(day)], repeat: 'weekly', part: '', mode: 'fixed' });
+  }, [tasks, initial]);
+  const [f, setF] = useState(() =>
+    initial
+      ? { key: `${initial.kind}|${initial.taskId}`, dow: initial.dow ?? dowOf(day), dows: initial.dows?.length ? initial.dows : [initial.dow ?? dowOf(day)], repeat: initial.repeat || 'weekly', part: initial.part || '', mode: initial.mode || 'fixed' }
+      : { key: '', dow: dowOf(day), dows: [dowOf(day)], repeat: 'weekly', part: '', mode: 'fixed' },
+  );
   const sel = options.find((o) => `${o.kind}|${o.id}` === f.key);
   const variable = f.mode === 'variable';
   const toggleDow = (i) => setF((x) => ({ ...x, dows: x.dows.includes(i) ? x.dows.filter((d) => d !== i) : [...x.dows, i].sort() }));
   const ok = sel && (!variable || f.dows.length > 0);
   const pin = () => ({
-    id: newId('p'),
+    id: initial?.id || newId('p'),
     kind: sel.kind,
     taskId: sel.id,
     title: sel.title,
     part: f.part,
     mode: f.mode,
     ...(variable ? { dow: f.dows[0], dows: f.dows, repeat: f.repeat } : { dow: Number(f.dow) }),
-    ...(f.mode === 'once' ? { week: mondayOf(day) } : {}),
+    ...(f.mode === 'once' ? { week: initial?.mode === 'once' && initial.week ? initial.week : mondayOf(day) } : {}),
   });
   return (
     <Modal
       open
       onClose={onClose}
-      title="Wepnij zadanie w dzień"
+      title={initial ? 'Edytuj wpięcie' : 'Wepnij zadanie w dzień'}
       footer={
-        <button type="button" disabled={!ok} onClick={() => onSave(pin())} className="h-10 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950">
-          Wepnij
-        </button>
+        <div className="flex w-full items-center justify-between gap-2">
+          {onRemove ? (
+            <button type="button" onClick={onRemove} className="inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10">
+              <PinOff size={15} /> Odepnij
+            </button>
+          ) : (
+            <span />
+          )}
+          <button type="button" disabled={!ok} onClick={() => onSave(pin())} className="h-10 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950">
+            {initial ? 'Zapisz' : 'Wepnij'}
+          </button>
+        </div>
       }
     >
       <div className="grid gap-3 sm:grid-cols-2">
