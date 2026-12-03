@@ -3,7 +3,7 @@
 // aplikacji i zapisuje wynik (tabela ai_jobs). Gdy odpowiedź dotrze od razu – zadanie jest potwierdzane i usuwane;
 // gdy aplikację zamknięto wcześniej – przy następnym otwarciu `resumeAiJobs` odbiera wynik i przekazuje go dalej:
 // paragon → kolejka `fintrack-pending-receipts` (Budżet otwiera ekran weryfikacji), analiza → zapis w Analityku.
-import { ackAiJob, fetchAiJob, requestReceipt } from './newsAi.js';
+import { ackAiJob, fetchAiJob, requestReceipt, storeSummary } from './newsAi.js';
 import { recordAiUsage } from './aiUsage.js';
 import { trackTask } from './bgTasks.js';
 
@@ -100,6 +100,7 @@ export function takePendingReceipt() {
   return list[0];
 }
 
+const JOB_LABEL = { receipt: 'Odczyt paragonu', earnings: 'Analiza wyników', digest: 'Podsumowanie newsów' };
 let resuming = false;
 // Odbiór wyników zadań z poprzednich sesji. handlers: { notify(text, kind), earnings(result) }
 export async function resumeAiJobs(handlers = {}) {
@@ -127,13 +128,15 @@ export async function resumeAiJobs(handlers = {}) {
           handlers.openBudget?.();
         } else if (job.mode === 'earnings' && r.result.analysis) {
           handlers.earnings?.(r.result);
+        } else if (job.mode === 'digest' && storeSummary(job.meta?.key, r.result)) {
+          handlers.notify?.('📰 Podsumowanie newsów dokończone w tle – Newsy', 'success');
         }
         ackAiJob(job.id);
       } else if (r.status === 'error') {
-        handlers.notify?.(`${job.mode === 'receipt' ? 'Paragon' : 'Analityk wyników'} (w tle): ${r.result?.error || 'nie udało się'}`, 'warn');
+        handlers.notify?.(`${JOB_LABEL[job.mode] || 'Zadanie AI'} (w tle): ${r.result?.error || 'nie udało się'}`, 'warn');
         ackAiJob(job.id);
       } else if (r.status === 'pending') {
-        handlers.notify?.(`${job.mode === 'receipt' ? 'Odczyt paragonu' : 'Analiza wyników'} w tle nie została dokończona – spróbuj ponownie`, 'warn');
+        handlers.notify?.(`${JOB_LABEL[job.mode] || 'Zadanie AI'} – w tle nie udało się dokończyć, spróbuj ponownie`, 'warn');
         ackAiJob(job.id);
       }
       // 'unknown' (brak tabeli ai_jobs / zadanie nie dotarło do serwera) – po cichu usunięte

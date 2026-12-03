@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, RefreshCw, Sparkles } from 'lucide-react';
-import { cachedSummary, requestSummary } from '../../lib/newsAi.js';
+import { cachedSummary, pendingSummary, requestSummary, watchSummary } from '../../lib/newsAi.js';
 
 const SENTIMENT = {
   pozytywny: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
@@ -129,7 +129,7 @@ export function SummaryBody({ value }) {
 export default function AiSummary({ cacheKey, payload, loadingText = 'AI analizuje artykuł…', autoLoad = false, allowRefresh = false, className = '' }) {
   const [state, setState] = useState(() => {
     const hit = cachedSummary(cacheKey);
-    return hit ? { status: 'done', value: hit } : { status: 'idle' };
+    return hit ? { status: 'done', value: hit } : pendingSummary(cacheKey) ? { status: 'loading' } : { status: 'idle' };
   });
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
@@ -143,10 +143,13 @@ export default function AiSummary({ cacheKey, payload, loadingText = 'AI analizu
     }
   };
   useEffect(() => {
+    const unwatch = watchSummary(cacheKey);
     const hit = cachedSummary(cacheKey);
+    // Zapytanie rozpoczęte przed zmianą zakładki – dołączenie do niego (bez nowego zapytania)
     if (hit) setState({ status: 'done', value: hit });
-    else if (autoLoad) run();
+    else if (autoLoad || pendingSummary(cacheKey)) run();
     else setState({ status: 'idle' });
+    return unwatch;
   }, [cacheKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (

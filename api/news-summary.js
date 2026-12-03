@@ -320,7 +320,7 @@ async function authorize(req) {
 // czeka w bazie; aplikacja odbiera go przy następnym otwarciu (GET ?job=…) i potwierdza (mode 'job-ack' – usunięcie).
 // Gdy klient rozłączył się przed odpowiedzią – dodatkowo powiadomienie push (jeśli skonfigurowane). Brak tabeli /
 // klucza service_role – zadania po cichu wyłączone (działanie jak dotąd).
-const JOB_MODES = new Set(['receipt', 'earnings']);
+const JOB_MODES = new Set(['receipt', 'earnings', 'digest']);
 const JOB_ID = /^[a-zA-Z0-9-]{8,64}$/;
 const jobsClient = () => (supabaseUrl() && supabaseServiceKey() ? createClient(supabaseUrl(), supabaseServiceKey(), { auth: { persistSession: false, autoRefreshToken: false } }) : null);
 
@@ -384,7 +384,9 @@ async function jobPush(sb, userId, mode, result) {
   const r = result?.receipt;
   const a = result?.analysis;
   const msg =
-    mode === 'receipt'
+    mode === 'digest'
+      ? { title: 'FinTrack 📊', body: '📰 Podsumowanie newsów gotowe – otwórz aplikację, aby je przeczytać.', url: '/#/news', tag: 'ai-job-digest' }
+      : mode === 'receipt'
       ? { title: 'FinTrack 📊', body: `🧾 Paragon odczytany${r?.shop ? ` (${r.shop}${Number(r.total) > 0 ? `, ${Number(r.total).toFixed(2).replace('.', ',')} zł` : ''})` : ''} – otwórz aplikację, aby go zatwierdzić.`, url: '/#/budget', tag: 'ai-job-receipt' }
       : { title: 'FinTrack 📊', body: `📊 Analiza wyników gotowa${a?.company ? `: ${a.company} ${a.quarter || ''}` : ''} – otwórz aplikację, aby ją zobaczyć.`, url: '/#/portfolio', tag: 'ai-job-earnings' };
   for (const sub of subs || []) {

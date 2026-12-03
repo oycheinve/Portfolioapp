@@ -10,7 +10,7 @@ import { ownerApi, refreshOwner, useOwner } from '../lib/owner.js';
 import { flushOwnerQueue, scheduleBudgetSnapshot } from '../lib/ownerTracking.js';
 import { BUDGET_KEY } from '../lib/budget.js';
 import { purgeRetiredPrefs } from '../lib/prefsMerge.js';
-import { runningTasks, subscribeTasks } from '../lib/bgTasks.js';
+import { runningTasks, setTaskNotifier, subscribeTasks } from '../lib/bgTasks.js';
 
 // mobile: true = zakładka w dolnym pasku na telefonie; pozostałe w arkuszu „Więcej”
 // hidden: true = tymczasowo ukryta we wszystkich menu (widok i adres #/… nadal działają, kod bez zmian)
@@ -201,6 +201,7 @@ export function Layout({ view, onNavigate, children }) {
     import('../lib/aiUsage.js')
       .then((m) => m.setUsageNotifier(actions.notify))
       .catch(() => {});
+    setTaskNotifier(actions.notify);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Zadania AI w tle (paragon, analiza wyników) dokończone przez serwer po zamknięciu aplikacji – odbiór przy starcie,
   // po powrocie do aplikacji i co 15 s, dopóki są otwarte zadania (zob. src/lib/aiJobs.js)

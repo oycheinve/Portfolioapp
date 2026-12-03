@@ -3,6 +3,7 @@
 // nie trafia do kopii zapasowej ani synchronizacji ustawień.
 import { recordAiUsage } from './aiUsage.js';
 import { getClient } from './cloud.js';
+import { notifyTask, trackTask } from './bgTasks.js';
 
 const CACHE_KEY = 'fintrack-news-ai-v1';
 const CACHE_LIMIT = 80;
@@ -60,9 +61,47 @@ export function requestSummary(key, payload, { force = false } = {}) {
     if (hit) return Promise.resolve(hit);
   }
   if (inflight.has(key)) return inflight.get(key);
-  const p = fetchSummary(key, payload).finally(() => inflight.delete(key));
+  // Działa niezależnie od ekranu: wynik trafia do pamięci podsumowań (po powrocie do Newsów jest od razu), w nagłówku
+  // wskaźnik „AI”; podsumowanie dnia – także zadanie na serwerze (zamknięcie aplikacji) i komunikat, gdy nikt nie patrzy
+  const digest = payload?.mode === 'digest';
+  const done = trackTask('summary', digest ? 'Podsumowanie newsów' : 'Podsumowanie artykułu');
+  const p = (digest ? digestJob(key, payload) : fetchSummary(key, payload))
+    .then((v) => {
+      if (digest && !watchers.get(key)) notifyTask('📰 Podsumowanie newsów gotowe – Newsy', 'success');
+      return v;
+    })
+    .finally(() => {
+      inflight.delete(key);
+      done();
+    });
   inflight.set(key, p);
   return p;
+}
+// Trwające zapytanie (komponent zamontowany ponownie po zmianie zakładki dołącza do niego)
+export const pendingSummary = (key) => inflight.get(key) || null;
+// Ekrany wyświetlające dane podsumowanie
+const watchers = new Map();
+export function watchSummary(key) {
+  watchers.set(key, (watchers.get(key) || 0) + 1);
+  return () => watchers.set(key, Math.max(0, (watchers.get(key) || 1) - 1));
+}
+async function digestJob(key, payload) {
+  const jobs = await import('./aiJobs.js');
+  const jobId = jobs.beginJob('digest', { key });
+  try {
+    const v = await fetchSummary(key, { ...payload, jobId });
+    jobs.endJob(jobId);
+    return v;
+  } catch (e) {
+    jobs.endJob(jobId, { keep: jobs.isNetworkDrop(e) });
+    throw e;
+  }
+}
+// Wynik podsumowania dokończonego przez serwer po zamknięciu aplikacji (aiJobs → resumeAiJobs)
+export function storeSummary(key, body) {
+  if (!key || !body?.summary) return false;
+  writeCache(key, { summary: body.summary, basis: body.basis, ...(body.period ? { period: body.period } : {}), ...(body.note ? { note: body.note } : {}), ...(body.via ? { via: body.via } : {}) });
+  return true;
 }
 
 // Kolejka: najwyżej 2 zapytania naraz (kilka rozwiniętych artykułów nie przeciąża limitu Gemini na minutę)
