@@ -115,29 +115,29 @@ export function Layout({ view, onNavigate, children }) {
     if (!isOwner) return undefined;
     flushOwnerQueue();
     scheduleBudgetSnapshot(5000);
-    // Trener: raz dziennie przy otwarciu aplikacji krok rozruchu / raport niedzielny (serwer pilnuje 24 h i limitu AI)
-    const tickDay = new Date().toLocaleDateString('sv');
-    let lastTick = '';
-    try {
-      lastTick = localStorage.getItem('fintrack-coach-tick') || '';
-      if (lastTick !== tickDay) localStorage.setItem('fintrack-coach-tick', tickDay);
-    } catch {
-      // bez zapamiętania
-    }
-    let tickTimer = null;
-    if (lastTick !== tickDay) {
-      tickTimer = setTimeout(() => ownerApi('coach-tick', { method: 'POST', body: {} }).then((r) => {
-        try {
-          if (r.body?.report?.foodChartsInsight) localStorage.setItem('fintrack-coach-insight', JSON.stringify({ text: r.body.report.foodChartsInsight, at: new Date().toISOString() }));
-        } catch {
-          // bez zapamiętania
-        }
-      }).catch(() => {}), 15000);
-    }
+    // Trener: przy otwarciu aplikacji i po powrocie do niej (najwyżej co 3 h) krok rozruchu / raport tygodnia – serwer
+    // pilnuje odstępów i limitu AI; ten sam krok robi cron co godzinę bez otwierania aplikacji. Raport przygotowany
+    // w tle wraca jako latestReport (wnioski nad wykresami w Budżecie).
+    const TICK_KEY = 'fintrack-coach-tick';
+    const coachTick = () => {
+      try {
+        if (Date.now() - (Number(localStorage.getItem(TICK_KEY)) || 0) < 3 * 3600000) return;
+        localStorage.setItem(TICK_KEY, String(Date.now()));
+      } catch {
+        // bez zapamiętania – serwer i tak pilnuje odstępów
+      }
+      ownerApi('coach-tick', { method: 'POST', body: {} })
+        .then((r) => {
+          const rep = r.body?.report || r.body?.latestReport;
+          if (rep?.foodChartsInsight) localStorage.setItem('fintrack-coach-insight', JSON.stringify({ text: rep.foodChartsInsight, at: rep.createdAt || new Date().toISOString() }));
+        })
+        .catch(() => {});
+    };
+    const tickTimer = setTimeout(coachTick, 15000);
     const onPrefs = (e) => {
       if (!e.detail?.key || e.detail.key === BUDGET_KEY) scheduleBudgetSnapshot();
     };
-    const onVisible = () => document.visibilityState === 'visible' && (flushOwnerQueue(), scheduleBudgetSnapshot(3000));
+    const onVisible = () => document.visibilityState === 'visible' && (flushOwnerQueue(), scheduleBudgetSnapshot(3000), coachTick());
     window.addEventListener('wealth-app-prefs-changed', onPrefs);
     document.addEventListener('visibilitychange', onVisible);
     return () => {

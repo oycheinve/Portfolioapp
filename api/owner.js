@@ -11,13 +11,12 @@
 // od pierwszego zapisu profilu → 7 dni nauki (learning_day 1–7) → „active”; faza liczona przy każdym odczycie.
 import { isOwnerUser, requireOwner, serviceDb, userFromRequest } from './_lib/owner.js';
 import { budgetSnapshot, deleteExpense, exportOwnerTables, importOwnerTables, saveExpense } from './_lib/ownerBudget.js';
-import { askCoach, computeCoachPill, learningStep, loadCoachRaw, readMemory, sampleReady, weeklyReport } from './_lib/coach.js';
+import { askCoach, computeCoachPill, loadCoachRaw, readMemory, sampleReady, weeklyReport } from './_lib/coach.js';
+import { OBSERVATION_DAYS, coachState, coachTick, latestReport, observationDay, warsawDay } from './_lib/coachPhase.js';
 import { sanitizeCoachPayload } from '../src/lib/coachAnalytics.js';
 
 export const config = { maxDuration: 60 }; // nauka / raport Trenera (jedno wywołanie AI)
 
-const OBSERVATION_DAYS = 21;
-const LEARNING_DAYS = 7;
 const TEXT_MAX = 6000;
 
 // Domyślne zasady budżetu (tylko serwer – nie trafiają do kodu aplikacji w przeglądarce); do edycji w profilu
@@ -44,25 +43,8 @@ async function readBody(req) {
   return JSON.parse(raw || '{}');
 }
 
-// Dzień w Polsce (RRRR-MM-DD) i różnica dni
-export const warsawDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-const toMs = (iso) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
-const daysBetween = (a, b) => Math.round((toMs(b) - toMs(a)) / 86400000);
-const addDays = (iso, n) => new Date(toMs(iso) + n * 86400000).toISOString().slice(0, 10);
-
-// Faza rozruchu Trenera na dany dzień (observing → learning 1–7 → active)
-// Faza rozruchu Trenera: obserwacja (dni 1–21, aż do minimalnej próbki danych) → nauka (learning_day = liczba
-// przetworzonych paczek 1–7, najwyżej jedna dziennie) → „active”. Przejście do nauki robi /api/owner?op=coach-tick
-// (po 21 dniach i przy wystarczającej próbce) albo przycisk „Rozpocznij 7-dniową naukę wcześniej”.
-// eslint-disable-next-line no-unused-vars
-export function coachState(row, today = warsawDay()) {
-  const obs = row?.observation_started_at || null;
-  if (!obs || !row?.learning_started_at) return { observation_started_at: obs, learning_started_at: null, coach_phase: 'observing', learning_day: 0 };
-  const day = Math.max(0, Math.min(LEARNING_DAYS, Math.round(Number(row.learning_day) || 0)));
-  return { observation_started_at: obs, learning_started_at: row.learning_started_at, coach_phase: day >= LEARNING_DAYS ? 'active' : 'learning', learning_day: day };
-}
-export const observationDay = (row, today = warsawDay()) => (row?.observation_started_at ? daysBetween(row.observation_started_at, today) + 1 : 0);
-export { OBSERVATION_DAYS };
+// Faza rozruchu i dzień w Polsce – api/_lib/coachPhase.js (wspólne z cronem Trenera)
+export { OBSERVATION_DAYS, coachState, observationDay, warsawDay };
 
 const num = (v, min, max) => {
   if (v === '' || v === null || v === undefined) return null;
@@ -210,7 +192,6 @@ export default async function handler(req, res) {
 }
 
 // ── Trener (tylko właściciel; brama requireOwner wyżej) ──
-const HOUR = 3600000;
 async function coachOp(op, req, url, db, userId) {
   const today = warsawDay();
   const { data: row, error } = await db.from('owner_coach_profile').select('*').eq('user_id', userId).maybeSingle();
@@ -266,28 +247,12 @@ async function coachOp(op, req, url, db, userId) {
     if (st.coach_phase !== 'active') return { status: 409, body: { error: 'Raport tygodnia jest dostępny po zakończeniu 28-dniowego rozruchu' } };
     return { status: 200, body: { report: await weeklyReport(db, userId) } };
   }
-  // coach-tick: przy otwarciu aplikacji (najwyżej raz na 24 h jedna paczka nauki; w niedzielę wieczorem raport)
-  let phase = st.coach_phase;
-  if (phase === 'observing' && observationDay(row, today) > OBSERVATION_DAYS) {
-    const sample = sampleReady(await loadCoachRaw(db, userId));
-    if (!sample.ok) return { status: 200, body: { phase, waiting: 'sample', sample } }; // obserwacja spokojnie się wydłuża
-    const { error: e } = await db.from('owner_coach_profile').update({ learning_started_at: today, learning_day: 0, coach_phase: 'learning' }).eq('user_id', userId);
-    if (e) throw e;
-    row.learning_started_at = today;
-    row.learning_day = 0;
-    phase = 'learning';
+  // coach-tick: przy otwarciu aplikacji (co kilka godzin) – ten sam krok co w cronie (api/_lib/coachPhase.js); gdy raport
+  // przygotował już serwer w tle – zwracany, by aplikacja odświeżyła wnioski w Budżecie
+  const out = await coachTick(db, userId, row);
+  if (out.phase === 'active' && !out.report) {
+    const rep = await latestReport(db, userId).catch(() => null);
+    if (rep) out.latestReport = { foodChartsInsight: rep.foodChartsInsight || '', createdAt: rep.createdAt };
   }
-  if (phase === 'learning') {
-    if (row.last_learning_at && Date.now() - new Date(row.last_learning_at).getTime() < 20 * HOUR) return { status: 200, body: { phase, learningDay: st.learning_day, next: 'jutro' } };
-    const step = await learningStep(db, userId, row);
-    return { status: 200, body: { phase: step.day >= 7 ? 'active' : 'learning', learningDay: step.day, learned: step } };
-  }
-  if (phase === 'active') {
-    const now = new Date();
-    const local = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Warsaw' }));
-    const sundayEvening = local.getDay() === 0 && local.getHours() >= 18;
-    const fresh = row.last_report_at && Date.now() - new Date(row.last_report_at).getTime() < 6 * 24 * HOUR;
-    if (sundayEvening && !fresh) return { status: 200, body: { phase, report: await weeklyReport(db, userId, { background: true }) } };
-  }
-  return { status: 200, body: { phase } };
+  return { status: 200, body: out };
 }

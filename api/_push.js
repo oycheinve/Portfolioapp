@@ -16,6 +16,7 @@ import { deadlinesMessage, dueDeadlines } from '../src/lib/deadlines.js';
 import { coachAlarms, computeCoachPill } from '../src/lib/coachAnalytics.js';
 import { weekId } from '../src/lib/weeklyTasks.js';
 import { loadCoachRaw } from './_lib/coach.js';
+import { OBSERVATION_DAYS, learningDue, observationDay, reportDue, warsawClock, warsawDay } from './_lib/coachPhase.js';
 
 const MAX_TOPICS = 30; // spółki z portfela (do 15) + Twoje frazy z Newsów
 
@@ -220,6 +221,11 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
   } catch (e) {
     report.push({ kind: 'coach-guard', error: e.message });
   }
+  try {
+    report.push(...(await coachTickGuard({ cfg, sb, now, dry, loaders })));
+  } catch (e) {
+    report.push({ kind: 'coach-tick', error: e.message });
+  }
   return report;
 }
 
@@ -258,7 +264,35 @@ async function coachGuard({ cfg, sb, now, dry, loaders, subs, send }) {
       if (cfg.baseUrl || loaders.callIntervention) await Promise.resolve(call({ userId: o.user_id, alarms, notes: String(pill.finance.manualExpenseNotes || '').slice(0, 500) })).catch(() => {});
       entry.intervention = true;
     }
-    if (!dry) await sb.from('owner_coach_profile').update({ guard_state: { day: clock.day, alarms: entry.alarms } }).eq('user_id', o.user_id);
+    if (!dry) await sb.from('owner_coach_profile').update({ guard_state: { ...(o.guard_state || {}), day: clock.day, alarms: entry.alarms } }).eq('user_id', o.user_id);
+    out.push(entry);
+  }
+  return out;
+}
+
+// ── Trener w tle (co godzinę, 7:00–21:59 w Polsce, bez otwierania aplikacji): gdy coś jest należne – przejście do
+// nauki, paczka nauki (co ~24 h) albo raport tygodnia (niedziela od 18:00 / zaległy w poniedziałek) – osobna funkcja
+// /api/coach-intervention { tick: true } (AI poza cronem). Niezależnie od subskrypcji push.
+export async function coachTickGuard({ cfg, sb, now, dry, loaders }) {
+  const out = [];
+  const { hour } = warsawClock(now);
+  if (!loaders.anyTime && (hour < 7 || hour >= 22)) return out;
+  const { data: owners, error } = await sb.from('owner_coach_profile').select('user_id, coach_phase, observation_started_at, learning_started_at, learning_day, last_learning_at, last_report_at, guard_state');
+  if (error || !owners?.length) return out;
+  const today = warsawDay(now);
+  for (const o of owners) {
+    const observing = !o.learning_started_at;
+    const phase = observing ? 'observing' : Number(o.learning_day) >= 7 ? 'active' : 'learning';
+    // obserwacja po 21 dniach – sprawdzenie próbki raz dziennie
+    const due = phase === 'observing' ? observationDay(o, today) > OBSERVATION_DAYS && o.guard_state?.tickDay !== today : phase === 'learning' ? learningDue(o, now) : reportDue(o, now);
+    if (!due) continue;
+    const entry = { kind: 'coach-tick', user: o.user_id, phase };
+    if (!dry) {
+      if (phase === 'observing') await sb.from('owner_coach_profile').update({ guard_state: { ...(o.guard_state || {}), tickDay: today } }).eq('user_id', o.user_id);
+      const call = loaders.callIntervention || ((body) => fetch(`${cfg.baseUrl}/api/coach-intervention`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.cronSecret}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(1500) }));
+      if (cfg.baseUrl || loaders.callIntervention) await Promise.resolve(call({ tick: true, userId: o.user_id })).catch(() => {});
+      entry.called = true;
+    }
     out.push(entry);
   }
   return out;

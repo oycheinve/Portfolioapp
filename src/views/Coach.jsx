@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Brain, Loader2, MessageCircleQuestion, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { ownerApi, useOwner } from '../lib/owner.js';
+import { notifyTask, trackTask } from '../lib/bgTasks.js';
 import { Card } from '../components/ui.jsx';
 
 export const INSIGHT_KEY = 'fintrack-coach-insight'; // komentarz do wykresów Jedzenia z ostatniego raportu (Budżet)
@@ -13,6 +14,26 @@ const saveInsight = (report) => {
     // bez zapamiętania
   }
 };
+
+// Raport / pytanie do Trenera trwają po wyjściu z widoku (stan w module, nie w komponencie): po powrocie – „w toku”
+// i wynik; gdy skończy się poza Trenerem – komunikat. Raport i tak zapisuje się na serwerze (owner_ai_memory).
+let pendingJob = null; // { kind: 'report' | 'ask', promise }
+let lastAnswer = '';
+let viewers = 0;
+function coachJob(kind, label, fn, doneText) {
+  const finish = trackTask('coach', label);
+  const promise = fn()
+    .then((v) => {
+      if (!viewers) notifyTask(doneText, 'success');
+      return v;
+    })
+    .finally(() => {
+      finish();
+      if (pendingJob?.promise === promise) pendingJob = null;
+    });
+  pendingJob = { kind, promise };
+  return promise;
+}
 
 function Bar({ value, max }) {
   return (
@@ -45,7 +66,7 @@ export default function CoachView() {
   const [busy, setBusy] = useState('');
   const [memory, setMemory] = useState(null);
   const [question, setQuestion] = useState('');
-  const [answer, setAnswer] = useState('');
+  const [answer, setAnswer] = useState(lastAnswer);
   const [edit, setEdit] = useState(null); // { id, content }
 
   const load = async () => {
@@ -59,10 +80,23 @@ export default function CoachView() {
   useEffect(() => {
     if (!isOwner) return;
     // Przy otwarciu: krok rozruchu (serwer pilnuje 24 h i progu limitu AI), potem stan
+    viewers += 1;
     ownerApi('coach-tick', { method: 'POST', body: {} })
-      .then((r) => r.body?.report && saveInsight(r.body.report))
+      .then((r) => (r.body?.report || r.body?.latestReport) && saveInsight(r.body.report || r.body.latestReport))
       .catch(() => {})
       .finally(() => load().catch((e) => setError(e.message)));
+    // Raport / pytanie rozpoczęte przed wyjściem z widoku – dołączenie do niego
+    if (pendingJob) {
+      const job = pendingJob;
+      setBusy(job.kind);
+      job.promise
+        .then(() => (job.kind === 'ask' ? setAnswer(lastAnswer) : load()))
+        .catch((e) => setError(e.message))
+        .finally(() => setBusy(''));
+    }
+    return () => {
+      viewers -= 1;
+    };
   }, [isOwner]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!isOwner) return null;
 
@@ -79,16 +113,32 @@ export default function CoachView() {
   };
   const generate = () =>
     run('report', async () => {
-      const r = await ownerApi('coach-report', { method: 'POST', body: {} });
-      if (r.status !== 200) throw new Error(r.body?.error || `HTTP ${r.status}`);
-      saveInsight(r.body.report);
+      await coachJob(
+        'report',
+        'Raport Trenera',
+        async () => {
+          const r = await ownerApi('coach-report', { method: 'POST', body: {} });
+          if (r.status !== 200) throw new Error(r.body?.error || `HTTP ${r.status}`);
+          saveInsight(r.body.report);
+        },
+        '🧭 Raport tygodnia gotowy – Trener',
+      );
       await load();
     });
   const ask = () =>
     run('ask', async () => {
-      const r = await ownerApi('coach-ask', { method: 'POST', body: { question } });
-      if (r.status !== 200) throw new Error(r.body?.error || `HTTP ${r.status}`);
-      setAnswer(r.body.answer);
+      const q = question;
+      await coachJob(
+        'ask',
+        'Odpowiedź Trenera',
+        async () => {
+          const r = await ownerApi('coach-ask', { method: 'POST', body: { question: q } });
+          if (r.status !== 200) throw new Error(r.body?.error || `HTTP ${r.status}`);
+          lastAnswer = r.body.answer;
+        },
+        '🧭 Trener odpowiedział na Twoje pytanie – Trener',
+      );
+      setAnswer(lastAnswer);
     });
   const saveEdit = () =>
     run('memory', async () => {

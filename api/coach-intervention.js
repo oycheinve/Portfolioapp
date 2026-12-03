@@ -1,14 +1,38 @@
 // /api/coach-intervention (POST) – proaktywna interwencja Trenera AI: jedno krótkie powiadomienie Web Push.
-// Wywoływany WYŁĄCZNIE przez strażnika w api/push-cron.js (nagłówek „Authorization: Bearer <CRON_SECRET>”), osobno
+// Także krok Trenera w tle ({ tick: true }). Wywoływany WYŁĄCZNIE przez strażnika w api/push-cron.js (nagłówek „Authorization: Bearer <CRON_SECRET>”), osobno
 // od głównej pętli crona – cron nie czeka na AI. Treść: { userId, alarms: [{ id, text }] }.
 // Zabezpieczenia: CRON_SECRET, konto musi być właścicielem (OWNER_EMAIL, adres potwierdzony), faza „active”,
 // włączone interwencje, cooldown 60 h od ostatniej interwencji, dzienny bezpiecznik AI (tryb fastFail < 10 s).
 import { bearer, json, pushConfig, sendPush, serviceClient } from './_push.js';
 import { isOwnerUser } from './_lib/owner.js';
 import { interventionMessage, memoryProfile } from './_lib/coach.js';
+import { coachTick } from './_lib/coachPhase.js';
 
 export const COOLDOWN_H = 60; // 48–72 h
-export const config = { maxDuration: 15 };
+export const config = { maxDuration: 60 }; // krok Trenera w tle (nauka / raport – jedno wywołanie AI)
+
+// { tick: true, userId } – krok Trenera bez otwierania aplikacji (cron co godzinę, gdy coś jest należne): przejście
+// do nauki, paczka nauki albo raport tygodnia; push o gotowym raporcie / zakończonej nauce
+async function backgroundTick(cfg, sb, userId) {
+  const { data: row, error } = await sb.from('owner_coach_profile').select('*').eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  if (!row) return { skipped: 'brak profilu' };
+  const before = row.coach_phase;
+  const out = await coachTick(sb, userId, row);
+  let msg = null;
+  if (out.report) msg = { title: '🧭 Raport tygodnia gotowy', body: out.report.challenge ? `Wyzwanie na nowy tydzień: ${out.report.challenge}`.slice(0, 180) : 'Trener podsumował Twój tydzień – zobacz wnioski i korekty.', url: '/#/coach', tag: 'coach-report' };
+  else if (out.learned && out.phase === 'active' && before !== 'active') msg = { title: '🧭 Trener jest gotowy', body: 'Zakończył 7 dni nauki – od teraz raport w każdą niedzielę i podpowiedzi, gdy coś ucieka.', url: '/#/coach', tag: 'coach-ready' };
+  let sent = 0;
+  if (msg) {
+    const { data: subs } = await sb.from('push_subscriptions').select('id, endpoint, p256dh, auth, prefs').eq('user_id', userId);
+    for (const s of subs || []) {
+      if (s.prefs?.enabled === false) continue;
+      const res = await sendPush(cfg, s, msg);
+      if (res.ok) sent += 1;
+    }
+  }
+  return { ok: true, phase: out.phase, learned: out.learned?.day || null, report: !!out.report, sent };
+}
 
 async function readBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
@@ -27,6 +51,12 @@ export default async function handler(req, res) {
   try {
     const body = await readBody(req);
     const userId = String(body?.userId || '');
+    if (body?.tick === true) {
+      if (!userId) return json(res, 400, { error: 'Brak danych' });
+      const { data: tu } = await sb.auth.admin.getUserById(userId);
+      if (!isOwnerUser(tu?.user)) return json(res, 403, { error: 'Brak dostępu' });
+      return json(res, 200, await backgroundTick(cfg, sb, userId));
+    }
     const alarms = (Array.isArray(body?.alarms) ? body.alarms : []).slice(0, 4).map((a) => ({ id: String(a?.id || '').slice(0, 40), text: String(a?.text || '').slice(0, 200) }));
     if (!userId || !alarms.length) return json(res, 400, { error: 'Brak danych' });
     const { data: u } = await sb.auth.admin.getUserById(userId);
