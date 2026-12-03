@@ -7,6 +7,7 @@ import { PENDING_RECEIPT_EVENT, beginJob, endJob, isNetworkDrop, takePendingRece
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
 import { isOwnerNow, markShoppingDone, openShoppingItems, recordExpense } from '../../lib/ownerTracking.js';
 import { impulseHint } from '../../lib/impulse.js';
+import { applyImpulseMemory, applyListMatch, rememberImpulses, rememberListMatches } from '../../lib/receiptMemory.js';
 
 // ── Etap 1B (tylko właściciel): zachcianki per pozycja i zgodność paragonu z Listą zakupów ──
 // Pozycja bez oceny AI (np. paragon z pamięci) – podpowiedź ze słownika zachcianek (0 tokenów)
@@ -20,7 +21,8 @@ export function ownerReceiptStats(r, list = [], { countInStats = null, markDone 
   const matched = lines.filter((l) => l.match);
   const planned = r2(matched.reduce((s, l) => s + l.share, 0));
   const impulse = r2(lines.filter((l) => l.it.isImpulse).reduce((s, l) => s + l.share, 0));
-  const usable = list.length > 0 && matched.length > 0; // pusta lista albo 0 dopasowań – bez statystyki zgodności (np. apteka)
+  // Pusta lista – bez statystyki zgodności; 0 dopasowań (np. apteka) – domyślnie poza statystyką, ale można ją włączyć
+  const usable = list.length > 0;
   // Na kategorię budżetu: zachcianki i kwota z listy (wpisy dziennika – wykresy wydatków)
   const byRow = {};
   for (const l of lines) {
@@ -38,7 +40,7 @@ export function ownerReceiptStats(r, list = [], { countInStats = null, markDone 
     matchedCount: matched.length,
     listOpen: list.length,
     usable,
-    countInStats: usable && countInStats !== false,
+    countInStats: usable && (typeof countInStats === 'boolean' ? countInStats : matched.length > 0),
     markDone: matched.length > 0 && markDone !== false,
   };
 }
@@ -74,6 +76,11 @@ export function ReceiptScanner({ rows, onSave, month }) {
   const persist = (receipt, { auto = false } = {}) => {
     learnFromReceipt(receipt);
     learnBudget(receipt, rows);
+    if (isOwnerNow()) {
+      // ręczne poprawki zachcianek i dopasowań do listy – użyte przy kolejnych paragonach
+      rememberImpulses(receipt.items);
+      rememberListMatches(receipt.items);
+    }
     const t = receiptTotals(receipt, rows);
     const parts = receiptParts(receipt);
     // Właściciel: zdarzenie paragonu (zachcianki, z listy / poza listą) i odhaczenie dopasowanych pozycji listy
@@ -125,14 +132,14 @@ export function ReceiptScanner({ rows, onSave, month }) {
     if (hash) cacheReceipt(hash, receipt);
     const id = hash ? `rc${hash.slice(0, 12)}` : `rc${Date.now().toString(36)}`;
     const base = assignBudgetRows(applyDeposits({ ...applyMemory(receipt), id, date: receipt.date || todayISO() }, state.settings.receiptDeposit !== false), rows);
-    const ready = isOwnerNow() ? withImpulse(base) : base;
-    if (isOwnerNow() && !ownerList.current) {
-      // paragon z pamięci / odczytany w tle – lista zakupów doczytana przed weryfikacją
-      loadOwnerList().then(() => (review ? setDraft(ready) : persist(ready, { auto: true })));
-      return;
-    }
-    if (review) setDraft(ready);
-    else persist(ready, { auto: true });
+    const go = (ready) => (review ? setDraft(ready) : persist(ready, { auto: true }));
+    if (!isOwnerNow()) return go(base);
+    // Właściciel: słownik → zapamiętane poprawki zachcianek; dopasowanie do Listy zakupów (AI, pamięć, nazwy)
+    const ownerReady = () => go(applyListMatch(applyImpulseMemory(withImpulse(base)), ownerList.current?.items || []));
+    // paragon z pamięci / odczytany w tle – lista zakupów doczytana przed weryfikacją
+    if (!ownerList.current) loadOwnerList().then(ownerReady);
+    else ownerReady();
+    return undefined;
   };
   // Paragon odczytany w tle (aplikację zamknięto przed odpowiedzią) – przy otwarciu Budżetu ekran weryfikacji / zapis
   const rowsReady = receiptRows(rows).length > 0;
@@ -542,7 +549,7 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
                   {owner && (
                     <button
                       type="button"
-                      onClick={() => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, isImpulse: !y.isImpulse } : y)) }))}
+                      onClick={() => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, isImpulse: !y.isImpulse, impulseEdited: true } : y)) }))}
                       aria-pressed={!!it.isImpulse}
                       aria-label={`Zachcianka: ${it.name}`}
                       title={it.isImpulse ? 'Zachcianka – kliknij, aby zmienić' : 'Oznacz jako zachciankę'}
@@ -639,20 +646,37 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
             </button>
             {ownerOpen && (
               <div className="space-y-2 border-t border-stone-200 px-3 py-2.5 text-xs dark:border-white/10">
-                {stats.matched.length > 0 ? (
-                  <ul className="space-y-1" aria-label="Dopasowane do listy zakupów">
-                    {stats.matched.map((l) => (
-                      <li key={l.it.id} className="flex items-baseline justify-between gap-2">
-                        <span className="min-w-0 truncate">{l.match.title}</span>
-                        <span className="shrink-0 tabular">
-                          {formatPLN(l.share)}
-                          {l.match.estimate ? <span className={l.share > l.match.estimate * 1.1 ? ' text-red-600' : ' text-stone-500'}> (szac. {formatPLN(l.match.estimate)})</span> : null}
-                        </span>
-                      </li>
-                    ))}
+                {stats.listOpen ? (
+                  // Każda pozycja: produkt z listy albo „poza listą” – ręczna zmiana zapamiętana na kolejne paragony
+                  <ul className="space-y-1" aria-label="Dopasowanie do listy zakupów">
+                    {r.items.map((it) => {
+                      const m = stats.matched.find((l) => l.it === it);
+                      const taken = new Set(r.items.filter((y) => y.id !== it.id && y.matchedShoppingItem).map((y) => y.matchedShoppingItem.toLowerCase()));
+                      return (
+                        <li key={it.id} className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate uppercase" title={it.name}>{it.name}</span>
+                          {m?.match.estimate ? <span className={`shrink-0 text-[10px] tabular ${itemShare(it) > m.match.estimate * 1.1 ? 'text-red-600' : 'text-stone-500'}`}>szac. {formatPLN(m.match.estimate)}</span> : null}
+                          <select
+                            value={m ? m.match.title : ''}
+                            onChange={(e) => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, matchedShoppingItem: e.target.value || null, matchEdited: true } : y)) }))}
+                            aria-label={`Z listy zakupów: ${it.name}`}
+                            className={`h-7 w-[42%] shrink-0 rounded border px-1 text-[11px] outline-none dark:bg-neutral-800 ${m ? 'border-emerald-400 text-emerald-800 dark:text-emerald-300' : 'border-stone-200 text-stone-500 dark:border-white/10'}`}
+                          >
+                            <option value="">poza listą</option>
+                            {owner.list
+                              .filter((x) => !taken.has(x.title.toLowerCase()))
+                              .map((x) => (
+                                <option key={x.id} value={x.title}>
+                                  ✓ {x.title}
+                                </option>
+                              ))}
+                          </select>
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
-                  <p className="text-stone-500">{stats.listOpen ? 'Żadna pozycja nie pasuje do listy zakupów.' : 'Lista zakupów była pusta.'}</p>
+                  <p className="text-stone-500">Lista zakupów była pusta.</p>
                 )}
                 <label className={`flex items-center justify-between gap-2 ${stats.usable ? '' : 'opacity-50'}`}>
                   <span>Wlicz do statystyki zgodności z listą</span>
