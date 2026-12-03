@@ -17,9 +17,16 @@ export function benchmarkColor(id, isDark) {
 
 export const PROFIT_COLORS = { price: 0, dividends: 4, interest: 2 };
 
+// Etykieta punktu: dzień albo dzień i godzina (wykresy 1D / 1T – 'RRRR-MM-DDTGG:MM')
+export const pointLabel = (d) => (typeof d === 'string' && d.length > 10 ? `${formatDate(d.slice(0, 10))}, ${d.slice(11, 16)}` : formatDate(d));
+
 export function axisDateFormatter(span) {
   return (d) =>
-    span <= 100
+    typeof d === 'string' && d.length > 10
+      ? span <= 1.5
+        ? d.slice(11, 16)
+        : `${new Date(d).toLocaleDateString('pl-PL', { weekday: 'short' })} ${d.slice(11, 16)}`
+      : span <= 100
       ? new Date(d).toLocaleDateString('pl-PL', { day: '2-digit', month: 'short' })
       : new Date(d).toLocaleDateString('pl-PL', { month: 'short', year: '2-digit' });
 }
@@ -29,7 +36,7 @@ export function SeriesTooltip({ active, payload, label, kind = 'pln' }) {
   const fmt = (v) => (kind === 'pct' ? formatPercent(v, { sign: true }) : formatPLN(v));
   return (
     <div className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-white/10 dark:bg-neutral-900">
-      <div className="mb-1 font-medium">{formatDate(label)}</div>
+      <div className="mb-1 font-medium">{pointLabel(label)}</div>
       {payload
         .filter((p) => p.value !== undefined && p.value !== null)
         .map((p) => (

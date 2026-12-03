@@ -60,6 +60,8 @@ export async function fetchAllHistory(state) {
   const log = [];
   const now = new Date().toISOString();
   const instrumentSymbols = new Set(state.instruments.map((i) => i.yahooSymbol).filter(Boolean));
+  // Najstarsza transakcja / wpłata – historia sprzed 5 lat (zakres „Max”) dociągana tygodniowo
+  const earliest = [...state.trades.map((t) => t.date), ...state.cashflows.map((c) => c.date)].filter(Boolean).sort()[0] || null;
   // Najwyżej 3 zapytania naraz – publiczne proxy CORS ograniczają liczbę równoległych połączeń.
   // Interwał dzienny dla całych 5 lat (dokładne zamknięcia sesji – bez spłaszczonych, tygodniowych linii); gdy Yahoo
   // nie odda 5 lat dziennie – jak dotąd: tygodniowa 5 lat + dzienna 2 lata (dzienna zastępuje tygodniową w swoim zakresie).
@@ -81,6 +83,14 @@ export async function fetchAllHistory(state) {
           points = [...h.points.filter(([d]) => d < from), ...daily.points];
         } catch {
           // bez historii dziennej – zostaje tygodniowa
+        }
+      }
+      if (earliest && points?.length && earliest < points[0][0]) {
+        try {
+          const old = await fetchYahooHistory(sym, state.settings.corsProxy, { range: 'max', interval: '1wk', adjusted });
+          points = [...old.points.filter(([d]) => d < points[0][0]), ...points];
+        } catch {
+          // bez starszej historii – wcześniejszy okres z rekonstrukcji transakcji
         }
       }
       series[sym] = { ...h, points, updatedAt: now };

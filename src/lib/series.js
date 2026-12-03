@@ -1,6 +1,7 @@
 // Etap 3: szeregi czasowe dla Centrum Wykresów – wycena historyczna wybranego wycinka portfela,
 // wkład własny, rozbicie zysku, TWR, drawdown, benchmarki oraz dywidendy miesięczne/roczne.
-import { benchmarkLabel } from './constants.js';
+import { benchmarkDefs, benchmarkLabel } from './constants.js';
+import { intradayAt } from './intraday.js';
 import { flowItems, isoDay, netFlows, resolveAccountIds, safeInterestFilter, tradeCashDelta, valuePortfolio } from './engine.js';
 
 const DAY = 86400000;
@@ -16,13 +17,22 @@ function daysBetween(a, b) {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / DAY);
 }
 
+// Zakresy: 1 dzień i tydzień – notowania śróddzienne (co 5 min, gdy dostępne), dłuższe – każda sesja.
+// Rok kalendarzowy (od 1 stycznia) i miniony rok – wybór z listy obok.
 export const RANGE_PRESETS = [
+  { value: '1D', label: '1D' },
+  { value: '1W', label: '1T' },
   { value: '1M', label: '1M' },
-  // Rok kalendarzowy (od 1 stycznia; miniony rok – wybór z listy) vs ostatnie 12 miesięcy
-  { value: 'YTD', label: 'Rok kal.' },
-  { value: '1Y', label: '12 mies.' },
+  { value: '3M', label: '3M' },
+  { value: '6M', label: '6M' },
+  { value: '1Y', label: '1R' },
+  { value: '2Y', label: '2L' },
+  { value: '3Y', label: '3L' },
+  { value: '5Y', label: '5L' },
   { value: 'MAX', label: 'Max' },
 ];
+export const INTRADAY_RANGES = new Set(['1D', '1W']);
+const MONTHS_BACK = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12, '2Y': 24, '3Y': 36, '5Y': 60 };
 
 // Wybór kont/klas: konfiguracje szybkiego wyboru
 export function defaultSelection() {
@@ -58,9 +68,10 @@ export function resolveRange(state, range, accountIds, today = isoDay(new Date()
   const [ty, tm, td] = today.split('-').map(Number);
   let start;
   let end = today;
-  if (range === '1M') start = isoDay(new Date(ty, tm - 2, td));
+  if (range === '1D') start = addDays(today, -1);
+  else if (range === '1W') start = addDays(today, -7);
+  else if (MONTHS_BACK[range]) start = isoDay(new Date(ty, tm - 1 - MONTHS_BACK[range], td));
   else if (range === 'YTD') start = `${ty - 1}-12-31`;
-  else if (range === '1Y') start = isoDay(new Date(ty - 1, tm - 1, td));
   else if (/^Y\d{4}$/.test(range)) {
     const y = Number(range.slice(1));
     start = `${y - 1}-12-31`;
@@ -71,14 +82,41 @@ export function resolveRange(state, range, accountIds, today = isoDay(new Date()
   return { start, end };
 }
 
+// Siatka: każdy dzień sesyjny (pon–pt; w weekend kursy stoją – bez płaskich „schodków”), początek i koniec zawsze.
+// Okres sprzed ~5,5 roku (historia Yahoo tygodniowa) – co tydzień.
+const isWeekend = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const wd = new Date(y, m - 1, d).getDay();
+  return wd === 0 || wd === 6;
+};
 function buildGrid(start, end) {
-  const span = daysBetween(start, end);
-  // Gęsta siatka dzienna (bez „uśredniania” co 3 / 7 dni): do ~13 mies. co dzień, do ~4 lat co 2 dni, dłużej co 3 dni
-  const step = span <= 400 ? 1 : span <= 1500 ? 2 : 3;
-  const out = [];
-  for (let d = start; d < end; d = addDays(d, step)) out.push(d);
-  out.push(end);
+  const weekly = addDays(end, -2000);
+  const out = [start];
+  for (let d = addDays(start, 1); d < end; d = addDays(d, d < weekly ? 7 : 1)) if (d < weekly || !isWeekend(d)) out.push(d);
+  if (end > start) out.push(end);
   return out;
+}
+
+// Tryb śróddzienny (1D / 1T): znaczniki czasu 'RRRR-MM-DDTGG:MM' ze wszystkich notowań posiadanych walorów.
+// 1D – ostatnia sesja od zamknięcia poprzedniej; 1T – ostatnie 7 dni.
+function intradayGrid(range, start, end, intraday, symbols) {
+  const all = new Set();
+  // 1D – także poprzednia sesja (punkt startowy); 1T – ostatnie 7 dni
+  const from = range === '1D' ? '' : start;
+  for (const sym of symbols) for (const [t] of intraday?.[sym]?.points || []) if (t.slice(0, 10) > from && t.slice(0, 10) <= end) all.add(t);
+  let ts = [...all].sort();
+  if (ts.length < 2) return null;
+  if (range === '1D') {
+    // Start: ostatnie notowanie poprzedniej sesji z tej samej serii (spójny poziom cen, zmiana od wczorajszego zamknięcia)
+    const day = ts.at(-1).slice(0, 10);
+    const prev = ts.filter((t) => t < day).at(-1);
+    ts = ts.filter((t) => t.startsWith(day));
+    if (ts.length < 2) return null;
+    return prev ? { grid: [prev, ...ts], start: prev.slice(0, 10) } : { grid: ts, start: day };
+  }
+  // Tydzień: co 15 min (mniej punktów, ten sam kształt)
+  ts = ts.filter((t, i) => i === ts.length - 1 || Number(t.slice(14, 16)) % 15 === 0);
+  return ts.length >= 2 ? { grid: ts, start: ts[0].slice(0, 10) } : null;
 }
 
 function instrumentMatches(sel, inst) {
@@ -147,9 +185,54 @@ function pointFor(state, sel, accountIds, date, resolver) {
  * Zwraca punkty z wartością, wkładem, zyskiem w okresie (PLN, rozbicie), indeksem TWR, drawdownem
  * oraz liniami benchmarków (% i „gdyby wpłaty szły w benchmark” w PLN).
  */
-export function buildPortfolioSeries(state, { range, selection, benchmarks = [], resolver }) {
+export function buildPortfolioSeries(state, { range, selection, benchmarks = [], resolver, intraday = null }) {
   const accountIds = selectionAccountIds(state, selection);
-  const { start, end } = resolveRange(state, range, accountIds);
+  const resolved = resolveRange(state, range, accountIds);
+  const { end } = resolved;
+  let { start } = resolved;
+  const instById = Object.fromEntries(state.instruments.map((i) => [i.id, i]));
+  const bDefs = benchmarkDefs(state.settings);
+  const intra = INTRADAY_RANGES.has(range) && intraday ? intradayGrid(range, start, end, intraday, state.instruments.filter((i) => i.yahooSymbol).map((i) => i.yahooSymbol)) : null;
+  if (intra) start = intra.start;
+  const dayOf = (d) => d.slice(0, 10);
+  // Cena śróddzienna (PLN) – ostatnie notowanie ≤ czas; poza nim cena dzienna z resolvera
+  const fxDay = (cur, d) => resolver.fxAt?.(cur, dayOf(d)) ?? 1;
+  const instAt = (inst, d) => {
+    if (d.length > 10 && inst?.yahooSymbol) {
+      const s = intraday?.[inst.yahooSymbol];
+      const v = intradayAt(s, d);
+      if (v !== null) return v * fxDay(s.currency || inst.currency, d);
+    }
+    return resolver.instrumentPLN(inst, dayOf(d));
+  };
+  const benchAt = (id, d) => {
+    const sym = bDefs[id]?.yahooSymbol;
+    if (d.length > 10 && sym) {
+      const s = intraday?.[sym];
+      const v = intradayAt(s, d);
+      if (v !== null) return v * fxDay(s.currency || bDefs[id].currency, d);
+    }
+    return resolver.benchmarkPLN(id, dayOf(d));
+  };
+  const dayPoints = new Map();
+  const dayPoint = (d) => {
+    if (!dayPoints.has(d)) dayPoints.set(d, pointFor(state, selection, accountIds, d, resolver));
+    return dayPoints.get(d);
+  };
+  // Punkt śróddzienny: dzienny punkt (wkład, dywidendy, odsetki, obligacje, gotówka) + walory po cenie z danej chwili
+  const intradayPoint = (t) => {
+    const base = dayPoint(dayOf(t));
+    let delta = 0;
+    const positions = base.positions.map((pos) => {
+      const price = instAt(instById[pos.id], t);
+      const value = Number.isFinite(price) && pos.quantity ? pos.quantity * price : pos.value;
+      delta += value - pos.value;
+      return { ...pos, value };
+    });
+    const value = base.value + delta;
+    const profit = value - base.contrib;
+    return { ...base, date: t, value, profit, price: profit - base.dividends - base.interest, positions };
+  };
   // Cały wycinek kont (bez filtra klas/instrumentów): wartości z zapisanych migawek dziennych,
   // które odzwierciedlają rzeczywiste wyceny z dnia – o ile jest ich wystarczająco dużo w okresie.
   const full = isFullSelection(selection) && selection.instruments.length === 0;
@@ -157,11 +240,14 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
   const inRange = state.snapshots.filter((sn) => sn.date > start && sn.date < end).map((sn) => sn.date);
   // Migawki tylko, gdy pokrywają co najmniej co drugi dzień okresu – przy rzadszych (aplikacja otwierana co kilka dni)
   // wykres łączyłby odległe punkty i wyglądał na spłaszczony; wtedy gęsta siatka z dziennych kursów Yahoo
-  const useSnaps = full && inRange.length >= daysBetween(start, end) / 2;
-  const grid = useSnaps ? [start, ...inRange, end] : buildGrid(start, end);
+  const useSnaps = !intra && full && inRange.length >= daysBetween(start, end) / 2;
+  const grid = intra ? intra.grid : useSnaps ? [start, ...inRange, end] : buildGrid(start, end);
   const raw = grid.map((d) => {
-    const p = pointFor(state, selection, accountIds, d, resolver);
-    const snap = full && d < end ? snapsByDate.get(d) : null;
+    if (d.length > 10) return intradayPoint(d);
+    const p = intra ? { ...dayPoint(d) } : pointFor(state, selection, accountIds, d, resolver);
+    // Migawki tylko w trybie migawek – w wycenie historycznej pojedyncze dni z migawką (cena z pory zapisu) robiły „ząbki”;
+    // ceny z migawek i tak służą resolverowi dla walorów bez historii Yahoo
+    const snap = useSnaps && d < end ? snapsByDate.get(d) : null;
     if (snap) {
       p.value = accountIds.reduce((acc, id) => acc + (snap.accounts?.[id]?.value || 0), 0);
       p.profit = p.value - p.contrib;
@@ -173,9 +259,9 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
   const base = raw[0];
   let twrIndex = 1;
   let peak = 1;
-  const benchState = Object.fromEntries(benchmarks.map((id) => [id, { units: 0, start: resolver.benchmarkPLN(id, grid[0]) }]));
+  const benchState = Object.fromEntries(benchmarks.map((id) => [id, { units: 0, start: benchAt(id, grid[0]) }]));
   const instStart = {};
-  for (const inst of state.instruments) instStart[inst.id] = resolver.instrumentPLN(inst, grid[0]);
+  for (const inst of state.instruments) instStart[inst.id] = instAt(inst, grid[0]);
 
   let maxDrawdown = 0;
   const points = raw.map((p, i) => {
@@ -204,7 +290,7 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
     // Benchmarki: % od początku okresu oraz symulacja tych samych przepływów (PLN)
     for (const id of benchmarks) {
       const b = benchState[id];
-      const price = resolver.benchmarkPLN(id, p.date);
+      const price = benchAt(id, p.date);
       if (!Number.isFinite(price) || !Number.isFinite(b.start) || b.start <= 0) continue;
       const flow = i === 0 ? p.value : p.contrib - raw[i - 1].contrib;
       b.units += flow / price;
@@ -216,8 +302,7 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
     // Porównanie instrumentów: zmiana ceny %, wartość pozycji i drawdown ceny
     if (selection.instruments.length > 0) {
       for (const id of selection.instruments) {
-        const inst = state.instruments.find((x) => x.id === id);
-        const price = resolver.instrumentPLN(inst, p.date);
+        const price = instAt(instById[id], p.date);
         const s = instStart[id];
         if (Number.isFinite(price) && Number.isFinite(s) && s > 0) {
           out[`i_${id}_pct`] = price / s - 1;
@@ -236,7 +321,8 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
     start,
     end,
     accountIds,
-    valueSource: useSnaps ? 'snapshots' : 'revaluation',
+    valueSource: intra ? 'intraday' : useSnaps ? 'snapshots' : 'revaluation',
+    intraday: !!intra,
     points,
     summary: {
       value: last.value,

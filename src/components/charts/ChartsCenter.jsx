@@ -4,7 +4,9 @@ import { useApp } from '../../state/AppContext.jsx';
 import { ACCOUNT_TYPES, BENCHMARKS, benchmarkDefs } from '../../lib/constants.js';
 import { createPriceResolver, historyAgeDays } from '../../lib/history.js';
 import { mayAutoFetch } from '../../lib/marketHours.js';
+import { fetchIntraday } from '../../lib/intraday.js';
 import {
+  INTRADAY_RANGES,
   RANGE_PRESETS,
   buildPortfolioSeries,
   defaultSelection,
@@ -237,7 +239,27 @@ export default function ChartsCenter({ param }) {
 
   const resolver = useMemo(() => createPriceResolver(state), [state]);
   const compareIds = selection.instruments;
-  const series = useMemo(() => buildPortfolioSeries(state, { range, selection, benchmarks, resolver }), [state, range, selection, benchmarks, resolver]);
+  // 1D / 1T: notowania co 5 min (pamięć, odświeżanie co 5 min przy otwartym wykresie); bez nich – ceny dzienne
+  const [intraday, setIntraday] = useState(null);
+  const intradayOn = INTRADAY_RANGES.has(range) && option.kind === 'series' && state.settings.priceMode !== 'mock';
+  const intradayKey = intradayOn
+    ? [...state.instruments.map((i) => i.yahooSymbol), ...benchmarks.map((id) => defs[id]?.yahooSymbol)].filter(Boolean).sort().join(',')
+    : '';
+  useEffect(() => {
+    if (!intradayKey) return undefined;
+    let alive = true;
+    const load = () => fetchIntraday(intradayKey.split(','), state.settings.corsProxy).then((r) => alive && setIntraday(r)).catch(() => {});
+    load();
+    const t = setInterval(load, 5 * 60 * 1000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [intradayKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const series = useMemo(
+    () => buildPortfolioSeries(state, { range, selection, benchmarks, resolver, intraday: intradayOn ? intraday : null }),
+    [state, range, selection, benchmarks, resolver, intraday, intradayOn],
+  );
   const divEvents = useMemo(() => dividendEvents(state, selection, { net: divNet }), [state, selection, divNet]);
   const divMonthly = useMemo(() => dividendsByMonth(divEvents, divYear), [divEvents, divYear]);
   const divYearly = useMemo(() => dividendsByYear(divEvents), [divEvents]);
@@ -255,7 +277,8 @@ export default function ChartsCenter({ param }) {
   const accountIds = selectionAccountIds(state, selection);
   const allAccounts = selection.accounts === 'ALL';
   const instColors = instrumentColorMap(state, isDark);
-  const span = (new Date(series.end) - new Date(series.start)) / 86400000;
+  // Wykres śróddzienny: oś czasu z godzinami (span < 1,5 dnia – same godziny)
+  const span = series.intraday ? (series.points.length && series.points.at(-1).date.slice(0, 10) === series.points[1]?.date.slice(0, 10) ? 1 : 7) : (new Date(series.end) - new Date(series.start)) / 86400000;
   const instById = Object.fromEntries(state.instruments.map((i) => [i.id, i]));
   // Na liście aktywów tylko instrumenty obecnie posiadane
   const heldInstruments = useMemo(() => {
@@ -431,8 +454,9 @@ export default function ChartsCenter({ param }) {
             <div className="flex flex-wrap items-center gap-2">
               <CalendarRange size={16} className="hidden text-stone-500 sm:block" />
               <Segmented options={RANGE_PRESETS} value={RANGE_PRESETS.some((r) => r.value === range) ? range : ''} onChange={setRange} ariaLabel="Zakres czasu" size="sm" />
-              <Select value={/^Y\d{4}$/.test(range) ? range : ''} onChange={(e) => e.target.value && setRange(e.target.value)} className="h-8 w-auto text-xs" aria-label="Wybór roku">
+              <Select value={/^Y\d{4}$/.test(range) || range === 'YTD' ? range : ''} onChange={(e) => e.target.value && setRange(e.target.value)} className="h-8 w-auto text-xs" aria-label="Wybór roku">
                 <option value="">Rok…</option>
+                <option value="YTD">Od 1 stycznia</option>
                 {years.map((y) => (
                   <option key={y} value={`Y${y}`}>
                     {y}
@@ -446,6 +470,7 @@ export default function ChartsCenter({ param }) {
         {option.kind === 'series' && (
           <div className="mt-1.5 text-[11px] text-stone-400 tabular">
             {formatDate(series.start)} – {formatDate(series.end)}
+            {series.intraday ? ' · notowania co 5 min' : INTRADAY_RANGES.has(range) ? ' · ceny dzienne (brak notowań śróddziennych)' : ''}
           </div>
         )}
       </div>

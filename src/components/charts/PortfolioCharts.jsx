@@ -2,10 +2,10 @@ import { Area, CartesianGrid, ComposedChart, Line, LineChart, ReferenceLine, Res
 import { useApp } from '../../state/AppContext.jsx';
 import { benchmarkLabel, isCustomBenchmark } from '../../lib/constants.js';
 import { chartChrome, seriesColor } from '../../lib/colors.js';
-import { formatAxisPLN, formatDate, formatPLN, formatPercent } from '../../lib/format.js';
+import { formatAxisPLN, formatPLN, formatPercent } from '../../lib/format.js';
 import { instrumentColorMap } from '../allocation/AllocationDonut.jsx';
 import { Select } from '../ui.jsx';
-import { Legend, PROFIT_COLORS, SeriesTooltip, axisDateFormatter, benchmarkColor } from './chartUtils.jsx';
+import { Legend, PROFIT_COLORS, SeriesTooltip, axisDateFormatter, benchmarkColor, pointLabel } from './chartUtils.jsx';
 
 const pctAxis = (v) => `${Math.round(v * 1000) / 10}%`;
 
@@ -51,7 +51,7 @@ function FlowTooltip({ active, payload, label }) {
   const p = payload[0]?.payload || {};
   return (
     <div className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-white/10 dark:bg-neutral-900">
-      <div className="mb-1 font-medium">{formatDate(label || p.date)}</div>
+      <div className="mb-1 font-medium">{pointLabel(label || p.date)}</div>
       <div className="flex gap-3">
         <span className="text-stone-500 dark:text-stone-400">Wartość</span>
         <span className="ml-auto font-medium tabular">{formatPLN(p.value)}</span>
@@ -132,7 +132,7 @@ export function ValueChart({ data, span, benchmarks, compareIds }) {
             <LineChart data={data} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={chrome.grid} vertical={false} />
               <XAxis {...x} />
-              <YAxis {...y(formatAxisPLN)} />
+              <YAxis {...y(formatAxisPLN)} domain={['auto', 'auto']} />
               <Tooltip content={<SeriesTooltip />} cursor={{ stroke: chrome.axis }} />
               {compareIds.map((id) => (
                 <Line type="monotone" key={id} dataKey={`i_${id}_value`} name={instById[id]?.ticker} stroke={instColors[id]} strokeWidth={2} dot={false} isAnimationActive={false} />
@@ -219,7 +219,7 @@ export function ProfitChart({ data, span, benchmarks, compareIds, mode, onModeCh
             <LineChart data={data} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={chrome.grid} vertical={false} />
               <XAxis {...x} />
-              <YAxis {...y(pctAxis)} />
+              <YAxis {...y(pctAxis)} domain={['auto', 'auto']} />
               <ReferenceLine y={0} stroke={chrome.axis} />
               <Tooltip content={<SeriesTooltip kind="pct" />} cursor={{ stroke: chrome.axis }} />
               {lines.map((l) => (
@@ -258,7 +258,7 @@ export function ProfitChart({ data, span, benchmarks, compareIds, mode, onModeCh
           <ComposedChart data={data} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid stroke={chrome.grid} vertical={false} />
             <XAxis {...x} />
-            <YAxis {...y(formatAxisPLN)} />
+            <YAxis {...y(formatAxisPLN)} domain={['auto', 'auto']} />
             <ReferenceLine y={0} stroke={chrome.axis} />
             <Tooltip content={<SeriesTooltip />} cursor={{ stroke: chrome.axis }} />
             <Area type="monotone" dataKey={price ? 'profitPrice' : 'profit'} name={price ? 'Zysk kursowy' : 'Zysk total'} stroke={color} strokeWidth={2.5} fill={color} fillOpacity={0.08} dot={false} isAnimationActive={false} />
