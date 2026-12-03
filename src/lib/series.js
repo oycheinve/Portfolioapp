@@ -18,19 +18,21 @@ function daysBetween(a, b) {
 }
 
 // Zakresy: 1 dzień i tydzień – notowania śróddzienne (co 5 min, gdy dostępne), dłuższe – każda sesja.
-// Rok kalendarzowy (od 1 stycznia) i miniony rok – wybór z listy obok.
-export const RANGE_PRESETS = [
+// W rzędzie najczęstsze, reszta (i miniony rok) pod „Więcej”. Dawne zapisy (2L, 3L) nadal działają.
+export const RANGE_MAIN = [
   { value: '1D', label: '1D' },
   { value: '1W', label: '1T' },
   { value: '1M', label: '1M' },
-  { value: '3M', label: '3M' },
   { value: '6M', label: '6M' },
+  { value: 'YTD', label: 'YTD' },
+];
+export const RANGE_MORE = [
+  { value: '3M', label: '3M' },
   { value: '1Y', label: '1R' },
-  { value: '2Y', label: '2L' },
-  { value: '3Y', label: '3L' },
   { value: '5Y', label: '5L' },
   { value: 'MAX', label: 'Max' },
 ];
+export const RANGE_PRESETS = [...RANGE_MAIN, ...RANGE_MORE];
 export const INTRADAY_RANGES = new Set(['1D', '1W']);
 const MONTHS_BACK = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12, '2Y': 24, '3Y': 36, '5Y': 60 };
 
@@ -196,12 +198,14 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
   if (intra) start = intra.start;
   const dayOf = (d) => d.slice(0, 10);
   // Cena śróddzienna (PLN) – ostatnie notowanie ≤ czas; poza nim cena dzienna z resolvera
-  const fxDay = (cur, d) => resolver.fxAt?.(cur, dayOf(d)) ?? 1;
+  // Jeden (bieżący) kurs waluty dla wszystkich punktów 1D / 1T – bez sztucznego skoku między kursem z zamknięcia
+  // a bieżącym; ruch walut w ciągu dnia / tygodnia jest pomijalny wobec ruchu notowań
+  const fxDay = (cur) => resolver.fxAt?.(cur, resolver.today || end) ?? 1;
   const instAt = (inst, d) => {
     if (d.length > 10 && inst?.yahooSymbol) {
       const s = intraday?.[inst.yahooSymbol];
       const v = intradayAt(s, d);
-      if (v !== null) return v * fxDay(s.currency || inst.currency, d);
+      if (v !== null) return v * fxDay(s.currency || inst.currency);
     }
     return resolver.instrumentPLN(inst, dayOf(d));
   };
@@ -210,7 +214,7 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
     if (d.length > 10 && sym) {
       const s = intraday?.[sym];
       const v = intradayAt(s, d);
-      if (v !== null) return v * fxDay(s.currency || bDefs[id].currency, d);
+      if (v !== null) return v * fxDay(s.currency || bDefs[id].currency);
     }
     return resolver.benchmarkPLN(id, dayOf(d));
   };

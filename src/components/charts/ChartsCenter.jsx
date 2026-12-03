@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarRange, Database, Layers, LineChart as LineIcon, Plus, RefreshCw, Scale, Trash2 } from 'lucide-react';
+import { ChevronDown, Database, Layers, LineChart as LineIcon, Plus, RefreshCw, Scale, Trash2 } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { ACCOUNT_TYPES, BENCHMARKS, benchmarkDefs } from '../../lib/constants.js';
 import { createPriceResolver, historyAgeDays } from '../../lib/history.js';
@@ -7,7 +7,8 @@ import { mayAutoFetch } from '../../lib/marketHours.js';
 import { fetchIntraday } from '../../lib/intraday.js';
 import {
   INTRADAY_RANGES,
-  RANGE_PRESETS,
+  RANGE_MAIN,
+  RANGE_MORE,
   buildPortfolioSeries,
   defaultSelection,
   dividendEvents,
@@ -183,6 +184,74 @@ function readChart(param) {
   } catch {
     return 'value';
   }
+}
+
+// Wybór zakresu (jak w notowaniach Google): najczęstsze w rzędzie, reszta i lata pod „Więcej”; wybór z menu
+// zastępuje napis „Więcej”. Dawne zapisy spoza listy (np. 2L, 3L) działają – przycisk „Więcej” pokazuje ich nazwę.
+const OLD_RANGE_LABELS = { '2Y': '2L', '3Y': '3L' };
+function RangePicker({ value, onChange, years }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => !e.target.closest?.('[data-range-more]') && setOpen(false);
+    const key = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('touchstart', close);
+    window.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('touchstart', close);
+      window.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  const btn = (active) =>
+    `rounded-full px-3 py-1 text-sm font-medium tabular transition-colors ${
+      active ? 'bg-stone-200 text-stone-900 dark:bg-neutral-700 dark:text-white' : 'text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white'
+    }`;
+  const inMain = RANGE_MAIN.some((r) => r.value === value);
+  const moreLabel = inMain ? 'Więcej' : RANGE_MORE.find((r) => r.value === value)?.label || (/^Y\d{4}$/.test(value) ? value.slice(1) : OLD_RANGE_LABELS[value] || 'Więcej');
+  const pick = (v) => {
+    onChange(v);
+    setOpen(false);
+  };
+  return (
+    <div role="tablist" aria-label="Zakres czasu" className="flex w-full items-center justify-between gap-0.5 sm:w-auto sm:justify-start sm:gap-1">
+      {RANGE_MAIN.map((r) => (
+        <button key={r.value} type="button" role="tab" aria-selected={value === r.value} onClick={() => pick(r.value)} className={btn(value === r.value)}>
+          {r.label}
+        </button>
+      ))}
+      <div className="relative" data-range-more>
+        <button type="button" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${btn(!inMain)} inline-flex items-center gap-0.5`}>
+          {moreLabel}
+          <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+        {open && (
+          <div role="menu" className="absolute right-0 z-40 mt-1 w-44 rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-neutral-900">
+            <div className="grid grid-cols-4 gap-1">
+              {RANGE_MORE.map((r) => (
+                <button key={r.value} type="button" role="menuitem" onClick={() => pick(r.value)} className={`${btn(value === r.value)} px-0`}>
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            {years.length > 0 && (
+              <>
+                <div className="mt-1.5 border-t border-stone-100 px-1 pt-1.5 text-[11px] text-stone-400 dark:border-white/5">Rok kalendarzowy</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {years.map((y) => (
+                    <button key={y} type="button" role="menuitem" onClick={() => pick(`Y${y}`)} className={`${btn(value === `Y${y}`)} px-0`}>
+                      {y}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 // Podsumowania (rok i miesiące, lata kalendarzowe – dawna zakładka Statystyki) liczone dla portfela inwestycyjnego
@@ -450,21 +519,7 @@ export default function ChartsCenter({ param }) {
             </Dropdown>
           )}
 
-          {option.kind === 'series' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <CalendarRange size={16} className="hidden text-stone-500 sm:block" />
-              <Segmented options={RANGE_PRESETS} value={RANGE_PRESETS.some((r) => r.value === range) ? range : ''} onChange={setRange} ariaLabel="Zakres czasu" size="sm" />
-              <Select value={/^Y\d{4}$/.test(range) || range === 'YTD' ? range : ''} onChange={(e) => e.target.value && setRange(e.target.value)} className="h-8 w-auto text-xs" aria-label="Wybór roku">
-                <option value="">Rok…</option>
-                <option value="YTD">Od 1 stycznia</option>
-                {years.map((y) => (
-                  <option key={y} value={`Y${y}`}>
-                    {y}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          )}
+          {option.kind === 'series' && <RangePicker value={range} onChange={setRange} years={years} />}
 
         </div>
         {option.kind === 'series' && (
