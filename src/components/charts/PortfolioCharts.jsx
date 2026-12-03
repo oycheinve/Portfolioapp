@@ -5,7 +5,7 @@ import { chartChrome, seriesColor } from '../../lib/colors.js';
 import { formatAxisPLN, formatPLN, formatPercent } from '../../lib/format.js';
 import { instrumentColorMap } from '../allocation/AllocationDonut.jsx';
 import { Select } from '../ui.jsx';
-import { Legend, PROFIT_COLORS, SeriesTooltip, axisDateFormatter, benchmarkColor, pointLabel } from './chartUtils.jsx';
+import { Legend, PROFIT_COLORS, SeriesTooltip, axisDateFormatter, axisPLNFor, benchmarkColor, pointLabel } from './chartUtils.jsx';
 
 const pctAxis = (v) => `${Math.round(v * 1000) / 10}%`;
 
@@ -94,7 +94,7 @@ export function FlowsChart({ data, span }) {
             </defs>
             <CartesianGrid stroke={chrome.grid} vertical={false} />
             <XAxis {...x} />
-            <YAxis {...y(formatAxisPLN)} domain={['auto', 'auto']} />
+            <YAxis {...y(axisPLNFor(rows, ['value']))} domain={['auto', 'auto']} />
             <Tooltip content={<FlowTooltip />} cursor={{ stroke: chrome.axis }} />
             <Area type="monotone" dataKey="value" name="Wartość" stroke={valueColor} strokeWidth={2} fill="url(#flowFill)" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
             <Scatter dataKey="depMark" name="Wpłata" shape={FlowMark('+', green)} isAnimationActive={false} />
@@ -116,7 +116,7 @@ export function FlowsChart({ data, span }) {
 }
 
 // 1. Wartość portfela vs wkład własny (+ „gdyby wpłaty szły w benchmark”)
-export function ValueChart({ data, span, benchmarks, compareIds }) {
+export function ValueChart({ data, span, benchmarks, compareIds, prevClose = null }) {
   const { state } = useApp();
   const { chrome, x, y, isDark } = useAxes(span);
   const valueColor = seriesColor(0, isDark);
@@ -132,7 +132,7 @@ export function ValueChart({ data, span, benchmarks, compareIds }) {
             <LineChart data={data} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={chrome.grid} vertical={false} />
               <XAxis {...x} />
-              <YAxis {...y(formatAxisPLN)} domain={['auto', 'auto']} />
+              <YAxis {...y(axisPLNFor(data, compareIds.map((id) => `i_${id}_value`)))} domain={['auto', 'auto']} />
               <Tooltip content={<SeriesTooltip />} cursor={{ stroke: chrome.axis }} />
               {compareIds.map((id) => (
                 <Line type="monotone" key={id} dataKey={`i_${id}_value`} name={instById[id]?.ticker} stroke={instColors[id]} strokeWidth={2} dot={false} isAnimationActive={false} />
@@ -144,9 +144,11 @@ export function ValueChart({ data, span, benchmarks, compareIds }) {
     );
   }
 
+  // 1D (sesja): bez linii wkładu (spłaszczała ruch dnia), poziom poprzedniego zamknięcia jak w notowaniach
+  const session = Number.isFinite(prevClose);
   const legend = [
     { key: 'v', label: 'Wartość portfela', color: valueColor },
-    { key: 'c', label: 'Wkład własny netto', color: chrome.muted, dashed: true },
+    session ? { key: 'pc', label: `Poprz. zamkn. ${formatPLN(prevClose)}`, color: chrome.muted, dashed: true } : { key: 'c', label: 'Wkład własny netto', color: chrome.muted, dashed: true },
     ...benchmarks.map((id) => ({ key: id, label: benchmarkLabel(state.settings, id), color: benchmarkColor(id, isDark), dashed: id === 'CPI' || isCustomBenchmark(id) })),
   ];
   return (
@@ -163,10 +165,14 @@ export function ValueChart({ data, span, benchmarks, compareIds }) {
             </defs>
             <CartesianGrid stroke={chrome.grid} vertical={false} />
             <XAxis {...x} />
-            <YAxis {...y(formatAxisPLN)} domain={['auto', 'auto']} />
+            <YAxis {...y(axisPLNFor(data, ['value', ...(session ? [] : ['contrib', ...benchmarks.map((id) => `b_${id}_value`)])], session ? [prevClose] : []))} domain={['auto', 'auto']} />
             <Tooltip content={<SeriesTooltip />} cursor={{ stroke: chrome.axis }} />
             <Area type="monotone" dataKey="value" name="Wartość" stroke={valueColor} strokeWidth={2} fill="url(#valFill)" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
-            <Line type="monotone" dataKey="contrib" name="Wkład netto" stroke={chrome.muted} strokeDasharray="4 4" strokeWidth={2} dot={false} isAnimationActive={false} />
+            {session ? (
+              <ReferenceLine y={prevClose} stroke={chrome.muted} strokeDasharray="2 4" strokeWidth={1.5} ifOverflow="extendDomain" />
+            ) : (
+              <Line type="monotone" dataKey="contrib" name="Wkład netto" stroke={chrome.muted} strokeDasharray="4 4" strokeWidth={2} dot={false} isAnimationActive={false} />
+            )}
             {benchmarks.map((id) => (
               <Line type="monotone"
                 key={id}
@@ -258,7 +264,7 @@ export function ProfitChart({ data, span, benchmarks, compareIds, mode, onModeCh
           <ComposedChart data={data} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid stroke={chrome.grid} vertical={false} />
             <XAxis {...x} />
-            <YAxis {...y(formatAxisPLN)} domain={['auto', 'auto']} />
+            <YAxis {...y(axisPLNFor(data, [price ? 'profitPrice' : 'profit']))} domain={['auto', 'auto']} />
             <ReferenceLine y={0} stroke={chrome.axis} />
             <Tooltip content={<SeriesTooltip />} cursor={{ stroke: chrome.axis }} />
             <Area type="monotone" dataKey={price ? 'profitPrice' : 'profit'} name={price ? 'Zysk kursowy' : 'Zysk total'} stroke={color} strokeWidth={2.5} fill={color} fillOpacity={0.08} dot={false} isAnimationActive={false} />

@@ -1,5 +1,5 @@
 import { seriesColor } from '../../lib/colors.js';
-import { formatDate, formatPLN, formatPercent } from '../../lib/format.js';
+import { formatAxisPLN, formatDate, formatPLN, formatPercent } from '../../lib/format.js';
 
 // Stałe przypisanie kolorów do benchmarków (kolor podąża za benchmarkiem, nie za kolejnością)
 const BENCHMARK_SLOT = { MSCI_WORLD: 1, WIG20TR: 3, WIG: 5, SP500: 6, CPI: 7 };
@@ -67,4 +67,21 @@ export function Legend({ items }) {
       ))}
     </div>
   );
+}
+
+// Oś kwot z dokładnością dobraną do rozpiętości danych: przy wąskim zakresie (np. ruch dnia 204 000 → 204 600 zł)
+// zamiast powtarzających się „204 tys.” – „203,8 tys.”, „204,2 tys.” albo pełne kwoty
+export function axisPLNFor(data, keys, extra = []) {
+  const vals = [...extra, ...(data || []).flatMap((p) => keys.map((k) => p[k]))].filter(Number.isFinite);
+  if (vals.length < 2) return formatAxisPLN;
+  const spread = Math.max(...vals) - Math.min(...vals);
+  const top = Math.max(...vals.map(Math.abs));
+  const unit = top >= 1e6 ? 1e6 : top >= 1e3 ? 1e3 : 1;
+  const step = spread / 4;
+  if (!(step > 0) || unit === 1) return formatAxisPLN;
+  const digits = Math.max(0, Math.ceil(Math.log10(unit / step)));
+  if (digits <= (unit === 1e6 ? 1 : 0)) return formatAxisPLN;
+  if (digits > 2) return (v) => Math.round(v).toLocaleString('pl-PL');
+  const name = unit === 1e6 ? 'mln' : 'tys.';
+  return (v) => `${(v / unit).toLocaleString('pl-PL', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${name}`;
 }

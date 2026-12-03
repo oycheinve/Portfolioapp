@@ -114,7 +114,7 @@ function intradayGrid(range, start, end, intraday, symbols) {
     const prev = ts.filter((t) => t < day).at(-1);
     ts = ts.filter((t) => t.startsWith(day));
     if (ts.length < 2) return null;
-    return prev ? { grid: [prev, ...ts], start: prev.slice(0, 10) } : { grid: ts, start: day };
+    return prev ? { grid: [prev, ...ts], start: prev.slice(0, 10), prevClose: true } : { grid: ts, start: day };
   }
   // Tydzień: co 15 min (mniej punktów, ten sam kształt)
   ts = ts.filter((t, i) => i === ts.length - 1 || Number(t.slice(14, 16)) % 15 === 0);
@@ -320,6 +320,10 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
   });
 
   const last = points[points.length - 1];
+  // 1D: linia od otwarcia sesji do ostatniego notowania (teraz albo zamknięcie); poprzednie zamknięcie – tylko poziom
+  // odniesienia (zysk / TWR w okresie nadal liczone od niego)
+  const prevClose = intra?.prevClose ? points[0].value : null;
+  const shown = intra?.prevClose ? points.slice(1) : points;
   const years = daysBetween(start, end) / 365.25;
   return {
     start,
@@ -327,7 +331,9 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
     accountIds,
     valueSource: intra ? 'intraday' : useSnaps ? 'snapshots' : 'revaluation',
     intraday: !!intra,
-    points,
+    session: !!intra && range === '1D',
+    prevClose,
+    points: shown,
     summary: {
       value: last.value,
       contrib: last.contrib,

@@ -347,7 +347,9 @@ export default function ChartsCenter({ param }) {
   const allAccounts = selection.accounts === 'ALL';
   const instColors = instrumentColorMap(state, isDark);
   // Wykres śróddzienny: oś czasu z godzinami (span < 1,5 dnia – same godziny)
-  const span = series.intraday ? (series.points.length && series.points.at(-1).date.slice(0, 10) === series.points[1]?.date.slice(0, 10) ? 1 : 7) : (new Date(series.end) - new Date(series.start)) / 86400000;
+  const span = series.intraday ? (series.session ? 1 : 7) : (new Date(series.end) - new Date(series.start)) / 86400000;
+  // 1D bez notowań z sesji: zamiast prostej linii (wczoraj → dziś) – komunikat
+  const sessionMissing = range === '1D' && !series.intraday && option.kind === 'series';
   const instById = Object.fromEntries(state.instruments.map((i) => [i.id, i]));
   // Na liście aktywów tylko instrumenty obecnie posiadane
   const heldInstruments = useMemo(() => {
@@ -524,7 +526,9 @@ export default function ChartsCenter({ param }) {
         </div>
         {option.kind === 'series' && (
           <div className="mt-1.5 text-[11px] text-stone-400 tabular">
-            {formatDate(series.start)} – {formatDate(series.end)}
+            {series.session && series.points.length
+              ? `${formatDate(series.points[0].date.slice(0, 10))}, ${series.points[0].date.slice(11, 16)}–${series.points.at(-1).date.slice(11, 16)}`
+              : `${formatDate(series.start)} – ${formatDate(series.end)}`}
             {series.intraday ? ' · notowania co 5 min' : INTRADAY_RANGES.has(range) ? ' · ceny dzienne (brak notowań śróddziennych)' : ''}
           </div>
         )}
@@ -562,10 +566,19 @@ export default function ChartsCenter({ param }) {
 
       {option.kind !== 'market' && option.kind !== 'composition' && option.kind !== 'summary' && (
         <Card title={option.label} bodyClassName="p-4 sm:p-5">
-          {chart === 'value' && <ValueChart data={series.points} span={span} benchmarks={[]} compareIds={compareIds} />}
-          {chart === 'flows' && <FlowsChart data={series.points} span={span} />}
-          {chart === 'profit' && <ProfitChart data={series.points} span={span} benchmarks={benchmarks} compareIds={compareIds} mode={compareIds.length ? 'PCT' : profitMode} onModeChange={setProfitMode} />}
-          {chart === 'drawdown' && <DrawdownChart data={series.points} span={span} benchmarks={benchmarks} compareIds={compareIds} />}
+          {sessionMissing && (
+            <div className="flex h-80 items-center justify-center px-4 text-center text-sm text-stone-500 dark:text-stone-400">
+              {intradayOn && !intraday ? 'Wczytuję notowania z sesji…' : 'Brak notowań z sesji (Yahoo chwilowo niedostępne). Wybierz 1T lub dłuższy zakres.'}
+            </div>
+          )}
+          {!sessionMissing && (
+            <>
+              {chart === 'value' && <ValueChart data={series.points} span={span} benchmarks={[]} compareIds={compareIds} prevClose={series.prevClose} />}
+              {chart === 'flows' && <FlowsChart data={series.points} span={span} />}
+              {chart === 'profit' && <ProfitChart data={series.points} span={span} benchmarks={benchmarks} compareIds={compareIds} mode={compareIds.length ? 'PCT' : profitMode} onModeChange={setProfitMode} />}
+              {chart === 'drawdown' && <DrawdownChart data={series.points} span={span} benchmarks={benchmarks} compareIds={compareIds} />}
+            </>
+          )}
           {option.kind === 'dividends' && (
             <div className="mb-3 flex justify-end">
               <Segmented
