@@ -70,7 +70,7 @@ export default function PassiveIncomeTile({ onNavigate }) {
             <div key={b.key}>
               <div className="mb-1.5 flex items-center justify-between gap-3 text-sm font-medium">
                 <span className="min-w-0 truncate">{b.label}</span>
-                <span className="tabular">{formatPercent(b.pct, { digits: 1 })}</span>
+                <span className={`tabular ${b.pct < 0 ? 'text-red-600 dark:text-red-400' : ''}`}>{formatPercent(b.pct, { digits: 1 })}</span>
               </div>
               <div className="h-3 overflow-hidden rounded-full bg-stone-100 dark:bg-white/[0.06]" role="progressbar" aria-label={b.label} aria-valuenow={Math.round(b.pct * 100)} aria-valuemin={0} aria-valuemax={100}>
                 <div className={`h-full rounded-full ${b.color}`} style={{ width: `${Math.max(2.5, Math.min(100, b.pct * 100))}%` }} />

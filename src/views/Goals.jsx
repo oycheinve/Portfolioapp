@@ -231,13 +231,14 @@ export default function GoalsView() {
                             )}
                           </div>
                           <div className="flex shrink-0 items-start gap-0.5">
-                            <span className={`mr-1 text-base font-bold tabular ${done ? 'text-emerald-700 dark:text-emerald-400' : ''}`}>{formatPercent(pct, { digits: 0 })}</span>
+                            <span className={`mr-1 text-base font-bold tabular ${done ? 'text-emerald-700 dark:text-emerald-400' : pct < 0 ? 'text-red-600 dark:text-red-400' : ''}`}>{formatPercent(pct, { digits: 0 })}</span>
                             {!archived && <IconButton icon={Pencil} label="Edytuj cel" onClick={() => setForm({ ...goal })} className="h-7 w-7" />}
                             <IconButton icon={Trash2} label="Usuń cel" onClick={() => setToDelete(goal)} className="h-7 w-7 hover:text-red-600" />
                           </div>
                         </div>
                         <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-stone-100 dark:bg-white/5">
-                          <div className="h-full rounded-full transition-all" style={{ width: `${capped * 100}%`, background: done ? '#0ca30c' : seriesColor(c.slot, isDark) }} />
+                          {/* Postęp ujemny (wynik poniżej startu) – czerwony pasek „w tył” */}
+                          <div className="h-full rounded-full transition-all" style={{ width: `${(pct < 0 ? Math.min(1, -pct) : capped) * 100}%`, background: done ? '#0ca30c' : pct < 0 ? (isDark ? '#f87171' : '#dc2626') : seriesColor(c.slot, isDark) }} />
                         </div>
                         {!auto && !archived && (
                         <div className="mt-2 flex items-center gap-1">

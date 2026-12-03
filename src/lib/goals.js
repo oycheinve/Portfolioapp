@@ -72,21 +72,25 @@ export function goalDirection(goal) {
   return Number.isFinite(start) && goal.startValue !== undefined && goal.startValue !== null && target < start ? 'DOWN' : 'UP';
 }
 
+// capped – do pasków i średnich (0–100%); pct – faktyczny postęp, także ujemny i ponad 100%
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 function measure(goal, current, target) {
   if (goalDirection(goal) === 'DOWN') {
     // Postęp = jaką część drogi od wartości startowej do docelowej już przebyto
     const start = Number.isFinite(Number(goal.startValue)) && goal.startValue !== undefined ? Number(goal.startValue) : Math.max(current, target);
     const span = start - target;
-    const pct = span > 0 ? Math.max(0, (start - current) / span) : current <= target ? 1 : 0;
-    return { current, target, start, pct, capped: Math.min(1, pct), done: current <= target, direction: 'DOWN' };
+    // Wynik gorszy niż na starcie (wzrost zamiast spadku) – postęp ujemny
+    const pct = span > 0 ? (start - current) / span : current <= target ? 1 : 0;
+    return { current, target, start, pct, capped: clamp01(pct), done: current <= target, direction: 'DOWN' };
   }
   // Postęp liczony od wartości startowej (stan w chwili ustawienia celu = 0%): np. cel 450 przy starcie 435 –
   // 435 to 0%, 442,5 to 50%. Bez wartości startowej (lub gdy start ≥ cel) – od zera.
   const rawStart = Number(goal.startValue);
   const start = goal.startValue !== undefined && goal.startValue !== null && Number.isFinite(rawStart) && rawStart > 0 && rawStart < target ? rawStart : 0;
   const span = target - start;
-  const pct = span > 0 ? Math.max(0, (current - start) / span) : 0;
-  return { current, target, start, pct, capped: Math.min(1, pct), done: target > 0 && current >= target, direction: 'UP' };
+  // Spadek poniżej wartości startowej – postęp ujemny (np. start 435, cel 450, teraz 430 → −33%)
+  const pct = span > 0 ? (current - start) / span : 0;
+  return { current, target, start, pct, capped: clamp01(pct), done: target > 0 && current >= target, direction: 'UP' };
 }
 
 export function goalProgress(state, goal) {
