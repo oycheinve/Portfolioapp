@@ -115,6 +115,49 @@ export function FlowsChart({ data, span }) {
   );
 }
 
+// 0. Sama wartość portfela (jak wykres notowań): kolor wg zmiany w okresie – zielony wzrost, czerwony spadek;
+// w 1D kropkowany poziom poprzedniego zamknięcia
+export function WorthChart({ data, span, prevClose = null }) {
+  const { chrome, x, y, isDark } = useAxes(span);
+  const session = Number.isFinite(prevClose);
+  const first = session ? prevClose : data?.[0]?.value;
+  const last = data?.at(-1)?.value;
+  const up = !(Number.isFinite(first) && Number.isFinite(last)) || last >= first;
+  const color = up ? (isDark ? '#34d399' : '#059669') : isDark ? '#f87171' : '#dc2626';
+  const change = Number.isFinite(first) && Number.isFinite(last) ? last - first : null;
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
+        <span className="text-base font-semibold tabular">{Number.isFinite(last) ? formatPLN(last) : '—'}</span>
+        {change !== null && (
+          <span className="font-medium tabular" style={{ color }}>
+            {formatPLN(change, { sign: true })} ({formatPercent(first ? change / first : 0, { sign: true })})
+          </span>
+        )}
+        {session && <span className="text-stone-400">poprz. zamkn. {formatPLN(prevClose)}</span>}
+      </div>
+      <div className="mt-2 h-80">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+            <defs>
+              <linearGradient id="worthFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity={0.22} />
+                <stop offset="100%" stopColor={color} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid stroke={chrome.grid} vertical={false} />
+            <XAxis {...x} />
+            <YAxis {...y(axisPLNFor(data, ['value'], session ? [prevClose] : []))} domain={['auto', 'auto']} />
+            <Tooltip content={<SeriesTooltip />} cursor={{ stroke: chrome.axis }} />
+            {session && <ReferenceLine y={prevClose} stroke={chrome.muted} strokeDasharray="2 4" strokeWidth={1.5} ifOverflow="extendDomain" />}
+            <Area type="monotone" dataKey="value" name="Wartość" stroke={color} strokeWidth={2} fill="url(#worthFill)" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </>
+  );
+}
+
 // 1. Wartość portfela vs wkład własny (+ „gdyby wpłaty szły w benchmark”)
 export function ValueChart({ data, span, benchmarks, compareIds, prevClose = null }) {
   const { state } = useApp();

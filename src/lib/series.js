@@ -194,7 +194,13 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
   let { start } = resolved;
   const instById = Object.fromEntries(state.instruments.map((i) => [i.id, i]));
   const bDefs = benchmarkDefs(state.settings);
-  const intra = INTRADAY_RANGES.has(range) && intraday ? intradayGrid(range, start, end, intraday, state.instruments.filter((i) => i.yahooSymbol).map((i) => i.yahooSymbol)) : null;
+  // Siatka śróddzienna tylko z walorów posiadanych w wybranym wycinku – notowania sprzedanej / niewybranej spółki
+  // (np. z USA do 22:00) dawały płaską linię po zamknięciu GPW
+  const heldSymbols = () => {
+    const ids = new Set(pointFor(state, selection, accountIds, end, resolver).positions.filter((x) => x.quantity > 1e-9).map((x) => x.id));
+    return state.instruments.filter((i) => i.yahooSymbol && ids.has(i.id)).map((i) => i.yahooSymbol);
+  };
+  const intra = INTRADAY_RANGES.has(range) && intraday ? intradayGrid(range, start, end, intraday, heldSymbols()) : null;
   if (intra) start = intra.start;
   const dayOf = (d) => d.slice(0, 10);
   // Cena śróddzienna (PLN) – ostatnie notowanie ≤ czas; poza nim cena dzienna z resolvera

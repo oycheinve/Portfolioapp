@@ -20,7 +20,7 @@ import { computeHoldings, isoDay, livePriceLookup, valuePortfolio } from '../../
 import { formatDate, formatDateTime, formatPLN, formatPercent, signClass } from '../../lib/format.js';
 import { instrumentColorMap } from '../allocation/AllocationDonut.jsx';
 import { Button, Card, Dropdown, Input, Segmented, Select } from '../ui.jsx';
-import { DrawdownChart, FlowsChart, ProfitChart, ValueChart } from './PortfolioCharts.jsx';
+import { DrawdownChart, FlowsChart, ProfitChart, ValueChart, WorthChart } from './PortfolioCharts.jsx';
 import { DividendsMonthlyChart, DividendsYearlyChart } from './DividendCharts.jsx';
 import CompositionChart from './CompositionChart.jsx';
 import { benchmarkColor } from './chartUtils.jsx';
@@ -30,6 +30,7 @@ import Summaries from '../reports/Summaries.jsx';
 
 // Lista wykresów (wybór z rozwijanej listy zamiast poziomych zakładek)
 export const CHART_OPTIONS = [
+  { id: 'worth', label: 'Wartość', group: 'Portfel', kind: 'series' },
   { id: 'value', label: 'Wartość vs wkład', group: 'Portfel', kind: 'series' },
   { id: 'flows', label: 'Wartość z wpłatami i wypłatami', group: 'Portfel', kind: 'series' },
   { id: 'profit', label: 'Zysk w czasie', group: 'Portfel', kind: 'series' },
@@ -189,7 +190,7 @@ function readChart(param) {
 // Wybór zakresu (jak w notowaniach Google): najczęstsze w rzędzie, reszta i lata pod „Więcej”; wybór z menu
 // zastępuje napis „Więcej”. Dawne zapisy spoza listy (np. 2L, 3L) działają – przycisk „Więcej” pokazuje ich nazwę.
 const OLD_RANGE_LABELS = { '2Y': '2L', '3Y': '3L' };
-function RangePicker({ value, onChange, years }) {
+function RangePicker({ value, onChange, years, hide = [] }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return undefined;
@@ -208,7 +209,8 @@ function RangePicker({ value, onChange, years }) {
     `rounded-full px-3 py-1 text-sm font-medium tabular transition-colors ${
       active ? 'bg-stone-200 text-stone-900 dark:bg-neutral-700 dark:text-white' : 'text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white'
     }`;
-  const inMain = RANGE_MAIN.some((r) => r.value === value);
+  const main = RANGE_MAIN.filter((r) => !hide.includes(r.value));
+  const inMain = main.some((r) => r.value === value);
   const moreLabel = inMain ? 'Więcej' : RANGE_MORE.find((r) => r.value === value)?.label || (/^Y\d{4}$/.test(value) ? value.slice(1) : OLD_RANGE_LABELS[value] || 'Więcej');
   const pick = (v) => {
     onChange(v);
@@ -216,7 +218,7 @@ function RangePicker({ value, onChange, years }) {
   };
   return (
     <div role="tablist" aria-label="Zakres czasu" className="flex w-full items-center justify-between gap-0.5 sm:w-auto sm:justify-start sm:gap-1">
-      {RANGE_MAIN.map((r) => (
+      {main.map((r) => (
         <button key={r.value} type="button" role="tab" aria-selected={value === r.value} onClick={() => pick(r.value)} className={btn(value === r.value)}>
           {r.label}
         </button>
@@ -260,7 +262,7 @@ const SUMMARY_FILTER = 'INVEST';
 export default function ChartsCenter({ param }) {
   const { state, actions, isDark, historyLoading } = useApp();
   const [chart, setChartState] = useState(() => readChart(param));
-  const [range, setRange] = useViewPref('range', '1Y', (v) => typeof v === 'string');
+  const [savedRange, setRange] = useViewPref('range', '1Y', (v) => typeof v === 'string');
   const [selection, setSelectionState] = useState(() => readSelection(state));
   // Każda zmiana zakresu majątku zapamiętana (także po zamknięciu aplikacji i na innych urządzeniach)
   const setSelection = (next) =>
@@ -283,6 +285,9 @@ export default function ChartsCenter({ param }) {
   const [divYear, setDivYear] = useState(new Date().getFullYear());
   const [divCompare, setDivCompare] = useViewPref('divCompare', true, (v) => typeof v === 'boolean');
   const option = CHART_OPTIONS.find((c) => c.id === chart) || CHART_OPTIONS[0];
+  // „Wartość vs wkład” bez 1D / 1T (wkład się nie zmienia w ciągu dnia) – wtedy 1M; zapisany wybór zostaje dla innych wykresów
+  const noIntraday = chart === 'value';
+  const range = noIntraday && INTRADAY_RANGES.has(savedRange) ? '1M' : savedRange;
 
   const setChart = (id) => {
     setChartState(id);
@@ -410,7 +415,7 @@ export default function ChartsCenter({ param }) {
   const reconstructed = Object.values(resolver.sources).includes('reconstructed');
   const usesSelection = option.kind === 'series' || option.kind === 'dividends';
   // Wartość vs wkład – bez benchmarków (porównanie z benchmarkiem tylko na wykresach stopy zwrotu i obsunięcia)
-  const usesBenchmarks = option.kind === 'series' && chart !== 'value' && chart !== 'flows';
+  const usesBenchmarks = option.kind === 'series' && !['value', 'flows', 'worth'].includes(chart);
 
   return (
     <div className="space-y-3 sm:space-y-5">
@@ -521,7 +526,7 @@ export default function ChartsCenter({ param }) {
             </Dropdown>
           )}
 
-          {option.kind === 'series' && <RangePicker value={range} onChange={setRange} years={years} />}
+          {option.kind === 'series' && <RangePicker value={range} onChange={setRange} years={years} hide={noIntraday ? ['1D', '1W'] : []} />}
 
         </div>
         {option.kind === 'series' && (
@@ -542,7 +547,7 @@ export default function ChartsCenter({ param }) {
           <Tile plain label="Zysk w okresie" value={formatPLN(sum.profit, { sign: true })} tone={signClass(sum.profit)} />
           <Tile plain label="TWR w okresie" value={formatPercent(sum.twr, { sign: true })} tone={signClass(sum.twr)} sub={sum.annualized !== null ? `rocznie ${formatPercent(sum.annualized, { sign: true })}` : null} />
           <Tile plain label="Maks. obsunięcie" value={formatPercent(sum.maxDrawdown)} tone={sum.maxDrawdown < 0 ? 'text-red-600 dark:text-red-400' : ''} sub={`obecnie ${formatPercent(sum.currentDrawdown)}`} />
-          {chart !== 'value' && <Tile
+          {usesBenchmarks && <Tile
             plain
             label="vs benchmarki"
             value={
@@ -573,6 +578,7 @@ export default function ChartsCenter({ param }) {
           )}
           {!sessionMissing && (
             <>
+              {chart === 'worth' && <WorthChart data={series.points} span={span} prevClose={series.prevClose} />}
               {chart === 'value' && <ValueChart data={series.points} span={span} benchmarks={[]} compareIds={compareIds} prevClose={series.prevClose} />}
               {chart === 'flows' && <FlowsChart data={series.points} span={span} />}
               {chart === 'profit' && <ProfitChart data={series.points} span={span} benchmarks={benchmarks} compareIds={compareIds} mode={compareIds.length ? 'PCT' : profitMode} onModeChange={setProfitMode} />}
