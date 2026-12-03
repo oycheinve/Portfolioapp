@@ -30,7 +30,7 @@ const STEPS = [
     target: ['nav-portfolio'],
     emoji: '💼',
     title: 'Portfel',
-    text: 'Wszystkie walory z zyskiem, stopą zwrotu i zmianą dnia. „Filtruj portfel” wybiera kategorie i konta (zapamiętuje wybór). Na dole: Przegląd tygodnia od AI i Analityk wyników spółek – wklejasz wyniki albo raport PDF, a AI porównuje je z konsensusem i historią.',
+    text: 'Wszystkie walory z zyskiem, stopą zwrotu i zmianą dnia. „Filtruj portfel” wybiera kategorie i konta (zapamiętuje wybór). Na dole: Przegląd tygodnia od AI.',
   },
   {
     view: 'shopping',
@@ -116,7 +116,7 @@ const STEPS = [
     emoji: '⚙️',
     anim: 'spin',
     title: 'Ustawienia',
-    text: 'Konta i import historii (np. z XTB), profile spółek dla Analityka, wygląd, konto w chmurze i kopia zapasowa. Pokażę trzy najważniejsze miejsca.',
+    text: 'Konta i import historii (np. z XTB), wygląd, konto w chmurze i kopia zapasowa. Pokażę trzy najważniejsze miejsca.',
   },
   {
     view: 'settings/notifications',
@@ -139,7 +139,7 @@ const STEPS = [
     target: ['settings-ai'],
     emoji: '✨',
     title: 'Funkcje AI',
-    text: 'Każdą funkcję AI (podsumowania newsów, paragony, ceny zakupów, analityk…) możesz osobno wyłączyć. Obok, w „Zużycie AI”, widać liczbę zapytań i dzienne limity darmowych modeli.',
+    text: 'Każdą funkcję AI (podsumowania newsów, paragony, ceny zakupów…) możesz osobno wyłączyć. Obok, w „Zużycie AI”, widać liczbę zapytań i dzienne limity darmowych modeli.',
   },
   {
     view: 'dashboard',

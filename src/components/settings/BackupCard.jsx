@@ -8,15 +8,13 @@ import { formatDateTime } from '../../lib/format.js';
 import { Badge, Button, Card, Modal, Toggle } from '../ui.jsx';
 import ClearHistoryButton from './ClearHistoryButton.jsx';
 
-// Dane poza stanem portfela: klucze ustawień (budżet, paragony, analizy…), tabele Supabase (zadania, zakupy), profil
+// Dane poza stanem portfela: klucze ustawień (budżet, paragony, zakupy, zadania), tabele Supabase (zadania, zakupy), profil.
+// Starsze kopie z kluczami usuniętych modułów (analizy wyników, profile spółek) – te sekcje są po cichu pomijane
 const PREF_GROUPS = [
   ['wealth-app-budget-v1', 'budżet'],
   ['wealth-app-receipts-v1', 'paragony'],
   ['wealth-app-shopping-v1', 'zakupy (lokalnie)'],
   ['wealth-app-daily-tasks-v1', 'zadania (lokalnie)'],
-  ['wealth-app-company-profiles-v1', 'profile spółek'],
-  ['wealth-app-earnings-v1', 'analizy wyników'],
-  ['wealth-app-earnings-history-v1', 'historia spółek'],
 ];
 function extrasOf(raw) {
   if (!raw || typeof raw !== 'object') return [];
@@ -120,7 +118,7 @@ export default function BackupCard() {
             {collectionLabel(c)}: <strong className="tabular">{state[c]?.length || 0}</strong>
           </span>
         ))}
-        <span>Oraz: budżet, paragony, zakupy, zadania (także z konta w chmurze), profile spółek, historia analiz i ustawienia widoków</span>
+        <span>Oraz: budżet, paragony, zakupy, zadania (także z konta w chmurze) i ustawienia widoków</span>
         <span>
           Rozmiar ≈ <strong>{(size / 1024).toFixed(0)} KB</strong>
         </span>

@@ -1,6 +1,6 @@
 // Kopia zapasowa (JSON) – dane trzymane w osobnych tabelach Supabase po zalogowaniu (poza stanem portfela i uiPrefs):
 // zadania dzienne / tygodniowe / miesięczne z historią odhaczeń i listy zakupów z pozycjami, a u właściciela –
-// „Mój Profil i Strategia” (przez serwer, /api/owner). Portfel, budżet, paragony, profile spółek i historia analiz są
+// „Mój Profil i Strategia” (przez serwer, /api/owner). Portfel, budżet i paragony są
 // już w kopii (stan aplikacji + klucze wealth-app-* w uiPrefs). W trybie lokalnym te tabele nie istnieją – zadania
 // i zakupy są w kluczach wealth-app-*-v1 (uiPrefs).
 // Import: wiersze przypisywane zalogowanemu użytkownikowi i scalane (upsert po kluczu głównym) – rodzice przed

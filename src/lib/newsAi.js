@@ -26,6 +26,24 @@ function writeCache(key, value) {
   }
 }
 
+// Ostatnie podsumowania dnia (skrót) dla Trenera AI – klucz wealth-app-* (synchronizacja z kontem → Trener na serwerze
+// widzi je w ui_prefs); najwyżej 7 dni, kilkaset znaków na dzień
+export const NEWS_DIGESTS_KEY = 'wealth-app-news-digests-v1';
+function rememberDigest(value) {
+  const s = value?.summary;
+  if (!s?.event) return;
+  try {
+    const day = new Date().toLocaleDateString('sv');
+    const list = JSON.parse(localStorage.getItem(NEWS_DIGESTS_KEY) || '[]');
+    const entry = { day, event: String(s.event).slice(0, 500), impact: (Array.isArray(s.impact) ? s.impact : []).slice(0, 3).map((x) => String(x).slice(0, 200)), sentiment: s.sentiment || '' };
+    const next = [entry, ...(Array.isArray(list) ? list : []).filter((x) => x?.day !== day)].slice(0, 7);
+    localStorage.setItem(NEWS_DIGESTS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: NEWS_DIGESTS_KEY } }));
+  } catch {
+    // bez zapamiętania – Trener i tak działa
+  }
+}
+
 export const articleKey = (link) => `a2|${link}`; // a2 – bez wtrącania stopy dywidendy (nowe instrukcje)
 // Podsumowanie dnia – klucz z dnia i zestawu artykułów (nowy artykuł = nowe podsumowanie)
 const hash = (text) => {
@@ -101,6 +119,7 @@ async function digestJob(key, payload) {
 export function storeSummary(key, body) {
   if (!key || !body?.summary) return false;
   writeCache(key, { summary: body.summary, basis: body.basis, ...(body.period ? { period: body.period } : {}), ...(body.note ? { note: body.note } : {}), ...(body.via ? { via: body.via } : {}) });
+  rememberDigest(body);
   return true;
 }
 
@@ -141,6 +160,7 @@ async function fetchSummary(key, payload) {
   if (!res.ok || !body.summary) throw new Error(body.error ? `${body.error}${body.detail ? ` – Google: ${body.detail}` : ''}` : (res.status === 404 ? 'Podsumowania AI są dostępne po wdrożeniu na serwerze (Vercel)' : res.status === 504 ? 'Serwer AI nie odpowiedział na czas – spróbuj ponownie za chwilę' : `HTTP ${res.status}`));
   const value = { summary: body.summary, basis: body.basis, ...(body.period ? { period: body.period } : {}), ...(body.note ? { note: body.note } : {}), ...(body.via ? { via: body.via } : {}) };
   writeCache(key, value);
+  if (payload.mode === 'digest') rememberDigest(value);
   return value;
 }
 
@@ -198,12 +218,6 @@ export async function ackAiJob(id) {
   }
 }
 export const requestBudgetSummary = (data, { background = false } = {}) => callAi({ mode: 'budget', ...data, ...(background ? { background: true } : {}) });
-// Analityk wyników: wyłącznie materiały użytkownika – files: [{ data: base64, mime, name }], history: liczby z archiwum
-// memory – skróty wcześniejszych analiz tej spółki (najnowsze najpierw): AI odnosi się do trendów i zapowiedzi z poprzednich okresów
-// metricNames – nazwy wskaźników z historii spółki (AI używa tych samych dla tych samych pozycji)
-export const requestEarnings = ({ query = '', text = '', files = [], history = [], profile = '', memory = [], metricNames = [], jobId = '' }) => callAi({ mode: 'earnings', query, text, ...(files.length ? { files } : {}), ...(history.length ? { history } : {}), ...(profile ? { profile } : {}), ...(memory.length ? { memory } : {}), ...(metricNames.length ? { metricNames } : {}), ...(jobId ? { jobId } : {}) });
-// Interpretacja zapisanej analizy (np. danych startowych): liczby z analizy + historia spółki + profil z Ustawień
-export const requestEarningsInterpretation = ({ analysis, history = [], profile = '', memory = [] }) => callAi({ mode: 'earnings-interpret', analysis, ...(history.length ? { history } : {}), ...(profile ? { profile } : {}), ...(memory.length ? { memory } : {}) });
 export async function requestTaskCategories(titles) {
   const items = [...new Set(titles.map((t) => String(t || '').trim()).filter(Boolean))].slice(0, 80);
   if (!items.length) return {};

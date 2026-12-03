@@ -1,8 +1,8 @@
-// Zadania AI w tle (paragon, analiza wyników): aplikacja nadaje zadaniu identyfikator i zapisuje je na urządzeniu
+// Zadania AI w tle (paragon, podsumowanie newsów dnia): aplikacja nadaje zadaniu identyfikator i zapisuje je na urządzeniu
 // (`fintrack-ai-jobs`, bez synchronizacji – wynik odbiera to urządzenie). Serwer kończy pracę także po zamknięciu
 // aplikacji i zapisuje wynik (tabela ai_jobs). Gdy odpowiedź dotrze od razu – zadanie jest potwierdzane i usuwane;
 // gdy aplikację zamknięto wcześniej – przy następnym otwarciu `resumeAiJobs` odbiera wynik i przekazuje go dalej:
-// paragon → kolejka `fintrack-pending-receipts` (Budżet otwiera ekran weryfikacji), analiza → zapis w Analityku.
+// paragon → kolejka `fintrack-pending-receipts` (Budżet otwiera ekran weryfikacji), podsumowanie → pamięć Newsów.
 import { ackAiJob, fetchAiJob, requestReceipt, storeSummary } from './newsAi.js';
 import { recordAiUsage } from './aiUsage.js';
 import { trackTask } from './bgTasks.js';
@@ -100,15 +100,22 @@ export function takePendingReceipt() {
   return list[0];
 }
 
-const JOB_LABEL = { receipt: 'Odczyt paragonu', earnings: 'Analiza wyników', digest: 'Podsumowanie newsów' };
+const JOB_LABEL = { receipt: 'Odczyt paragonu', digest: 'Podsumowanie newsów' };
 let resuming = false;
-// Odbiór wyników zadań z poprzednich sesji. handlers: { notify(text, kind), earnings(result) }
+// Odbiór wyników zadań z poprzednich sesji. handlers: { notify(text, kind), openBudget() }. Zadania usuniętych modułów
+// (np. dawny Analityk wyników – tryb „earnings”) są po cichu potwierdzane i usuwane
 export async function resumeAiJobs(handlers = {}) {
   if (resuming) return;
   resuming = true;
   try {
     for (const job of readJobs()) {
       if (active.has(job.id)) continue;
+      if (!JOB_LABEL[job.mode]) {
+        // zadanie usuniętego modułu – bez odbioru wyniku i komunikatu
+        write(JOBS_KEY, readJobs().filter((j) => j.id !== job.id));
+        ackAiJob(job.id);
+        continue;
+      }
       const age = Date.now() - job.at;
       let r;
       try {
@@ -126,8 +133,6 @@ export async function resumeAiJobs(handlers = {}) {
           window.dispatchEvent(new CustomEvent(PENDING_RECEIPT_EVENT));
           handlers.notify?.(`🧾 Paragon${r.result.receipt.shop ? ` ${r.result.receipt.shop}` : ''} odczytany w tle – sprawdź i zatwierdź w Budżecie`, 'success');
           handlers.openBudget?.();
-        } else if (job.mode === 'earnings' && r.result.analysis) {
-          handlers.earnings?.(r.result);
         } else if (job.mode === 'digest' && storeSummary(job.meta?.key, r.result)) {
           handlers.notify?.('📰 Podsumowanie newsów dokończone w tle – Newsy', 'success');
         }

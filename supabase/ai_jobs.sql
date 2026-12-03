@@ -2,7 +2,7 @@
 -- gdy aplikację zamknięto przed odpowiedzią. Przy następnym otwarciu aplikacja odbiera wynik i usuwa wpis.
 -- Uruchom raz w Supabase: SQL Editor → New query → wklej całość → Run (skrypt idempotentny; nie zmienia innych tabel).
 --
--- Kolumny: id – identyfikator nadany przez aplikację; mode – 'receipt' | 'earnings' | 'digest'; status – 'pending' | 'done' |
+-- Kolumny: id – identyfikator nadany przez aplikację; mode – 'receipt' | 'digest'; status – 'pending' | 'done' |
 -- 'error'; result – odpowiedź serwera (JSON); http_status – kod odpowiedzi.
 -- RLS: użytkownik widzi i usuwa tylko swoje zadania. Zapis wyłącznie przez serwer (/api/news-summary, service_role).
 

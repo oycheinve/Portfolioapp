@@ -3,7 +3,7 @@
 //   raw = { profile (owner_coach_profile), expenses (owner_expense_events), snapshots (owner_budget_snapshots),
 //           budget ({ 'RRRR-MM': wiersze }), budgetLog ({ 'RRRR-MM': wpisy }), tasks ({ daily, weekly, monthly }:
 //           { tasks, logs }), rules (reguły cykliczności zadań), planner (owner_planner.data), state (portfolios.data),
-//           earnings (zapisane analizy wyników spółek) }
+//           news (skróty ostatnich podsumowań dnia z Newsów) }
 // Wynik – zwięzła „pigułka” liczbowa (~2–3 kB) do kontekstu Trenera (computeCoachPill) i mikro-delta tygodnia
 // (coachDelta). sanitizeCoachPayload – anonimizacja przed wysłaniem do Gemini.
 import { categoryPacing, defaultFoodRow } from './budget.js';
@@ -42,7 +42,7 @@ export function prefsData(uiPrefs = {}) {
     budget: parseJson(uiPrefs['wealth-app-budget-v1'], {}),
     budgetLog: parseJson(uiPrefs['wealth-app-budget-log-v1'], {}),
     rules: parseJson(uiPrefs['wealth-app-task-rules-v1'], {}),
-    earnings: parseJson(uiPrefs['wealth-app-earnings-v1'], []),
+    news: parseJson(uiPrefs['wealth-app-news-digests-v1'], []),
   };
 }
 
@@ -267,8 +267,38 @@ function tasksBlock(tasks = {}, rules = {}, planner = null, events = [], today) 
   };
 }
 
-// ── Portfel: zmiana Net Worth (migawki dzienne), cel, analizy spółek ──
-function portfolioBlock(state, profile, earnings, today) {
+// Skład portfela (bez wyceny rynkowej): udział kont w ostatniej migawce wartości i walory z dodatnią liczbą sztuk
+function compositionOf(state) {
+  const last = (Array.isArray(state?.snapshots) ? state.snapshots : []).at(-1);
+  const accounts = Array.isArray(state?.accounts) ? state.accounts : [];
+  const vals = Object.entries(last?.accounts || {}).map(([id, v]) => ({ id, value: Number(v?.value) || 0 })).filter((x) => x.value > 0);
+  const sum = vals.reduce((a, x) => a + x.value, 0);
+  const byAccount = vals
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 8)
+    .map((x) => {
+      const a = accounts.find((y) => y.id === x.id);
+      return { type: a?.type || 'inne', pct: pct(x.value, sum) }; // bez nazw kont (mogą zawierać dane osobowe)
+    });
+  const qty = {};
+  for (const t of Array.isArray(state?.trades) ? state.trades : []) qty[t.instrumentId] = (qty[t.instrumentId] || 0) + (t.side === 'SELL' ? -1 : 1) * (Number(t.quantity) || 0);
+  const instruments = Array.isArray(state?.instruments) ? state.instruments : [];
+  const holdings = Object.entries(qty)
+    .filter(([, q]) => q > 1e-9)
+    .map(([id]) => instruments.find((i) => i.id === id))
+    .filter(Boolean)
+    .slice(0, 20)
+    .map((i) => clip(`${i.ticker || i.name || ''}${i.type ? ` (${i.type})` : ''}`, 60));
+  return { byAccount, holdings };
+}
+const newsBlock = (news) =>
+  (Array.isArray(news) ? news : [])
+    .filter((n) => n && n.event)
+    .slice(0, 7)
+    .map((n) => ({ day: clip(n.day, 10), event: clip(n.event, 400), impact: (Array.isArray(n.impact) ? n.impact : []).slice(0, 3).map((x) => clip(x, 160)), sentiment: clip(n.sentiment, 12) }));
+
+// ── Portfel: zmiana Net Worth (migawki dzienne), cel, skład portfela, podsumowania Newsów ──
+function portfolioBlock(state, profile, news, today) {
   const snaps = Array.isArray(state?.snapshots) ? state.snapshots : [];
   const total = (s) => Object.values(s?.accounts || {}).reduce((a, v) => a + (Number(v?.value) || 0), 0);
   const last = snaps.at(-1);
@@ -280,9 +310,8 @@ function portfolioBlock(state, profile, earnings, today) {
     change28d: nw !== null && prev ? r0(nw - total(prev)) : null,
     goal: clip(profile?.main_goal ?? profile?.mainGoal, 160) || null,
     fireTargetPct: nw !== null && Number(fire.targetNetWorth) > 0 ? pct(nw, Number(fire.targetNetWorth)) : null,
-    companies: (Array.isArray(earnings) ? earnings : [])
-      .slice(0, 3)
-      .map((e) => clip(`${e.analysis?.ticker || e.analysis?.company || ''} ${e.analysis?.quarter || ''}: ${e.analysis?.tldr || e.analysis?.headline || ''}`, 160)),
+    composition: compositionOf(state),
+    news: newsBlock(news),
   };
 }
 
@@ -302,7 +331,7 @@ export function computeCoachPill(raw, { now = new Date(), days = 28 } = {}) {
     drift: driftBlock(raw.snapshots, raw.budget, month, events),
     pacing: categoryPacing(rows, month, now, raw.budgetLog?.[month] || []).slice(0, 8),
     tasks: tasksBlock(raw.tasks, raw.rules, raw.planner, all, today),
-    portfolio: portfolioBlock(raw.state, raw.profile, raw.earnings, today),
+    portfolio: portfolioBlock(raw.state, raw.profile, raw.news, today),
   };
 }
 

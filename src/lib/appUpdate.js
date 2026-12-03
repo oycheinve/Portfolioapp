@@ -1,5 +1,5 @@
 // Nowa wersja aplikacji na serwerze (Vercel) przy otwartej starej karcie / PWA: pliki doładowywane w trakcie pracy
-// (np. odczyt PDF – `pdfText-<hash>.js`) mają w nowym wdrożeniu inne nazwy, a starych już nie ma → „Failed to fetch
+// (osobne fragmenty kodu, np. `Coach-<hash>.js`) mają w nowym wdrożeniu inne nazwy, a starych już nie ma → „Failed to fetch
 // dynamically imported module”. Wtedy jednorazowe przeładowanie strony wczytuje aktualną wersję. Ochrona przed pętlą:
 // najwyżej jedno automatyczne przeładowanie na 60 s (sessionStorage).
 const GUARD_KEY = 'fintrack-chunk-reload';

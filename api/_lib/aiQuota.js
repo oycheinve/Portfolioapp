@@ -11,7 +11,6 @@ import { createClient } from '@supabase/supabase-js';
 import { env, supabaseServiceKey, supabaseUrl } from '../_env.js';
 
 export const AI_MODULES = {
-  earnings: 'Analityk spółek',
   receipt: 'Skaner paragonów',
   shopping: 'Lista zakupów',
   news: 'Newsy',
@@ -20,8 +19,6 @@ export const AI_MODULES = {
   tasks: 'Zadania',
 };
 const MODE_MODULE = {
-  earnings: 'earnings',
-  'earnings-interpret': 'earnings',
   receipt: 'receipt',
   shopping: 'shopping',
   'shopping-prices': 'shopping',
@@ -110,7 +107,7 @@ export async function usageStats(userId) {
   if (err) return { ...base, reason: isMissing(err) ? 'Uruchom supabase/ai_usage.sql w Supabase' : err.message };
   const modules = {};
   for (const r of mine.data || []) {
-    const m = (modules[r.module] ||= { id: r.module, label: AI_MODULES[r.module] || r.module, calls: 0, fallbackCalls: 0, in: 0, out: 0, background: 0, blocked: 0, todayCalls: 0 });
+    const m = (modules[r.module] ||= { id: r.module, label: AI_MODULES[r.module] || 'Inne (wcześniejsze moduły)', calls: 0, fallbackCalls: 0, in: 0, out: 0, background: 0, blocked: 0, todayCalls: 0 });
     m.calls += r.calls;
     m.fallbackCalls += r.fallback_calls;
     m.in += Number(r.tokens_in) || 0;

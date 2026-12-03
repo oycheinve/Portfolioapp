@@ -1,5 +1,5 @@
 // Zadania AI w toku w tej sesji aplikacji – niezależnie od otwartej zakładki: wskaźnik w nagłówku i stan przycisków
-// po powrocie na ekran (paragon, analiza wyników). Bez Reacta – czytane przez useSyncExternalStore.
+// po powrocie na ekran (paragon, podsumowania newsów, Trener). Bez Reacta – czytane przez useSyncExternalStore.
 let running = [];
 const listeners = new Set();
 const emit = () => listeners.forEach((l) => l());

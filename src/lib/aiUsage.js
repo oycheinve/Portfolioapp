@@ -6,13 +6,14 @@ export const USAGE_KEY = 'fintrack-ai-usage-v1';
 export const USAGE_EVENT = 'fintrack-ai-usage';
 
 export const USAGE_CATEGORIES = [
-  { id: 'earnings', label: 'Analityk spółek', hint: 'analizy wyników, esencje PDF, interpretacje', modes: ['earnings', 'earnings-interpret'] },
   { id: 'shopping', label: 'Zakupy', hint: 'inteligentne ceny i kategorie produktów', modes: ['shopping-prices', 'shopping'] },
   { id: 'budget', label: 'Budżet i paragony', hint: 'paragony, podsumowania budżetu', modes: ['receipt', 'budget'] },
   { id: 'news', label: 'Newsy', hint: 'podsumowania artykułów i dnia', modes: ['article', 'digest'] },
   { id: 'other', label: 'Zadania i przegląd tygodnia', hint: 'kategorie zadań, tygodniowy przegląd portfela', modes: ['tasks', 'weekly-review'] },
 ];
-const catOf = (mode) => USAGE_CATEGORIES.find((c) => c.modes.includes(mode))?.id || 'other';
+// Tryby usuniętych modułów (dawny Analityk wyników) – osobna, niewyświetlana kategoria: liczy się do sumy miesiąca
+const RETIRED_MODES = new Set(['earnings', 'earnings-interpret']);
+const catOf = (mode) => (RETIRED_MODES.has(mode) ? 'earnings' : USAGE_CATEGORIES.find((c) => c.modes.includes(mode))?.id || 'other');
 
 const pad = (n) => String(n).padStart(2, '0');
 const localDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -118,7 +119,11 @@ export function monthUsage(u, month) {
   const data = u.months[month] || {};
   const zero = { requests: 0, cached: 0, errors: 0, calls: 0, in: 0, out: 0 };
   const byCat = USAGE_CATEGORIES.map((c) => ({ ...c, ...zero, ...(data[c.id] || {}) }));
-  const total = byCat.reduce((t, c) => Object.fromEntries(Object.keys(zero).map((k) => [k, t[k] + c[k]])), zero);
+  // Suma: także zapisy kategorii usuniętych modułów (np. dawny Analityk spółek) – bez osobnego kafelka
+  const legacy = Object.entries(data)
+    .filter(([id, v]) => !id.startsWith('_') && v && typeof v === 'object' && !USAGE_CATEGORIES.some((c) => c.id === id))
+    .map(([, v]) => ({ ...zero, ...v }));
+  const total = [...byCat, ...legacy].reduce((t, c) => Object.fromEntries(Object.keys(zero).map((k) => [k, t[k] + (Number(c[k]) || 0)])), zero);
   return { total, byCat, models: data._models || {} };
 }
 export const todayCalls = (u, now = new Date()) => u.days[dayKey(now)] || 0;

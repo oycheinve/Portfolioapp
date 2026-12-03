@@ -51,7 +51,8 @@ const VIEWS = {
 // Dawny panel #/notifications – teraz w Ustawieniach (Powiadomienia i AI → Powiadomienia)
 // Rejestr wpłat i wypłat – teraz w Ustawieniach (Majątek i konta)
 // Cash Flow Forecast – teraz sekcja Dywidend; FIRE – ukryty (adres prowadzi na Pulpit)
-const ALIASES = { cash: 'settings/cash', notifications: 'settings/notifications', stats: 'charts', stress: 'simulations/stress', quotes: 'charts/quotes', cashflow: 'dividends/cashflow', fire: 'dashboard' };
+// Usunięte moduły: Profile spółek (Ustawienia) i Analityk wyników (Portfel)
+const ALIASES = { 'settings/company-profiles': 'settings', earnings: 'portfolio', 'portfolio/earnings': 'portfolio', cash: 'settings/cash', notifications: 'settings/notifications', stats: 'charts', stress: 'simulations/stress', quotes: 'charts/quotes', cashflow: 'dividends/cashflow', fire: 'dashboard' };
 
 function readHash() {
   let h = window.location.hash.replace('#/', '').replace('#', '');

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Bell, Building2, CalendarCheck2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, FileText, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Upload, UserRound, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
+import { ArrowLeftRight, Bell, Building2, CalendarCheck2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Upload, UserRound, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { ACCOUNT_TYPES, OTHER_ASSET_CATEGORIES, TAX_BRACKETS, XTB_FX_FEE_PCT } from '../lib/constants.js';
 import { accountFxPct } from '../lib/engine.js';
@@ -20,7 +20,6 @@ import AiFeaturesCard from '../components/settings/AiFeaturesCard.jsx';
 import AiUsageCard from '../components/settings/AiUsageCard.jsx';
 import { START_TOUR_EVENT } from '../components/OnboardingTour.jsx';
 import NewsFilterCard from '../components/settings/NewsFilterCard.jsx';
-import CompanyProfilesCard from '../components/settings/CompanyProfilesCard.jsx';
 import OwnerProfileCard from '../components/settings/OwnerProfileCard.jsx';
 import TaskHistoryEditor from '../components/settings/TaskHistoryEditor.jsx';
 import MonthCloseCard from '../components/dashboard/MonthCloseCard.jsx';
@@ -66,7 +65,6 @@ const SECTIONS = {
   lists: { title: 'Zakupy i Zadania', hint: 'Grupowanie według kategorii', icon: Layers, render: () => <ListsGroupingCard /> },
   appearance: { title: 'Wygląd', hint: 'Motyw: jasny, ciemny, różowy lub systemowy', icon: Palette, render: () => <AppearanceCard /> },
   'dividend-sync': { title: 'Dane dywidend', hint: 'Automatyczne daty i kwoty z Yahoo / historii wypłat', icon: CloudDownload, render: () => <DividendSyncCard /> },
-  'company-profiles': { title: 'Profile spółek', hint: 'Opis, profil i notatki – kontekst dla Analityka wyników', icon: FileText, render: () => <CompanyProfilesCard /> },
   fire: { title: 'Cele FIRE', hint: 'Rok, majątek i dochód docelowy', icon: Target, render: () => <FireGoalsCard /> },
   tax: { title: 'Podatki', hint: 'Parametry kalkulatora ulgi IKZE', icon: Scale, render: () => <TaxSection /> },
   'news-filter': { title: 'Filtr newsów', hint: 'Ukrywanie promocji i ofert sklepów, własne słowa do ukrycia', icon: Filter, render: () => <NewsFilterCard /> },
@@ -112,7 +110,7 @@ const GROUPS = [
     sections: [
       { label: 'Cele i podatki', items: ['fire', 'tax'] },
       { label: 'Dane rynkowe', items: ['prices', 'dividend-sync', 'inflation'] },
-      { label: 'Spółki i wiadomości', items: ['company-profiles', 'news-filter'] },
+      { label: 'Wiadomości', items: ['news-filter'] },
     ],
   },
   {

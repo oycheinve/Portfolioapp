@@ -203,7 +203,7 @@ export function Layout({ view, onNavigate, children }) {
       .catch(() => {});
     setTaskNotifier(actions.notify);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Zadania AI w tle (paragon, analiza wyników) dokończone przez serwer po zamknięciu aplikacji – odbiór przy starcie,
+  // Zadania AI w tle (paragon, podsumowanie newsów dnia) dokończone przez serwer po zamknięciu aplikacji – odbiór przy starcie,
   // po powrocie do aplikacji i co 15 s, dopóki są otwarte zadania (zob. src/lib/aiJobs.js)
   useEffect(() => {
     let timer = null;
@@ -215,11 +215,6 @@ export function Layout({ view, onNavigate, children }) {
             notify: actions.notify,
             openBudget: () => {
               if (!String(window.location.hash).startsWith('#/budget')) window.location.hash = '#/budget';
-            },
-            earnings: async (result) => {
-              const e = await import('../lib/earnings.js');
-              const entry = e.saveEarnings(result);
-              actions.notify(`📊 Analiza ${entry.analysis.company} ${entry.analysis.quarter} dokończona w tle – Portfel → Analityk wyników`, 'success');
             },
           });
           clearTimeout(timer);
@@ -515,7 +510,7 @@ function BottomTab({ item, active, badge, onClick }) {
   );
 }
 
-// Zadania AI w toku (paragon, analiza wyników) – widoczne na każdej zakładce; po zakończeniu wynik i komunikat
+// Zadania AI w toku (paragon, podsumowania newsów, Trener) – widoczne na każdej zakładce; po zakończeniu wynik i komunikat
 function AiTasksBadge() {
   const tasks = useSyncExternalStore(subscribeTasks, runningTasks);
   if (!tasks.length) return null;

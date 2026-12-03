@@ -9,7 +9,8 @@ import { quotaBegin, quotaFinish } from './aiQuota.js';
 export const LEARNING_PLAN = [
   { day: 1, topic: 'budget', title: 'Budżet, zachcianki, dyscyplina zakupowa i reguły wyjątków', pick: (p) => ({ finance: p.finance, drift: p.drift, pacing: p.pacing }) },
   { day: 2, topic: 'wealth', title: 'Majątek, portfel, poduszka i cel z profilu', pick: (p) => ({ portfolio: p.portfolio }) },
-  { day: 3, topic: 'companies', title: 'Spółki, analizy wyników i newsy', pick: (p) => ({ companies: p.portfolio.companies }) },
+  // Dzień 3: wyłącznie podsumowania Newsów i ogólny skład portfela; bez danych – krok zaliczany bez wywołania AI
+  { day: 3, topic: 'companies', title: 'Newsy i skład portfela', pick: (p) => ({ news: p.portfolio.news, composition: p.portfolio.composition }), skipIfEmpty: (x) => !x.news?.length && !x.composition?.holdings?.length && !x.composition?.byAccount?.length },
   { day: 4, topic: 'tasks', title: 'Zadania, konsekwencja i wzorce prokrastynacji', pick: (p) => ({ tasks: p.tasks }) },
   { day: 5, topic: 'planner', title: 'Planer Tygodnia – pojemność dni z planem zajęć', pick: (p) => ({ planner: { heavyPlanDaysPct: p.tasks.heavyPlanDaysPct, lightPlanDaysPct: p.tasks.lightPlanDaysPct, pinnedPct: p.tasks.pinnedPct, unpinnedPct: p.tasks.unpinnedPct } }) },
   { day: 6, topic: 'correlations', title: 'Synteza korelacji (finanse ↔ zadania ↔ plan)', pick: (p) => ({ weekdays: p.finance.weekdays, tasks: { habitsPct: p.tasks.habitsPct, impulseOnGoodHabitDaysMonThu: p.tasks.impulseOnGoodHabitDaysMonThu, impulseOnWeakHabitDaysMonThu: p.tasks.impulseOnWeakHabitDaysMonThu }, drift: p.drift.last3 }) },
@@ -146,6 +147,10 @@ export async function learningStep(db, userId, profileRow) {
     const { result } = await guardedAi(userId, true, () => summarize(`<profil>${JSON.stringify(context)}</profil>\n<wnioski>\n${lessons}\n</wnioski>`, PROFILE_SPEC));
     content = result.profile;
     await addMemory(db, userId, { kind: 'profile', topic: 'profile', content });
+  } else if (plan.skipIfEmpty?.(plan.pick(pill))) {
+    // Brak danych dla paczki (np. brak zapisanych podsumowań Newsów i pusty portfel) – krok zaliczony bez AI
+    content = `${plan.title}: brak danych do analizy – paczka pominięta.`;
+    await addMemory(db, userId, { kind: 'lesson', topic: plan.topic, content, data: { skipped: true } });
   } else {
     const payload = sanitizeCoachPayload(plan.pick(pill));
     const { result } = await guardedAi(userId, true, () => summarize(`Paczka nauki ${day}/7: ${plan.title}.\n<profil>${JSON.stringify(context)}</profil>\n<dane>${JSON.stringify(payload)}</dane>`, LESSON_SPEC));

@@ -7,7 +7,6 @@ import { formatDate, formatMoney, formatNumber, formatPLN, formatPercent, signCl
 import { Card, Dropdown, EmptyState, Modal, Segmented } from '../components/ui.jsx';
 import OperationFormModal, { emptyOperation } from '../components/cash/OperationFormModal.jsx';
 import { DividendsModal, InstrumentEditModal, PriceChartModal } from '../components/portfolio/RowModals.jsx';
-import EarningsAnalyst from '../components/portfolio/EarningsAnalyst.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import WeeklyReviewCard from '../components/dashboard/WeeklyReviewCard.jsx';
 
@@ -502,11 +501,8 @@ export default function PortfolioView({ onNavigate }) {
         </p>
       </details>
 
-      {/* Analityk wyników spółek (BETA): konsensus, Beat/Miss, kwartały – archiwum 12 mies. */}
-      {/* Przegląd tygodnia (AI) – nad Analitykiem wyników */}
+      {/* Przegląd tygodnia (AI) */}
       {aiOn(state.settings, 'weeklyReview') && <WeeklyReviewCard />}
-
-      {aiOn(state.settings, 'earnings') && <EarningsAnalyst />}
 
       <Modal open={!!opsFor} onClose={() => setOpsFor(null)} title={`Operacje: ${opsFor?.name || ''}`}>
         {opsFor && (
