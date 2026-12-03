@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Camera, Candy, Check, ChevronDown, Image as ImageIcon, Loader2, Pencil, Plus, Receipt, Split, Trash2, X } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { applyDeposits, applyMemory, assignBudgetRows, itemShare, cacheReceipt, cachedReceipt, compressImage, imageHash, learnBudget, learnFromReceipt, readReceipts, receiptParts, receiptRows, receiptTotals, writeReceipts } from '../../lib/receipts.js';
-import { requestReceipt } from '../../lib/newsAi.js';
-import { PENDING_RECEIPT_EVENT, beginJob, endJob, isNetworkDrop, takePendingReceipt } from '../../lib/aiJobs.js';
+import { PENDING_RECEIPT_EVENT, runningTasks, scanReceiptInBackground, subscribeTasks, takePendingReceipt, watchReceipts } from '../../lib/aiJobs.js';
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
 import { isOwnerNow, markShoppingDone, openShoppingItems, recordExpense } from '../../lib/ownerTracking.js';
 import { impulseHint } from '../../lib/impulse.js';
@@ -59,6 +58,9 @@ export function ReceiptScanner({ rows, onSave, month }) {
   const fileRef = useRef(null);
   const [busy, setBusy] = useState('');
   const [draft, setDraft] = useState(null);
+  // Odczyty AI w toku (także rozpoczęte przed zmianą zakładki) – wynik przyjdzie kolejką paragonów
+  const tasks = useSyncExternalStore(subscribeTasks, runningTasks);
+  const inBackground = tasks.filter((t) => t.kind === 'receipt').length;
   // Tylko właściciel: niezaznaczone pozycje Listy zakupów (z szacunkiem ceny) i jej magazyn (odhaczanie dopasowanych)
   const ownerList = useRef(null);
   const [ownerItems, setOwnerItems] = useState(null);
@@ -156,8 +158,12 @@ export function ReceiptScanner({ rows, onSave, month }) {
       }
     };
     pick();
+    const unwatch = watchReceipts();
     window.addEventListener(PENDING_RECEIPT_EVENT, pick);
-    return () => window.removeEventListener(PENDING_RECEIPT_EVENT, pick);
+    return () => {
+      unwatch();
+      window.removeEventListener(PENDING_RECEIPT_EVENT, pick);
+    };
   }, [rowsReady, draft]); // eslint-disable-line react-hooks/exhaustive-deps
   const processImage = async (file) => {
     ownerList.current = null; // świeża lista zakupów przy każdym skanie
@@ -166,22 +172,19 @@ export function ReceiptScanner({ rows, onSave, month }) {
       const img = await compressImage(file);
       const hash = await imageHash(img.base64);
       // Krok 1: lokalna pamięć (ten sam paragon – bez kosztu AI)
-      let receipt = cachedReceipt(hash);
-      if (!receipt) {
-        setBusy('AI odczytuje paragon…');
-        // Zadanie w tle: po zamknięciu aplikacji serwer i tak dokończy odczyt – wynik pokaże się przy kolejnym otwarciu
-        const jobId = beginJob('receipt', { hash });
-        // Właściciel: niezaznaczone pozycje Listy zakupów jako kontekst tego samego zapytania OCR
-        const extras = isOwnerNow() ? { ownerExtras: true, shoppingList: (await loadOwnerList()).map((x) => x.title) } : null;
-        try {
-          receipt = (await requestReceipt(img.base64, img.mime, receiptRows(rows).map((r) => r.name.trim()), jobId, extras)).receipt;
-          endJob(jobId);
-        } catch (e) {
-          endJob(jobId, { keep: isNetworkDrop(e) });
-          throw e;
-        }
+      const cached = cachedReceipt(hash);
+      if (cached) {
+        setBusy('');
+        finishReceipt(cached, hash);
+        return;
       }
-      finishReceipt(receipt, hash);
+      // Właściciel: niezaznaczone pozycje Listy zakupów jako kontekst tego samego zapytania OCR
+      const extras = isOwnerNow() ? { ownerExtras: true, shoppingList: (await loadOwnerList()).map((x) => x.title) } : null;
+      setBusy('');
+      // Odczyt w tle: możesz zmienić zakładkę albo zamknąć aplikację – paragon wróci do weryfikacji w Budżecie
+      actions.notify('🧾 AI odczytuje paragon w tle – możesz korzystać z aplikacji, weryfikacja otworzy się sama', 'info');
+      const { viewed, receipt } = await scanReceiptInBackground({ base64: img.base64, mime: img.mime, hash, budget: receiptRows(rows).map((r) => r.name.trim()), extras });
+      if (!viewed) actions.notify(`🧾 Paragon${receipt.shop ? ` ${receipt.shop}` : ''} odczytany – otwórz Budżet, aby go sprawdzić i zatwierdzić`, 'success');
     } catch (err) {
       actions.notify(`Paragon: ${err.message}`, 'warn');
     } finally {
@@ -202,6 +205,11 @@ export function ReceiptScanner({ rows, onSave, month }) {
       >
         {busy ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />} {busy || 'Skanuj paragon'}
       </button>
+      {inBackground > 0 && (
+        <span className="inline-flex h-8 items-center gap-1 rounded-full bg-blue-50 px-2.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300" role="status" aria-label="Paragony odczytywane w tle">
+          <Loader2 size={12} className="animate-spin" /> AI czyta {inBackground > 1 ? `${inBackground} paragony` : 'paragon'}…
+        </span>
+      )}
       {camera && (
         <CameraCapture
           onCapture={(blob) => {

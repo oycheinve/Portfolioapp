@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Check, ChevronDown, Copy, FileText, History, Image as ImageIcon, Loader2, Paperclip, Sparkles, Trash2, X } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
@@ -7,6 +7,7 @@ import { compressImage } from '../../lib/receipts.js';
 import { importChunk } from '../../lib/appUpdate.js';
 import { PREFS_CHANGED_EVENT } from '../../lib/budget.js';
 import { beginJob, endJob, isNetworkDrop } from '../../lib/aiJobs.js';
+import { runningTasks, subscribeTasks, trackTask } from '../../lib/bgTasks.js';
 import { EARNINGS_KEY, RETENTION_DAYS, analysisMemory, attachGuidance, isAnnualPeriod, isGuidanceOnly, latestResultsEntry, mergeGuidanceEntries, overallVerdict, companyKey, companyMetricNames, companyPeriods, deleteCompanyHistory, deleteEarnings, periodOrder, metricRef, readEarnings, readHistory, saveEarnings, setInterpretation, surprise } from '../../lib/earnings.js';
 import { chartChrome, seriesColor } from '../../lib/colors.js';
 import { findProfile, hasContent, profileContext, profileKpis, readProfiles } from '../../lib/companyProfiles.js';
@@ -59,6 +60,18 @@ export default function EarningsAnalyst() {
   const [busy, setBusy] = useState('');
   const [list, setList] = useState(readEarnings);
   const [hist, setHist] = useState(readHistory);
+  // Analiza rozpoczęta przed zmianą zakładki trwa dalej (zapis w pamięci urządzenia) – po powrocie stan „w toku”,
+  // a po jej zakończeniu odświeżenie listy
+  const bgBusy = useSyncExternalStore(subscribeTasks, runningTasks).some((t) => t.kind === 'earnings');
+  const shownBusy = busy || (bgBusy ? 'AI analizuje Twoje materiały w tle…' : '');
+  const wasBg = useRef(bgBusy);
+  useEffect(() => {
+    if (wasBg.current && !bgBusy) {
+      setList(readEarnings());
+      setHist(readHistory());
+    }
+    wasBg.current = bgBusy;
+  }, [bgBusy]);
   const [company, setCompany] = useState(() => companyKey(readEarnings()[0]?.analysis || {}) || Object.keys(readHistory())[0] || null);
   const [openKey, setOpenKey] = useState(() => readEarnings()[0]?.key || null);
   const [toggled, setToggled] = useState({}); // ręcznie rozwinięte / zwinięte analizy (domyślnie: tylko najświeższa)
@@ -182,6 +195,8 @@ export default function EarningsAnalyst() {
     const known = hist[companyKey({ ticker: query.trim() })] || (!query.trim() && company ? hist[company] : null);
     const history = known ? companyPeriods(known).map(({ quarter, revenue, netIncome, ebitda, eps }) => ({ quarter, revenue, netIncome, ebitda, eps })) : [];
     setBusy('AI analizuje Twoje materiały…');
+    // Działa dalej po zmianie zakładki (wynik zapisuje się w historii); po zamknięciu aplikacji – zadanie na serwerze
+    const finishTask = trackTask('earnings', 'Analiza wyników');
     try {
       const profile = profileContext(matched);
       // Pamięć analiz: skróty wcześniejszych analiz tej spółki – AI sprawdza, czy trendy / zapowiedzi się materializują
@@ -239,6 +254,7 @@ export default function EarningsAnalyst() {
     } catch (err) {
       actions.notify(`Analityk wyników: ${err.message}`, 'warn');
     } finally {
+      finishTask();
       setBusy('');
     }
   };
@@ -305,7 +321,7 @@ export default function EarningsAnalyst() {
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={MAX_TEXT} placeholder="Wklej komunikat / tabelę z wynikami (możesz dopisać konsensus, np. „konsensus zysku netto 120 mln”)" aria-label="Wklejone wyniki" className={`${inputCls} h-auto py-2`} />
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <input ref={fileRef} type="file" multiple accept="image/*,application/pdf,.pdf,.txt,.csv,.tsv,.md,.json,.html,.htm,.xml,text/*" className="hidden" onChange={addFiles} aria-label="Pliki z wynikami" />
-          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-stone-200 px-3 font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50 dark:border-white/10 dark:text-stone-200 dark:hover:bg-white/5">
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!shownBusy} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-stone-200 px-3 font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50 dark:border-white/10 dark:text-stone-200 dark:hover:bg-white/5">
             <Paperclip size={14} /> Dodaj pliki (PDF, zrzuty, tekst)
           </button>
           {files.map((f) => (
@@ -320,12 +336,13 @@ export default function EarningsAnalyst() {
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <button type="submit" disabled={!!busy || (!text.trim() && !files.length)} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950">
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} Analizuj i zapisz
+          <button type="submit" disabled={!!shownBusy || (!text.trim() && !files.length)} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950">
+            {shownBusy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} Analizuj i zapisz
           </button>
-          {busy && (
+          {shownBusy && (
             <span className="text-xs text-violet-600 dark:text-violet-300" aria-live="polite">
-              {busy}
+              {shownBusy}
+              <span className="block text-[10px] text-stone-400">możesz przejść do innej zakładki – zapis i komunikat przyjdą same</span>
             </span>
           )}
         </div>

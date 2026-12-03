@@ -3,14 +3,19 @@
 // aplikacji i zapisuje wynik (tabela ai_jobs). Gdy odpowiedź dotrze od razu – zadanie jest potwierdzane i usuwane;
 // gdy aplikację zamknięto wcześniej – przy następnym otwarciu `resumeAiJobs` odbiera wynik i przekazuje go dalej:
 // paragon → kolejka `fintrack-pending-receipts` (Budżet otwiera ekran weryfikacji), analiza → zapis w Analityku.
-import { ackAiJob, fetchAiJob } from './newsAi.js';
+import { ackAiJob, fetchAiJob, requestReceipt } from './newsAi.js';
 import { recordAiUsage } from './aiUsage.js';
+import { trackTask } from './bgTasks.js';
+
+export { runningTasks, subscribeTasks } from './bgTasks.js';
 
 const JOBS_KEY = 'fintrack-ai-jobs';
 export const PENDING_RECEIPTS_KEY = 'fintrack-pending-receipts';
 export const PENDING_RECEIPT_EVENT = 'fintrack-pending-receipt';
 const STALE_MS = 4 * 60 * 1000; // dłużej „w toku” – funkcja serwera już nie żyje (limit 60 s)
 const active = new Set(); // zadania, na które ta sesja aplikacji jeszcze czeka
+export const JOBS_CHANGED_EVENT = 'fintrack-ai-jobs-changed';
+
 
 const read = (k, d) => {
   try {
@@ -40,7 +45,11 @@ export function beginJob(mode, meta = {}) {
 // Odpowiedź dotarła do aplikacji (sukces albo błąd zapytania) – zadanie zamknięte, wynik na serwerze niepotrzebny
 export function endJob(id, { keep = false } = {}) {
   active.delete(id);
-  if (keep) return; // np. przerwane połączenie – wynik odbierzemy przy kolejnym otwarciu
+  if (keep) {
+    // np. przerwane połączenie – wynik odbierzemy z serwera (Layout sprawdza zaraz i co 15 s)
+    window.dispatchEvent(new CustomEvent(JOBS_CHANGED_EVENT));
+    return;
+  }
   write(JOBS_KEY, readJobs().filter((j) => j.id !== id));
   ackAiJob(id);
 }
@@ -52,6 +61,37 @@ export const hasOpenJobs = () => readJobs().some((j) => !active.has(j.id));
 export function readPendingReceipts() {
   const v = read(PENDING_RECEIPTS_KEY, []);
   return Array.isArray(v) ? v : [];
+}
+// Ekran Budżetu ze skanerem otwarty (odbierze paragon od razu) – licznik, bez Reacta
+let receiptViewers = 0;
+export const watchReceipts = () => {
+  receiptViewers += 1;
+  return () => {
+    receiptViewers -= 1;
+  };
+};
+function enqueueReceipt(receipt, hash) {
+  write(PENDING_RECEIPTS_KEY, [...readPendingReceipts(), { receipt, hash: hash || '', at: Date.now() }]);
+  window.dispatchEvent(new CustomEvent(PENDING_RECEIPT_EVENT));
+}
+// Odczyt paragonu przez AI niezależny od ekranu: wynik trafia do kolejki paragonów (Budżet otwiera weryfikację od razu
+// albo przy następnym wejściu), więc zmiana zakładki nic nie przerywa; zamknięcie aplikacji – zadanie ai_jobs na serwerze.
+// Zwraca { viewed } – czy skaner był otwarty w chwili odczytu. Błąd – wyjątek.
+export async function scanReceiptInBackground({ base64, mime, hash, budget, extras }) {
+  const done = trackTask('receipt', 'Odczyt paragonu');
+  const jobId = beginJob('receipt', { hash });
+  try {
+    const { receipt } = await requestReceipt(base64, mime, budget, jobId, extras);
+    endJob(jobId);
+    if (!receipt?.items?.length) throw new Error('Nie rozpoznano pozycji – zrób wyraźniejsze zdjęcie całego paragonu');
+    enqueueReceipt(receipt, hash);
+    return { viewed: receiptViewers > 0, receipt };
+  } catch (e) {
+    if (active.has(jobId)) endJob(jobId, { keep: isNetworkDrop(e) });
+    throw e;
+  } finally {
+    done();
+  }
 }
 export function takePendingReceipt() {
   const list = readPendingReceipts();

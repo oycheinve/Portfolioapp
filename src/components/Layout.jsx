@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Brain, CalendarRange, ClipboardList, Cloud, CloudOff, Coins, FileText, Gem, Flame, Heart, FlaskConical, LayoutDashboard, LineChart, ListChecks, Menu, Monitor, Moon, Newspaper, PieChart, RefreshCw, Settings, Shield, ShoppingCart, Sun, Table2, Target, Wallet, Waves, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Brain, Loader2, CalendarRange, ClipboardList, Cloud, CloudOff, Coins, FileText, Gem, Flame, Heart, FlaskConical, LayoutDashboard, LineChart, ListChecks, Menu, Monitor, Moon, Newspaper, PieChart, RefreshCw, Settings, Shield, ShoppingCart, Sun, Table2, Target, Wallet, Waves, X } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { formatDateTime } from '../lib/format.js';
 import { computeAllocation } from '../lib/allocation.js';
@@ -10,6 +10,7 @@ import { ownerApi, refreshOwner, useOwner } from '../lib/owner.js';
 import { flushOwnerQueue, scheduleBudgetSnapshot } from '../lib/ownerTracking.js';
 import { BUDGET_KEY } from '../lib/budget.js';
 import { purgeRetiredPrefs } from '../lib/prefsMerge.js';
+import { runningTasks, subscribeTasks } from '../lib/bgTasks.js';
 
 // mobile: true = zakładka w dolnym pasku na telefonie; pozostałe w arkuszu „Więcej”
 // hidden: true = tymczasowo ukryta we wszystkich menu (widok i adres #/… nadal działają, kod bez zmian)
@@ -226,11 +227,18 @@ export function Layout({ view, onNavigate, children }) {
         .catch(() => {});
     const first = setTimeout(run, 2500);
     const onVis = () => document.visibilityState === 'visible' && run();
+    // Połączenie zerwane w trakcie (telefon uśpił aplikację) – wynik odbierany z serwera
+    const onChanged = () => {
+      clearTimeout(timer);
+      timer = setTimeout(run, 5000);
+    };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('fintrack-ai-jobs-changed', onChanged);
     return () => {
       clearTimeout(first);
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('fintrack-ai-jobs-changed', onChanged);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Brak sieci (np. aplikacja na telefonie offline) – widoczny znaczek; dane działają z pamięci urządzenia
@@ -324,6 +332,7 @@ export function Layout({ view, onNavigate, children }) {
             {navLabel(current, state.settings)}
           </h1>
           <div className="ml-auto flex items-center gap-2">
+            <AiTasksBadge />
             {!online && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" title="Brak połączenia – dane z pamięci urządzenia, kursy z ostatnich danych">
                 <CloudOff size={12} /> Offline
@@ -502,6 +511,18 @@ function BottomTab({ item, active, badge, onClick }) {
       </span>
       {item.label}
     </button>
+  );
+}
+
+// Zadania AI w toku (paragon, analiza wyników) – widoczne na każdej zakładce; po zakończeniu wynik i komunikat
+function AiTasksBadge() {
+  const tasks = useSyncExternalStore(subscribeTasks, runningTasks);
+  if (!tasks.length) return null;
+  const label = tasks.map((t) => t.label).join(', ');
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300" role="status" aria-label={`AI pracuje w tle: ${label}`} title={`AI pracuje w tle: ${label}`}>
+      <Loader2 size={12} className="animate-spin" /> AI{tasks.length > 1 ? ` ×${tasks.length}` : ''}
+    </span>
   );
 }
 
