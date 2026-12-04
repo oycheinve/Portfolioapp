@@ -23,6 +23,7 @@ import AlternativesView from './views/Alternatives.jsx';
 import PlannerView from './views/Planner.jsx';
 import CoachView from './views/Coach.jsx';
 import { useOwner } from './lib/owner.js';
+import UpdatePrompt from './components/UpdatePrompt.jsx';
 
 const VIEWS = {
   dashboard: Dashboard,
@@ -92,20 +93,24 @@ export default function App() {
 
   const View = VIEWS[view] || Dashboard;
 
+  // Nowsza wersja na serwerze przy otwartej aplikacji – okienko „Odśwież” (także na ekranie logowania)
   return (
-    <AuthGate>
-      {(cloud) => (
-        <AppProvider key={cloud?.user.id || 'local'} cloud={cloud}>
-          <Layout view={view} onNavigate={navigate}>
-            {/* Płynne przejście między zakładkami (zanikanie + lekki ruch w górę; bez animacji przy „ograniczeniu ruchu”) */}
-            <div key={`${view}/${route.param || ''}`} className="view-enter">
-              <View onNavigate={navigate} param={route.param} />
-            </div>
-          </Layout>
-          <GoalsRolloverHost onNavigate={navigate} />
-          <Toast />
-        </AppProvider>
-      )}
-    </AuthGate>
+    <>
+      <UpdatePrompt />
+      <AuthGate>
+        {(cloud) => (
+          <AppProvider key={cloud?.user.id || 'local'} cloud={cloud}>
+            <Layout view={view} onNavigate={navigate}>
+              {/* Płynne przejście między zakładkami (zanikanie + lekki ruch w górę; bez animacji przy „ograniczeniu ruchu”) */}
+              <div key={`${view}/${route.param || ''}`} className="view-enter">
+                <View onNavigate={navigate} param={route.param} />
+              </div>
+            </Layout>
+            <GoalsRolloverHost onNavigate={navigate} />
+            <Toast />
+          </AppProvider>
+        )}
+      </AuthGate>
+    </>
   );
 }

@@ -29,3 +29,49 @@ export async function importChunk(loader) {
     throw new Error(reloading ? 'Aplikacja została zaktualizowana – odświeżam stronę, potem dodaj plik ponownie' : 'Aplikacja została zaktualizowana – odśwież stronę (zamknij i otwórz ponownie), potem dodaj plik jeszcze raz');
   }
 }
+
+// ── Nowsza wersja na serwerze przy otwartej aplikacji ──
+// Wersja tej kopii aplikacji (z budowania) vs /version.json z serwera – przy starcie, co 5 min, po powrocie do aplikacji
+// (z tła / innej karty) i po odzyskaniu sieci. Świeżo uruchomiona aktualna wersja – ta sama wartość, bez okienka.
+export const APP_BUILD = import.meta.env.VITE_APP_BUILD || '';
+const CHECK_MS = 5 * 60 * 1000;
+export function watchNewVersion(onNew) {
+  if (!import.meta.env.PROD || !APP_BUILD || typeof window === 'undefined') return () => {};
+  let stopped = false;
+  let last = 0;
+  const check = async () => {
+    if (stopped || document.visibilityState === 'hidden' || Date.now() - last < 15000) return;
+    last = Date.now();
+    try {
+      const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const { build } = await res.json();
+      if (!stopped && build && build !== APP_BUILD) onNew(build);
+    } catch {
+      // bez sieci – sprawdzenie przy kolejnej okazji
+    }
+  };
+  const onVisible = () => document.visibilityState === 'visible' && check();
+  check();
+  const timer = setInterval(check, CHECK_MS);
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('online', check);
+  window.addEventListener('focus', check);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('online', check);
+    window.removeEventListener('focus', check);
+  };
+}
+// „Odśwież”: najpierw nowy service worker (gdy jest), potem przeładowanie strony
+export async function applyUpdate() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    await Promise.race([reg?.update(), new Promise((r) => setTimeout(r, 1500))]);
+  } catch {
+    // bez service workera – samo przeładowanie
+  }
+  window.location.reload();
+}

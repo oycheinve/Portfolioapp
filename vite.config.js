@@ -59,8 +59,21 @@ function yahooApi() {
   };
 }
 
+// Identyfikator wersji (commit na Vercel, lokalnie – czas budowania): wbudowany w aplikację i zapisany w /version.json.
+// Otwarta aplikacja porównuje oba – różne = wdrożono nowszą wersję (okienko „Odśwież”, src/lib/appUpdate.js)
+const BUILD_ID = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 12) || `b${Date.now().toString(36)}`;
+function appVersion() {
+  return {
+    name: 'app-version',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID }) });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), yahooApi()],
+  plugins: [react(), tailwindcss(), yahooApi(), appVersion()],
+  define: { 'import.meta.env.VITE_APP_BUILD': JSON.stringify(BUILD_ID) },
   build: {
     rollupOptions: {
       output: {
