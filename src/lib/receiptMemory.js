@@ -69,33 +69,67 @@ function score(listTitle, itemName) {
   return hits / lw.length >= 0.5 ? hits / lw.length : 0;
 }
 
+// ── Ilości: sztuki z listy vs sztuki na paragonie ──
+// Liczba sztuk z ilości na liście: „2”, „2 szt”, „2x”, „x2”, „2 opak.”, „3 butelki” → liczba; waga („1 kg”, „500 g”),
+// inne zapisy i brak ilości → null – bez limitu (z listy jest tyle, ile na paragonie)
+export function listCount(quantity) {
+  const s = String(quantity ?? '').trim().toLowerCase().replace(',', '.');
+  if (!s) return null;
+  const m = s.match(/^(?:x\s*)?(\d+(?:\.\d+)?)\s*(?:x|szt\.?|sztuk[ia]?|op\.?|opak\.?|opakowa\S*|but\.?|butel\S*|pusz\S*|pacz\S*|kart\S*)?$/);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+// Sztuki pozycji paragonu: ilość całkowita (nie na wagę), inaczej 1
+export const receiptUnits = (it) => {
+  const q = Number(it?.quantity);
+  return it?.unit !== 'kg' && Number.isInteger(q) && q > 1 ? q : 1;
+};
+// Przydział sztuk „z listy” pozycjom dopasowanym do produktu z listy – w kolejności pozycji, najwyżej tyle, ile na liście
+// (lista „Cola 2 szt”, paragon 2 × Cola w osobnych liniach → obie z listy; 3 sztuki → 2 z listy, 1 poza listą).
+// Zwraca liczbę sztuk z listy dla każdej pozycji (0 – poza listą albo ponad ilość z listy).
+export function allocateListUnits(items, list = []) {
+  const byFold = new Map(list.map((x) => [foldName(x.title), x]));
+  const left = new Map();
+  return items.map((it) => {
+    const x = it.matchedShoppingItem ? byFold.get(foldName(it.matchedShoppingItem)) : null;
+    if (!x) return 0;
+    const k = foldName(x.title);
+    if (!left.has(k)) left.set(k, listCount(x.quantity) ?? Infinity);
+    const take = Math.min(receiptUnits(it), left.get(k));
+    left.set(k, left.get(k) - take);
+    return take;
+  });
+}
+
 // Pozycje bez dopasowania (albo z nazwą spoza bieżącej listy) – najpierw zapamiętane ręczne dopasowanie, potem nazwy.
-// Każdy produkt z listy najwyżej raz. Ręczny wybór „poza listą” (matchEdited) zostaje.
+// Produkt z listy może pasować do kilku pozycji, dopóki starcza sztuk z listy (bez ilości – bez limitu).
+// Ręczny wybór „poza listą” (matchEdited) zostaje.
 export function applyListMatch(receipt, list = []) {
   if (!list.length) return receipt;
   const byFold = new Map(list.map((x) => [foldName(x.title), x.title]));
+  const left = new Map(list.map((x) => [foldName(x.title), listCount(x.quantity) ?? Infinity]));
+  const take = (f, it) => left.set(f, (left.get(f) ?? 0) - receiptUnits(it));
   const mem = read(MATCH_KEY);
-  const used = new Set();
   const valid = (t) => t && byFold.has(foldName(t));
-  for (const it of receipt.items) if (valid(it.matchedShoppingItem)) used.add(foldName(it.matchedShoppingItem));
+  for (const it of receipt.items) if (valid(it.matchedShoppingItem)) take(foldName(it.matchedShoppingItem), it);
   const items = receipt.items.map((it) => {
     if (it.matchEdited || valid(it.matchedShoppingItem)) return it;
     const out = { ...it, matchedShoppingItem: null };
     const remembered = mem[foldName(it.name)];
     if (remembered === '') return out; // zapamiętane „poza listą”
-    if (remembered && byFold.has(remembered) && !used.has(remembered)) {
-      used.add(remembered);
+    if (remembered && byFold.has(remembered) && left.get(remembered) > 0) {
+      take(remembered, it);
       return { ...out, matchedShoppingItem: byFold.get(remembered) };
     }
     let best = null;
     for (const x of list) {
       const f = foldName(x.title);
-      if (used.has(f)) continue;
+      if (!(left.get(f) > 0)) continue;
       const s = score(x.title, it.name);
       if (s > (best?.s || 0)) best = { s, f, title: x.title };
     }
     if (!best) return out;
-    used.add(best.f);
+    take(best.f, it);
     return { ...out, matchedShoppingItem: best.title };
   });
   return { ...receipt, items };

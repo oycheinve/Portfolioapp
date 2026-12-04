@@ -6,7 +6,7 @@ import { PENDING_RECEIPT_EVENT, runningTasks, scanReceiptInBackground, subscribe
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
 import { isOwnerNow, markShoppingDone, openShoppingItems, recordExpense } from '../../lib/ownerTracking.js';
 import { impulseHint } from '../../lib/impulse.js';
-import { applyImpulseMemory, applyListMatch, rememberImpulses, rememberListMatches } from '../../lib/receiptMemory.js';
+import { allocateListUnits, applyImpulseMemory, applyListMatch, receiptUnits, rememberImpulses, rememberListMatches } from '../../lib/receiptMemory.js';
 
 // ── Etap 1B (tylko właściciel): zachcianki per pozycja i zgodność paragonu z Listą zakupów ──
 // Pozycja bez oceny AI (np. paragon z pamięci) – podpowiedź ze słownika zachcianek (0 tokenów)
@@ -15,10 +15,19 @@ const withImpulse = (receipt) => ({ ...receipt, items: receipt.items.map((it) =>
 export function ownerReceiptStats(r, list = [], { countInStats = null, markDone = null } = {}) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const byTitle = new Map(list.map((x) => [x.title.toLowerCase(), x]));
-  const lines = r.items.map((it) => ({ it, share: itemShare(it), match: it.matchedShoppingItem ? byTitle.get(String(it.matchedShoppingItem).toLowerCase()) || null : null }));
+  // Sztuki z listy: tyle, ile na liście (np. „Cola 2 szt” → 2 sztuki z paragonu, także z osobnych linii); bez ilości
+  // na liście – wszystkie sztuki z paragonu. Pozycja częściowo ponad ilość z listy – z listy proporcjonalna część kwoty.
+  const alloc = allocateListUnits(r.items, list);
+  const lines = r.items.map((it, i) => {
+    const share = itemShare(it);
+    const units = receiptUnits(it);
+    const named = it.matchedShoppingItem ? byTitle.get(String(it.matchedShoppingItem).toLowerCase()) || null : null;
+    const listUnits = named ? alloc[i] : 0;
+    return { it, share, units, listUnits, named, match: listUnits > 0 ? named : null, listShare: listUnits > 0 ? share * (listUnits / units) : 0 };
+  });
   const total = r2(lines.reduce((s, l) => s + l.share, 0));
   const matched = lines.filter((l) => l.match);
-  const planned = r2(matched.reduce((s, l) => s + l.share, 0));
+  const planned = r2(matched.reduce((s, l) => s + l.listShare, 0));
   const impulse = r2(lines.filter((l) => l.it.isImpulse).reduce((s, l) => s + l.share, 0));
   // Pusta lista – bez statystyki zgodności; 0 dopasowań (np. apteka) – domyślnie poza statystyką, ale można ją włączyć
   const usable = list.length > 0;
@@ -27,10 +36,11 @@ export function ownerReceiptStats(r, list = [], { countInStats = null, markDone 
   for (const l of lines) {
     const b = (byRow[l.it.rowId] ||= { impulse: 0, list: 0 });
     if (l.it.isImpulse) b.impulse = r2(b.impulse + l.share);
-    if (l.match) b.list = r2(b.list + l.share);
+    if (l.match) b.list = r2(b.list + l.listShare);
   }
   return {
     byRow,
+    lines,
     total,
     impulse,
     planned,
@@ -103,11 +113,12 @@ export function ReceiptScanner({ rows, onSave, month }) {
         matchedCount: owner.matchedCount,
         countInListStats: owner.countInStats,
         items: receipt.items.map((it) => {
-          const m = owner.matched.find((l) => l.it === it)?.match;
-          return { name: it.name, amount: itemShare(it), category: rows.find((r) => r.id === it.rowId)?.name || '', isImpulse: !!it.isImpulse, matched: m ? m.title : null, estimate: m ? m.estimate : null };
+          const l = owner.matched.find((x) => x.it === it);
+          const m = l?.match;
+          return { name: it.name, amount: itemShare(it), category: rows.find((r) => r.id === it.rowId)?.name || '', isImpulse: !!it.isImpulse, matched: m ? m.title : null, estimate: m ? m.estimate : null, ...(l && l.listUnits < l.units ? { listAmount: Math.round(l.listShare * 100) / 100, listUnits: l.listUnits, units: l.units } : {}) };
         }),
       });
-      if (owner.markDone) markShoppingDone(ownerList.current.store, owner.matched.map((l) => l.match.id)).then((n) => n && actions.notify(`Lista zakupów: odhaczono ${n} ${n === 1 ? 'pozycję' : 'pozycji'} z paragonu`, 'success'));
+      if (owner.markDone) markShoppingDone(ownerList.current.store, [...new Set(owner.matched.map((l) => l.match.id))]).then((n) => n && actions.notify(`Lista zakupów: odhaczono ${n} ${n === 1 ? 'pozycję' : 'pozycji'} z paragonu`, 'success'));
     }
     const saved = { id: receipt.id || `rc${Date.now().toString(36)}`, shop: receipt.shop, date: receipt.date, time: receipt.time || '', items: receipt.items.map(toStored(rows)), total: t.share, fullTotal: t.sum, ...(t.halved > 0 ? { halved: t.halved } : {}), printedTotal: t.printed, rowId: parts[0]?.id || '', month, savedAt: new Date().toISOString(), auto };
     writeReceipts([saved, ...readReceipts().filter((r) => r.id !== saved.id)]);
@@ -567,7 +578,11 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
                     </button>
                   )}
                 </div>
-                {owner && it.matchedShoppingItem && <div className="mt-0.5 ml-4 font-sans text-[10px] text-emerald-700">✓ z listy: {it.matchedShoppingItem}</div>}
+                {owner && it.matchedShoppingItem && (() => {
+                  const l = stats?.lines.find((x) => x.it === it);
+                  if (l && l.named && l.listUnits === 0) return <div className="mt-0.5 ml-4 font-sans text-[10px] text-amber-700">ponad ilość z listy: {it.matchedShoppingItem} – poza listą</div>;
+                  return <div className="mt-0.5 ml-4 font-sans text-[10px] text-emerald-700">✓ z listy: {it.matchedShoppingItem}{l && l.listUnits < l.units ? ` (${l.listUnits} z ${l.units} szt.)` : ''}</div>;
+                })()}
                 {canSplit && splitMode && (
                   <button
                     type="button"
@@ -659,25 +674,31 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
                   <ul className="space-y-1" aria-label="Dopasowanie do listy zakupów">
                     {r.items.map((it) => {
                       const m = stats.matched.find((l) => l.it === it);
-                      const taken = new Set(r.items.filter((y) => y.id !== it.id && y.matchedShoppingItem).map((y) => y.matchedShoppingItem.toLowerCase()));
+                      const line = stats.lines.find((l) => l.it === it);
+                      // Ten sam produkt z listy można wybrać przy kilku pozycjach – ilość z listy pilnuje przydział sztuk
+                      const over = line?.named && line.listUnits < line.units;
                       return (
                         <li key={it.id} className="flex items-center gap-2">
                           <span className="min-w-0 flex-1 truncate uppercase" title={it.name}>{it.name}</span>
                           {m?.match.estimate ? <span className={`shrink-0 text-[10px] tabular ${itemShare(it) > m.match.estimate * 1.1 ? 'text-red-600' : 'text-stone-500'}`}>szac. {formatPLN(m.match.estimate)}</span> : null}
+                          {over && (
+                            <span className="shrink-0 text-[10px] text-amber-700 tabular dark:text-amber-400" title="Więcej sztuk niż na liście – nadwyżka liczy się jako poza listą">
+                              {line.listUnits}/{line.units} szt.
+                            </span>
+                          )}
                           <select
-                            value={m ? m.match.title : ''}
+                            value={line?.named ? line.named.title : ''}
                             onChange={(e) => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, matchedShoppingItem: e.target.value || null, matchEdited: true } : y)) }))}
                             aria-label={`Z listy zakupów: ${it.name}`}
-                            className={`h-7 w-[42%] shrink-0 rounded border px-1 text-[11px] outline-none dark:bg-neutral-800 ${m ? 'border-emerald-400 text-emerald-800 dark:text-emerald-300' : 'border-stone-200 text-stone-500 dark:border-white/10'}`}
+                            className={`h-7 w-[42%] shrink-0 rounded border px-1 text-[11px] outline-none dark:bg-neutral-800 ${m ? 'border-emerald-400 text-emerald-800 dark:text-emerald-300' : over ? 'border-amber-400 text-amber-800 dark:text-amber-300' : 'border-stone-200 text-stone-500 dark:border-white/10'}`}
                           >
                             <option value="">poza listą</option>
-                            {owner.list
-                              .filter((x) => !taken.has(x.title.toLowerCase()))
-                              .map((x) => (
-                                <option key={x.id} value={x.title}>
-                                  ✓ {x.title}
-                                </option>
-                              ))}
+                            {owner.list.map((x) => (
+                              <option key={x.id} value={x.title}>
+                                ✓ {x.title}
+                                {x.quantity ? ` (${x.quantity})` : ''}
+                              </option>
+                            ))}
                           </select>
                         </li>
                       );

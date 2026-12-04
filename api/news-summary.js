@@ -762,7 +762,7 @@ export function ownerReceiptSpec(base, list) {
     system: `${base.system}
 - shortNote: krótka notatka do paragonu (do 60 znaków): sklep + ogólny opis zakupów, np. „Biedronka – zakupy spożywcze na tydzień”, „Rossmann – kosmetyki”, „Apteka – leki”.
 - isImpulse (dla KAŻDEJ pozycji osobno): true wyłącznie dla tej konkretnej pozycji, jeśli to słodycze, słone przekąski (chipsy), lody, słodkie lub energetyczne napoje, dania gotowe albo jedzenie z dostawy / na wynos – zwłaszcza gdy nie ma jej na liście zakupów; zwykłe produkty spożywcze, chemia, leki, kosmetyki → false. Nigdy nie oznaczaj całego paragonu – tylko konkretne pozycje.
-- matchedShoppingItem: ${names.length ? 'gdy pozycja odpowiada produktowi z listy zakupów użytkownika (<lista_zakupow> w treści zapytania), wpisz DOKŁADNIE nazwę z tej listy; w przeciwnym razie null. Jeden produkt z listy dopasuj najwyżej do jednej pozycji.' : 'zawsze null (lista zakupów jest pusta).'}`,
+- matchedShoppingItem: ${names.length ? 'gdy pozycja odpowiada produktowi z listy zakupów użytkownika (<lista_zakupow> w treści zapytania), wpisz DOKŁADNIE nazwę z tej listy; w przeciwnym razie null. Ten sam produkt z listy może pasować do kilku pozycji (np. dwie osobne linie tej samej coli) – wpisz go przy każdej z nich; ilość pilnuje aplikacja.' : 'zawsze null (lista zakupów jest pusta).'}`,
     schema: {
       ...base.schema,
       properties: {
@@ -781,12 +781,10 @@ export function ownerReceiptSpec(base, list) {
         // obsłużone w base.parse
       }
       const src = (Array.isArray(raw?.items) ? raw.items : []).filter((x) => x && String(x.name || '').trim());
-      const used = new Set();
       out.receipt.shortNote = String(raw?.shortNote || '').trim().slice(0, 80);
       out.receipt.items = out.receipt.items.map((it, i) => {
-        const m = byNorm.get(norm(src[i]?.matchedShoppingItem));
-        const matched = m && !used.has(m) ? m : null;
-        if (matched) used.add(matched);
+        // Ten sam produkt z listy może pasować do kilku pozycji – liczbę sztuk z listy przydziela aplikacja
+        const matched = byNorm.get(norm(src[i]?.matchedShoppingItem)) || null;
         return { ...it, isImpulse: src[i]?.isImpulse === true, matchedShoppingItem: matched };
       });
       out.receipt.ownerExtras = true;
