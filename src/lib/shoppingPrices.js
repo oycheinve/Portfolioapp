@@ -13,7 +13,7 @@
 //   (wartość / waga). Ilość na liście z jednostką wagi („1,5 kg”, „500 g”, „50 dag”) → koszt = cena za kg × waga
 //   (z paragonów, Twojej ceny za kg albo szacunku AI za kg). Ilość w sztukach – jak dotąd (cena za sztukę / typowy
 //   zakup na wagę × liczba sztuk). Brak ceny za kg przy ilości w wadze – cena jak bez ilości (bez przeliczenia).
-import { PREFS_CHANGED_EVENT } from './budget.js';
+import { PREFS_CHANGED_EVENT, readBudgetLog } from './budget.js';
 import { readReceipts } from './receipts.js';
 
 export const PRICES_KEY = 'wealth-app-shopping-prices-v1';
@@ -96,6 +96,51 @@ export function writeProductNames(asked, result = {}) {
   syncPriceBase();
 }
 
+// Notatki wpisów „Dodaj zakup” opisujące JEDEN produkt („hot dog”, „kawa na stacji”) → cała kwota wpisu to jego cena.
+// AI raz ocenia notatkę (`wealth-app-note-products-v1`: { notatka: rodzaj | '' – nie jeden produkt }); wpisy
+// z paragonów (mają własne pozycje), zwroty kaucji i korekty (kwota ≤ 0) pomijane.
+export const NOTE_PRODUCTS_KEY = 'wealth-app-note-products-v1';
+const noteKey = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+export function readNoteProducts() {
+  try {
+    const v = JSON.parse(localStorage.getItem(NOTE_PRODUCTS_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+// Wpisy dziennika jako zakupy: części jednego wpisu (podział na kategorie – ten sam czas i notatka) sumowane
+function logPurchases(log = readBudgetLog()) {
+  const by = new Map();
+  for (const list of Object.values(log || {})) {
+    for (const e of Array.isArray(list) ? list : []) {
+      const note = String(e?.note || '').trim();
+      if (!note || note.length > 60 || /^paragon\b/i.test(note) || e.deposit || !(Number(e.amount) > 0)) continue;
+      const id = `log:${e.at || ''}|${noteKey(note)}`;
+      const g = by.get(id) || { id, note, amount: 0, date: String(e.at || '').slice(0, 10) };
+      g.amount += Number(e.amount);
+      by.set(id, g);
+    }
+  }
+  return [...by.values()];
+}
+export function unclassifiedNotes(log = readBudgetLog(), limit = 40) {
+  const known = readNoteProducts();
+  return [...new Set(logPurchases(log).map((g) => g.note).filter((n) => !(noteKey(n) in known)))].slice(0, limit);
+}
+export function writeNoteProducts(asked, result = {}) {
+  const all = { ...readNoteProducts() };
+  const byKey = new Map(Object.entries(result).map(([k, v]) => [noteKey(k), String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40)]));
+  for (const n of asked) all[noteKey(n)] = byKey.get(noteKey(n)) || '';
+  try {
+    localStorage.setItem(NOTE_PRODUCTS_KEY, JSON.stringify(all));
+    window.dispatchEvent(new CustomEvent(PREFS_CHANGED_EVENT, { detail: { key: NOTE_PRODUCTS_KEY } }));
+  } catch {
+    // brak localStorage
+  }
+  syncPriceBase();
+}
+
 // ── Baza cen produktów (`wealth-app-product-prices-v1`, synchronizowana z kontem jak inne klucze wealth-app-*) ──
 // Liczona lokalnie z paragonów, bez AI – aktualizowana przy każdym zapisie / edycji / usunięciu paragonu:
 //   r: { id paragonu: { d: data, i: [[nazwa, rodzaj, cena za szt., sztuki, cena za kg | 0, kg | 0, rodzaj od AI 1 | 0]] } }
@@ -146,17 +191,23 @@ export function readPriceBase() {
     return { v: 1, r: {}, p: {} };
   }
 }
-export function syncPriceBase(receipts = readReceipts()) {
+export function syncPriceBase(receipts = readReceipts(), log = readBudgetLog()) {
   const prev = readPriceBase();
   const r = {};
   for (const rc of receipts) {
     const rows = receiptRows(rc);
     if (rows.i.length) r[rc.id || `${rows.d}|${rc.shop || ''}|${rc.total || 0}`] = rows;
   }
+  // Wpisy „Dodaj zakup” z notatką o jednym produkcie (ocena AI) – 1 szt. za całą kwotę
+  const notes = readNoteProducts();
+  for (const g of logPurchases(log)) {
+    const product = String(notes[noteKey(g.note)] || '').trim();
+    if (product) r[g.id] = { d: g.date, i: [[g.note, product, round2(g.amount), 1, 0, 0, 1]] };
+  }
   // Najstarsze paragony wypchnięte przez limit historii – ich ceny zostają w bazie
   if (receipts.length >= MAX_RECEIPTS) {
     const oldest = receipts.reduce((m, x) => (String(x.date || '') < m ? String(x.date || '') : m), '9999');
-    for (const [id, v] of Object.entries(prev.r)) if (!r[id] && !receipts.some((x) => x.id === id) && String(v.d) <= oldest) r[id] = v;
+    for (const [id, v] of Object.entries(prev.r)) if (!r[id] && !id.startsWith('log:') && !receipts.some((x) => x.id === id) && String(v.d) <= oldest) r[id] = v;
   }
   if (JSON.stringify(r) === JSON.stringify(prev.r) && prev.p) return prev;
   const base = { v: 1, at: new Date().toISOString().slice(0, 10), r, p: aggregate(rowsToIndex(r)) };

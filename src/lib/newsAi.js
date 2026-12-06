@@ -185,6 +185,8 @@ export const requestShoppingPrices = (items, known = []) => callAi({ mode: 'shop
 
 // Rodzaj produktu dla starszych pozycji paragonów (bez pola product): nazwy → { products: { nazwa: 'Kabanosy' } }
 export const requestProductNames = (items) => callAi({ mode: 'products', items, background: true });
+// Notatki wydatków: { products: { notatka: 'Hot dog' } } – tylko notatki o jednym produkcie
+export const requestNoteProducts = (items) => callAi({ mode: 'products', kind: 'notes', items, background: true });
 
 // Tygodniowy przegląd portfela: dane tygodnia z aplikacji → { review: { headline, drivers, watch, milestone } }
 // background – automatyczny przegląd (niedziela / poniedziałek); wygenerowany przyciskiem – akcja użytkownika

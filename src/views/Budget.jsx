@@ -5,6 +5,7 @@ import TripsBudget from '../components/budget/TripsBudget.jsx';
 import { ReceiptScanner, ReceiptsHistory } from '../components/budget/Receipts.jsx';
 import MonthSummary from '../components/budget/MonthSummary.jsx';
 import SpendingCharts from '../components/budget/SpendingCharts.jsx';
+import { learnProducts } from '../lib/productLearning.js';
 import { useApp } from '../state/AppContext.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import { useExpenseStats } from '../lib/expenseStats.js';
@@ -174,6 +175,11 @@ function MonthlyBudget() {
   useEffect(() => {
     writeBudgetLog(log);
   }, [log]);
+  // Notatka o jednym produkcie („hot dog”) – AI w tle ocenia ją raz; kwota trafia do bazy cen listy zakupów
+  useEffect(() => {
+    const t = setTimeout(() => learnProducts(app.settings), 4000);
+    return () => clearTimeout(t);
+  }, [log]); // eslint-disable-line react-hooks/exhaustive-deps
   const setEntries = (fn) => setLog((l) => ({ ...l, [month]: fn(l[month] || []) }));
   // Skopiowany plan / wyzerowane wydane – po zapisie dziennik miesiąca nie odpowiada już tabeli
   const [resetLog, setResetLog] = useState(false);
