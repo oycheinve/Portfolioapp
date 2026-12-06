@@ -5,7 +5,7 @@ import { MissingTablesError, cloudStore, localStore, makeItem, makeList, sortIte
 import { SHOPPING_CATEGORIES, categoryOf, groupByCategory, normProduct, readCats, remember, resolveLocal, suggestProducts, writeCats } from '../lib/shoppingCategories.js';
 import { requestShoppingCategories, requestShoppingPrices } from '../lib/newsAi.js';
 import { aiOn } from '../lib/aiFeatures.js';
-import { AI_PRICES_KEY, PRICES_KEY, buildPriceIndex, estimatePrice, formatKg, formatZl, mergeQuantity, parseQuantity, knownProducts, needsAiPrice, readAiPrices, readPriceOverrides, writeAiPrices, writePriceOverride } from '../lib/shoppingPrices.js';
+import { AI_PRICES_KEY, PRICES_KEY, buildPriceIndex, estimatePrice, formatKg, formatZl, mergeQuantity, parseQuantity, knownProducts, needsAiPrice, productSuggestions, readAiPrices, readPriceOverrides, writeAiPrices, writePriceOverride } from '../lib/shoppingPrices.js';
 import { DEPOSIT, RECEIPTS_KEY, isDepositDrink } from '../lib/receipts.js';
 import { PREFS_CHANGED_EVENT } from '../lib/budget.js';
 
@@ -33,6 +33,8 @@ const iconBtn = 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounde
 // Lista zakupów: jedna stała lista (tworzona automatycznie), pozycje do kupienia i kupione, dodawanie / odhaczanie;
 // tryb „Edytuj” – kategorie, usuwanie pozycji, nazwa listy.
 // Po zalogowaniu – tabele Supabase (synchronizacja między urządzeniami), w trybie lokalnym – pamięć przeglądarki.
+const plZakup = (n) => (n === 1 ? 'zakupu' : 'zakupów');
+
 export default function ShoppingView() {
   const { cloud, actions, state } = useApp();
   const userId = cloud?.enabled ? cloud.user?.id : null;
@@ -227,7 +229,6 @@ export default function ShoppingView() {
   const groups = useMemo(() => (grouped ? groupByCategory(openItems, aiCats) : []), [grouped, openItems, aiCats]); // eslint-disable-line react-hooks/exhaustive-deps
   // Podpowiedzi od 3 znaków: produkty z pamięci (bez tych, które już czekają na tej liście)
   const [picked, setPicked] = useState(''); // wybrana podpowiedź – czeka na ilość (pole „Ilość”)
-  const suggestions = useMemo(() => (picked && picked === title ? [] : suggestProducts(aiCats, title, {})), [aiCats, title, picked]); // eslint-disable-line react-hooks/exhaustive-deps
   const onList = (name) => items.find((i) => !i.done && normProduct(i.title) === normProduct(name));
   const qtyRef = useRef(null);
   // Podpowiedź: nazwa w polu i kursor w „Ilość” (ilość + Enter / „+”); przycisk „+” przy podpowiedzi – od razu 1 szt.
@@ -262,6 +263,15 @@ export default function ShoppingView() {
     return () => window.removeEventListener(PREFS_CHANGED_EVENT, on);
   }, []);
   const priceIndex = useMemo(() => buildPriceIndex(), [priceVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Podpowiedzi: najpierw rodzaje produktów z paragonów („par” → „Parówki”, z ceną średnią ważoną), potem produkty
+  // wpisywane wcześniej na listę – bez powtórzeń
+  const suggestions = useMemo(() => {
+    if (picked && picked === title) return [];
+    const fromReceipts = productSuggestions(title, priceIndex).map((p) => ({ ...p, key: `r:${p.key}`, category: resolveLocal(p.name, aiCats)?.category || null }));
+    const seen = new Set(fromReceipts.map((p) => normProduct(p.name)));
+    const fromList = suggestProducts(aiCats, title, {}).filter((p) => !seen.has(normProduct(p.name)));
+    return [...fromReceipts, ...fromList].slice(0, 6);
+  }, [aiCats, title, picked, priceIndex]); // eslint-disable-line react-hooks/exhaustive-deps
   const overrides = useMemo(() => readPriceOverrides(), [priceVer]); // eslint-disable-line react-hooks/exhaustive-deps
   const pricesAiOn = aiOn(state.settings, 'shoppingPrices');
   // Wyłączone w Ustawieniach → bez szacunków i dopasowań AI (zapamiętane wyniki zostają na później)
@@ -344,11 +354,11 @@ export default function ShoppingView() {
       <form onSubmit={(e) => savePrice(e, it)} className="mx-2 mb-1.5 rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs dark:border-white/10 dark:bg-white/[0.03]" aria-label={`Cena ${it.title}`}>
         <p className="text-stone-600 dark:text-stone-300">
           {est?.mode === 'kg'
-            ? `${est.source === 'ai' ? 'Szacunek AI – cena rynkowa za 1 kg' : est.source === 'user' ? 'Twoja cena za 1 kg' : `${est.semantic ? 'AI dopasowało do paragonów. ' : ''}Z paragonów (na wagę): ostatnio ${formatZl(est.last)}/kg${est.lastDate ? ` (${est.lastDate.split('-').reverse().join('.')})` : ''}${est.count > 1 ? `, średnio ${formatZl(est.avg)}/kg` : ''}${est.lastName && est.lastName.toLowerCase() !== it.title.toLowerCase() ? ` · „${est.lastName}”` : ''}`}: ${formatZl(est.perKg)}/kg × ${formatKg(est.weightKg)} = ${formatZl(est.total)}`
+            ? `${est.source === 'ai' ? 'Szacunek AI – cena rynkowa za 1 kg' : est.source === 'user' ? 'Twoja cena za 1 kg' : `${est.semantic ? 'AI dopasowało do paragonów. ' : ''}Z paragonów (na wagę): ostatnio ${formatZl(est.last)}/kg${est.lastDate ? ` (${est.lastDate.split('-').reverse().join('.')})` : ''}${est.count > 1 ? `, średnio ${formatZl(est.avg)}/kg (ważona z ${est.avgCount || est.count} ${plZakup(est.avgCount || est.count)})` : ''}${est.lastName && est.lastName.toLowerCase() !== it.title.toLowerCase() ? ` · „${est.lastName}”` : ''}`}: ${formatZl(est.perKg)}/kg × ${formatKg(est.weightKg)} = ${formatZl(est.total)}`
             : est?.source === 'ai'
             ? `Szacunek AI – cena rynkowa${est.aiUnit ? ` za ${est.aiUnit}` : ''} (tego produktu nie ma jeszcze na Twoich paragonach). Popraw, jeśli płacisz inaczej.`
             : est?.last !== null && est?.last !== undefined
-            ? `${est.semantic ? 'AI dopasowało do paragonów. ' : ''}Z paragonów: ostatnio ${formatZl(est.last)}${est.lastDate ? ` (${est.lastDate.split('-').reverse().join('.')})` : ''}${est.count > 1 ? `, średnio ${formatZl(est.avg)} (ostatnie ${Math.min(est.count, 3)} z ${est.count})` : ''}${est.lastName && est.lastName.toLowerCase() !== it.title.toLowerCase() ? ` · „${est.lastName}”` : ''}`
+            ? `${est.semantic ? 'AI dopasowało do paragonów. ' : ''}Z paragonów: ostatnio ${formatZl(est.last)}${est.lastDate ? ` (${est.lastDate.split('-').reverse().join('.')})` : ''}${est.count > 1 ? `, średnio ${formatZl(est.avg)} (ważona z ${est.avgCount || est.count} ${plZakup(est.avgCount || est.count)})` : ''}${est.lastName && est.lastName.toLowerCase() !== it.title.toLowerCase() ? ` · „${est.lastName}”` : ''}`
             : 'Brak tego produktu na zeskanowanych paragonach – wpisz cenę, zapamiętam ją.'}
           {est?.deposit > 0 ? ` · w tym kaucja ${formatZl(est.deposit)}` : ''}
           {est?.source === 'user' ? ' · używasz swojej ceny' : ''}
@@ -524,6 +534,7 @@ export default function ShoppingView() {
                         {emojiOf(sg.category)} {sg.category}
                       </span>
                     )}
+                    {sg.avg > 0 && <span className="shrink-0 text-[11px] tabular-nums text-stone-500 dark:text-stone-400" title={`Średnia ważona z ${sg.count} ${plZakup(sg.count)}`}>~{formatZl(sg.avg)}</span>}
                     <span className="shrink-0 text-[11px] text-stone-400">ilość ›</span>
                   </button>
                   <button type="button" onClick={() => addProduct(sg.name, '')} className="mr-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/10" aria-label={`Dodaj od razu ${sg.name}`} title="Dodaj od razu (1 szt.)">

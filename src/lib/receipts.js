@@ -4,6 +4,7 @@
 // w budżecie i historii; poprawki kategorii zapisywane w pamięci (samouczenie). Dane per użytkownik.
 import { categoryOf, normProduct, readCats, remember, resolveLocal, writeCats } from './shoppingCategories.js';
 import { PREFS_CHANGED_EVENT, defaultFoodRow } from './budget.js';
+import { productNameOf } from './shoppingPrices.js';
 
 export const RECEIPTS_KEY = 'wealth-app-receipts-v1';
 const CACHE_KEY = 'fintrack-receipt-cache-v1';
@@ -267,6 +268,8 @@ export function learnFromReceipt(receipt) {
   for (const it of receipt.items) {
     const corrected = it.edited === 'category';
     mem = remember(mem, it.name, { category: it.category, source: corrected ? 'user' : it.source === 'ai' ? 'ai' : undefined });
+    const product = productNameOf(it); // rodzaj produktu („Kabanosy”) – kategoria dla podpowiedzi i listy
+    if (product && normProduct(product) !== normProduct(it.name)) mem = remember(mem, product, { category: it.category, source: it.source === 'ai' || corrected ? 'ai' : undefined });
   }
   writeCats(mem);
   return mem;

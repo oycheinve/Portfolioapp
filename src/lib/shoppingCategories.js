@@ -147,7 +147,7 @@ export function suggestProducts(mem, query, { exclude = new Set(), limit = 6 } =
   if (q.length < 3) return [];
   const out = [];
   for (const [k, e] of Object.entries(mem)) {
-    if (exclude.has(k) || k === q) continue;
+    if (exclude.has(k) || k === q || !e.u) continue; // tylko wpisywane na listę (pełne nazwy z paragonów – osobno, jako rodzaj produktu)
     const idx = k.indexOf(q);
     if (idx < 0) continue;
     const r = resolveLocal(e.n || k, mem);
