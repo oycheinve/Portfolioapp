@@ -103,10 +103,10 @@ export default function CashRegister() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={monthly} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke={chrome.grid} vertical={false} />
-                <XAxis dataKey="month" tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={{ stroke: chrome.axis }} />
-                <YAxis tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={false} width={64} tickFormatter={formatAxisPLN} />
+                <XAxis dataKey="month" tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={{ stroke: chrome.axis }} interval={0} tickFormatter={(_, i) => String(i + 1)} />
+                <YAxis tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={false} width={52} tickFormatter={formatAxisPLN} />
                 <Tooltip content={<ChartTooltip formatter={(v) => formatPLN(v, { sign: true })} />} cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' }} />
-                <Bar dataKey="net" name="Wpłaty netto" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false}>
+                <Bar dataKey="net" name="Wpłaty netto" radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false}>
                   {monthly.map((m) => (
                     <Cell key={m.idx} fill={m.net >= 0 ? seriesColor(0, isDark) : seriesColor(7, isDark)} />
                   ))}

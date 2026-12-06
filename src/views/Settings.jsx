@@ -181,7 +181,7 @@ function SettingsHome({ onOpen }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-semibold">{g.title}</span>
-            <span className="block truncate text-xs text-stone-500 dark:text-stone-400">{g.subtitle}</span>
+            <span className="line-clamp-2 text-xs text-stone-500 dark:text-stone-400">{g.subtitle}</span>
           </span>
           <ChevronRight size={18} className="shrink-0 text-stone-400 dark:text-stone-500" />
         </button>
@@ -222,7 +222,7 @@ function SettingsCategory({ group, onBack, onOpen, visible }) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{it.title}</span>
-                  <span className="block truncate text-xs text-stone-500 dark:text-stone-400">{it.hint}</span>
+                  <span className="line-clamp-2 text-xs text-stone-500 dark:text-stone-400">{it.hint}</span>
                 </span>
                 <ChevronRight size={16} className="shrink-0 text-stone-400 dark:text-stone-500" />
               </button>

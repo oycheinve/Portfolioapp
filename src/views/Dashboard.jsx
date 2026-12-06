@@ -74,16 +74,17 @@ function AccountsSummary({ valuation, onNavigate }) {
           <li key={r.account.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
             <span className="h-8 w-1 shrink-0 rounded-full" style={{ background: ACCOUNT_TYPES[r.account.type]?.color }} />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-medium">{r.account.name}</span>
-                <Badge>{ACCOUNT_TYPES[r.account.type]?.label}</Badge>
+              {/* Pełna nazwa konta (zawijana), etykieta typu obok albo pod nią – bez ucinania do „Kont…” */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="min-w-0 text-sm leading-snug font-medium break-words">{r.account.name}</span>
+                <Badge className="whitespace-nowrap">{ACCOUNT_TYPES[r.account.type]?.label}</Badge>
               </div>
               <div className="truncate text-xs text-stone-500 dark:text-stone-400">
                 Wkład {formatPLN(r.contrib)} · gotówka {formatPLN(r.v.cash)}
                 {r.v.bonds > 0 && ` · obligacje ${formatPLN(r.v.bonds)}`}
               </div>
             </div>
-            <div className="text-right">
+            <div className="shrink-0 text-right">
               <div className="text-sm font-semibold tabular">{formatPLN(r.v.total)}</div>
               <div className={`text-xs tabular ${signClass(r.gain)}`}>
                 {formatPLN(r.gain, { sign: true })} ({formatPercent(r.pct, { sign: true, digits: 1 })})

@@ -97,7 +97,7 @@ export default function AlternativesView({ onNavigate }) {
           <div className="min-w-0">
             <div className="truncate text-[11px] text-stone-500 dark:text-stone-400">Wynik od zakupu</div>
             {v.pl === null ? (
-              <div className="truncate text-xs text-stone-400">wpisz cenę zakupu</div>
+              <div className="text-xs leading-snug text-stone-400">wpisz cenę zakupu</div>
             ) : (
               <>
                 <div className={`truncate text-base font-semibold tabular ${tone(v.pl)}`}>{signPLN(v.pl)}</div>

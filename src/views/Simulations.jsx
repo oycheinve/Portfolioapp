@@ -16,7 +16,7 @@ export const SIMULATIONS = [
   { id: 'stress', short: 'Stress test', label: 'Stress test / Co jeśli', description: 'Korekta rynków i zmiana kursów walut', icon: Zap },
   { id: 'topup', short: 'Dopłata', label: 'Kalkulator Inteligentnej Dopłaty', description: 'Plan zakupów wyrównujący wagi docelowe (z przewalutowaniem XTB 0,05%)', icon: Droplets },
   { id: 'etf', short: 'Koszt ETF', label: 'Kalkulator opłacalności ETF', description: 'TER, przewalutowanie XTB 0,05% i podatek – długoterminowy wpływ kosztów', icon: Scale },
-  { id: 'calculator', short: 'Procent składany', label: 'Kalkulator inwestycyjny', description: 'Procent składany, TER i podatki wg konta', icon: Calculator },
+  { id: 'calculator', short: 'Kalkulator', label: 'Kalkulator inwestycyjny', description: 'Procent składany, TER i podatki wg konta', icon: Calculator },
   { id: 'ikze', short: 'IKZE', label: 'Kalkulator IKZE', description: 'Zwrot podatku wg zarobków i formy opodatkowania oraz wzrost kapitału w czasie', icon: PiggyBank },
   { id: 'ppk', short: 'PPK', label: 'Kalkulator PPK', description: 'Pracownicze Plany Kapitałowe – wpłaty Twoje i pracodawcy, dopłaty państwa (250 zł + 240 zł rocznie) i wzrost kapitału', icon: Briefcase },
   { id: 'bonds', short: 'Obligacje', label: 'Kalkulator obligacyjny', description: 'OTS / ROR / DOR / TOS / COI / EDO – przedterminowy wykup, horyzont w miesiącach, inflacja miesięczna', icon: Landmark },

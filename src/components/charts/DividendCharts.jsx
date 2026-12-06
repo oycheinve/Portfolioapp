@@ -15,6 +15,8 @@ export function DividendsMonthlyChart({ rows, year, years, onYearChange, compare
   const yoy = previous > 0 ? current / previous - 1 : null;
   const cur = seriesColor(4, isDark);
   const prev = isDark ? '#5f5e5a' : '#c3c2b7';
+  // Rok poprzedni bez dywidend – bez pustej kolumny obok (szersze słupki bieżącego roku)
+  const showPrev = compare && previous > 0;
 
   return (
     <>
@@ -54,13 +56,14 @@ export function DividendsMonthlyChart({ rows, year, years, onYearChange, compare
       </div>
       <div className="mt-3 h-72">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows} margin={{ top: 6, right: 8, left: 0, bottom: 0 }} barGap={2} barCategoryGap="12%">
+          <BarChart data={rows} margin={{ top: 6, right: 4, left: 0, bottom: 0 }} barGap={1} barCategoryGap={showPrev ? '8%' : '20%'}>
             <CartesianGrid stroke={chrome.grid} vertical={false} />
-            <XAxis dataKey="month" tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={{ stroke: chrome.axis }} />
-            <YAxis tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={false} width={64} tickFormatter={formatAxisPLN} />
+            {/* Oś: numery miesięcy (1–12 – mieszczą się wszystkie), nazwa miesiąca w dymku */}
+            <XAxis dataKey="month" tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={{ stroke: chrome.axis }} interval={0} tickFormatter={(_, i) => String(i + 1)} />
+            <YAxis tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={false} width={48} tickFormatter={formatAxisPLN} />
             <Tooltip content={<ChartTooltip formatter={(v) => formatPLN(v)} />} cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' }} />
-            {compare && <Bar dataKey="previous" name={`${year - 1}`} fill={prev} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} />}
-            <Bar dataKey="current" name={`${year}`} fill={cur} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} />
+            {showPrev && <Bar dataKey="previous" name={`${year - 1}`} fill={prev} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} />}
+            <Bar dataKey="current" name={`${year}`} fill={cur} radius={[4, 4, 0, 0]} maxBarSize={44} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </div>

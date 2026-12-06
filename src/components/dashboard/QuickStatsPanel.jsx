@@ -13,9 +13,9 @@ const RATES = [
   { value: 'MWR', label: 'MWR' },
 ];
 const SCOPES = [
-  { value: 'INVEST', label: 'Portfel inwestycyjny' },
-  { value: 'ALL', label: 'Portfel całościowy (z poduszką)' },
-  { value: 'SAFE', label: 'Poduszka finansowa' },
+  { value: 'INVEST', label: 'Inwestycje' },
+  { value: 'ALL', label: 'Całość (z poduszką)' },
+  { value: 'SAFE', label: 'Poduszka' },
 ];
 
 function readPref(key, fallback, allowed) {
@@ -106,7 +106,7 @@ export default function QuickStatsPanel() {
           >
             {SCOPES.map((s) => (
               <option key={s.value} value={s.value}>
-                {s.label} – statystyki
+                {s.label}
               </option>
             ))}
           </Select>
