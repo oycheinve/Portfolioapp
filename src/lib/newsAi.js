@@ -183,6 +183,9 @@ export async function requestShoppingCategories(titles) {
 // Ceny listy zakupów: dopasowanie semantyczne do nazw z paragonów (known) + szacunek ceny rynkowej (AI)
 export const requestShoppingPrices = (items, known = []) => callAi({ mode: 'shopping-prices', items, known, background: true });
 
+// Rodzaj produktu dla starszych pozycji paragonów (bez pola product): nazwy → { products: { nazwa: 'Kabanosy' } }
+export const requestProductNames = (items) => callAi({ mode: 'products', items, background: true });
+
 // Tygodniowy przegląd portfela: dane tygodnia z aplikacji → { review: { headline, drivers, watch, milestone } }
 // background – automatyczny przegląd (niedziela / poniedziałek); wygenerowany przyciskiem – akcja użytkownika
 export const requestWeeklyReview = (data, { background = false } = {}) => callAi({ mode: 'weekly-review', data, ...(background ? { background: true } : {}) });

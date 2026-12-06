@@ -44,28 +44,123 @@ export function genericName(name) {
   const w = String(name || '').split(/[\s,./]+/).find((x) => /^\p{L}{3,}$/u.test(x));
   return w ? cap(w) : '';
 }
-export const productNameOf = (it) => String(it?.product || '').trim() || genericName(it?.name);
-
-// Indeks pozycji ze wszystkich paragonów: [{ name, product, pkey, words, full, unit, n, date }]
-export function buildPriceIndex(receipts = readReceipts()) {
-  const out = [];
-  for (const r of receipts) {
-    const date = r.date || String(r.savedAt || '').slice(0, 10);
-    for (const it of r.items || []) {
-      const price = Number(it.price);
-      if (!it.name || !(price > 0)) continue;
-      const q = Number(it.quantity);
-      const net = price - (Number(it.deposit) || 0); // cena bez kaucji (kaucja doliczana przy szacunku)
-      if (!(net > 0)) continue;
-      const unit = q >= 1 && Number.isInteger(q) ? net / q : net;
-      // Ważone: oznaczone przez AI („kg”) albo ilość niecałkowita (waga w kg)
-      const weighed = q > 0 && q < 50 && (it.unit === 'kg' || !Number.isInteger(q));
-      const product = productNameOf(it);
-      out.push({ name: it.name, product, ...(String(it.product || '').trim() ? { ai: true } : {}), pkey: priceKey(product), words: words(it.name), full: priceKey(it.name), unit: round2(unit), n: q >= 1 && Number.isInteger(q) ? q : 1, ...(weighed ? { perKg: round2(net / q), kg: q } : {}), date });
+// Rodzaje produktów nadane przez AI starszym pozycjom paragonów (bez pola `product`): { klucz nazwy: rodzaj };
+// pusty tekst = AI nie rozpoznało (zostaje lokalne genericName, bez ponownego pytania)
+export const PRODUCT_NAMES_KEY = 'wealth-app-product-names-v1';
+let namesRaw = null;
+let namesMap = {};
+export function readProductNames() {
+  try {
+    const raw = localStorage.getItem(PRODUCT_NAMES_KEY) || '{}';
+    if (raw !== namesRaw) {
+      const v = JSON.parse(raw);
+      namesMap = v && typeof v === 'object' ? v : {};
+      namesRaw = raw;
     }
+  } catch {
+    namesMap = {};
   }
-  return out.sort((a, b) => String(b.date).localeCompare(String(a.date))); // najnowsze najpierw
+  return namesMap;
 }
+const aiProductOf = (it) => String(it?.product || '').trim() || String(readProductNames()[priceKey(it?.name)] || '').trim();
+export const productNameOf = (it) => aiProductOf(it) || genericName(it?.name);
+// Nazwy z paragonów bez rodzaju od AI – do jednorazowej klasyfikacji (tylko nazwy, bez cen)
+export function unclassifiedNames(receipts = readReceipts(), limit = 60) {
+  const names = readProductNames();
+  const out = new Map();
+  for (const r of receipts) for (const it of r.items || []) if (it.name && !String(it.product || '').trim() && !(priceKey(it.name) in names)) out.set(priceKey(it.name), it.name);
+  return [...out.values()].slice(0, limit);
+}
+export function writeProductNames(asked, result = {}) {
+  const all = { ...readProductNames() };
+  const byKey = new Map(Object.entries(result).map(([k, v]) => [priceKey(k), String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40)]));
+  for (const n of asked) all[priceKey(n)] = byKey.get(priceKey(n)) || '';
+  try {
+    localStorage.setItem(PRODUCT_NAMES_KEY, JSON.stringify(all));
+    window.dispatchEvent(new CustomEvent(PREFS_CHANGED_EVENT, { detail: { key: PRODUCT_NAMES_KEY } }));
+  } catch {
+    // brak localStorage
+  }
+  syncPriceBase();
+}
+
+// ── Baza cen produktów (`wealth-app-product-prices-v1`, synchronizowana z kontem jak inne klucze wealth-app-*) ──
+// Liczona lokalnie z paragonów, bez AI – aktualizowana przy każdym zapisie / edycji / usunięciu paragonu:
+//   r: { id paragonu: { d: data, i: [[nazwa, rodzaj, cena za szt., sztuki, cena za kg | 0, kg | 0, rodzaj od AI 1 | 0]] } }
+//   p: { rodzaj: { n: nazwa, c: liczba zakupów, w: sztuk, avg: średnia ważona, h: { cena: sztuk }, last, ld } }
+// Paragony usunięte przez limit historii (najstarsze) zostają w bazie; usunięte przez Ciebie – znikają z cen.
+export const PRICE_BASE_KEY = 'wealth-app-product-prices-v1';
+const MAX_RECEIPTS = 500;
+function receiptRows(r) {
+  const i = [];
+  for (const it of r.items || []) {
+    const price = Number(it.price);
+    if (!it.name || !(price > 0)) continue;
+    const q = Number(it.quantity);
+    const net = price - (Number(it.deposit) || 0); // cena bez kaucji (kaucja doliczana przy szacunku)
+    if (!(net > 0)) continue;
+    const whole = q >= 1 && Number.isInteger(q);
+    // Ważone: oznaczone przez AI („kg”) albo ilość niecałkowita (waga w kg)
+    const weighed = q > 0 && q < 50 && (it.unit === 'kg' || !Number.isInteger(q));
+    i.push([it.name, productNameOf(it), round2(whole ? net / q : net), whole ? q : 1, weighed ? round2(net / q) : 0, weighed ? q : 0, aiProductOf(it) ? 1 : 0]);
+  }
+  return { d: r.date || String(r.savedAt || '').slice(0, 10), i };
+}
+const rowsToIndex = (r) => {
+  const out = [];
+  for (const { d, i } of Object.values(r)) for (const [name, product, unit, n, perKg, kg, ai] of i) out.push({ name, product, ...(ai ? { ai: true } : {}), pkey: priceKey(product), words: words(name), full: priceKey(name), unit, n, ...(perKg > 0 ? { perKg, kg } : {}), date: d });
+  return out.sort((a, b) => String(b.date).localeCompare(String(a.date))); // najnowsze najpierw
+};
+function aggregate(index) {
+  const by = {};
+  for (const x of index) {
+    if (!x.pkey) continue;
+    const g = (by[x.pkey] ||= { n: x.product, ai: x.ai, hits: [] });
+    if (nameScore(x) > nameScore({ product: g.n, ai: g.ai })) Object.assign(g, { n: x.product, ai: x.ai });
+    g.hits.push(x);
+  }
+  const p = {};
+  for (const [k, g] of Object.entries(by)) {
+    const h = {};
+    for (const x of g.hits) h[x.unit.toFixed(2)] = (h[x.unit.toFixed(2)] || 0) + x.n;
+    p[k] = { n: g.n, c: g.hits.length, w: g.hits.reduce((s, x) => s + x.n, 0), avg: weightedAvg(g.hits, (x) => x.unit).avg, h, last: g.hits[0].unit, ld: g.hits[0].date };
+  }
+  return p;
+}
+export function readPriceBase() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PRICE_BASE_KEY) || 'null');
+    return v && v.r && typeof v.r === 'object' ? v : { v: 1, r: {}, p: {} };
+  } catch {
+    return { v: 1, r: {}, p: {} };
+  }
+}
+export function syncPriceBase(receipts = readReceipts()) {
+  const prev = readPriceBase();
+  const r = {};
+  for (const rc of receipts) {
+    const rows = receiptRows(rc);
+    if (rows.i.length) r[rc.id || `${rows.d}|${rc.shop || ''}|${rc.total || 0}`] = rows;
+  }
+  // Najstarsze paragony wypchnięte przez limit historii – ich ceny zostają w bazie
+  if (receipts.length >= MAX_RECEIPTS) {
+    const oldest = receipts.reduce((m, x) => (String(x.date || '') < m ? String(x.date || '') : m), '9999');
+    for (const [id, v] of Object.entries(prev.r)) if (!r[id] && !receipts.some((x) => x.id === id) && String(v.d) <= oldest) r[id] = v;
+  }
+  if (JSON.stringify(r) === JSON.stringify(prev.r) && prev.p) return prev;
+  const base = { v: 1, at: new Date().toISOString().slice(0, 10), r, p: aggregate(rowsToIndex(r)) };
+  try {
+    localStorage.setItem(PRICE_BASE_KEY, JSON.stringify(base));
+    // po bieżącym renderze (wywołanie także z useMemo) – zapis w chmurze
+    setTimeout(() => window.dispatchEvent(new CustomEvent(PREFS_CHANGED_EVENT, { detail: { key: PRICE_BASE_KEY } })), 0);
+  } catch {
+    // brak localStorage / brak miejsca – ceny liczone w pamięci
+  }
+  return base;
+}
+
+// Indeks pozycji z bazy cen (aktualizowanej z paragonów): [{ name, product, pkey, words, full, unit, n, date }]
+export const buildPriceIndex = (receipts = readReceipts()) => rowsToIndex(syncPriceBase(receipts).r);
 
 // Pozycje paragonów dla produktu z listy: ta sama nazwa, ten sam rodzaj produktu („Parówki” – wszystkie parówki,
 // niezależnie od marki) albo wszystkie słowa z listy w nazwie („Kabanosy Tarczyński” – tylko te od Tarczyńskiego)

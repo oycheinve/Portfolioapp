@@ -3,9 +3,9 @@ import { Check, Eraser, Pencil, Plus, ShoppingCart, Sparkles, Trash2 } from 'luc
 import { useApp } from '../state/AppContext.jsx';
 import { MissingTablesError, cloudStore, localStore, makeItem, makeList, sortItems, sortLists } from '../lib/shopping.js';
 import { SHOPPING_CATEGORIES, categoryOf, groupByCategory, normProduct, readCats, remember, resolveLocal, suggestProducts, writeCats } from '../lib/shoppingCategories.js';
-import { requestShoppingCategories, requestShoppingPrices } from '../lib/newsAi.js';
+import { requestProductNames, requestShoppingCategories, requestShoppingPrices } from '../lib/newsAi.js';
 import { aiOn } from '../lib/aiFeatures.js';
-import { AI_PRICES_KEY, PRICES_KEY, buildPriceIndex, estimatePrice, formatKg, formatZl, mergeQuantity, parseQuantity, knownProducts, needsAiPrice, productSuggestions, readAiPrices, readPriceOverrides, writeAiPrices, writePriceOverride } from '../lib/shoppingPrices.js';
+import { AI_PRICES_KEY, PRICES_KEY, PRODUCT_NAMES_KEY, buildPriceIndex, estimatePrice, formatKg, formatZl, mergeQuantity, parseQuantity, knownProducts, needsAiPrice, productSuggestions, readAiPrices, unclassifiedNames, writeProductNames, readPriceOverrides, writeAiPrices, writePriceOverride } from '../lib/shoppingPrices.js';
 import { DEPOSIT, RECEIPTS_KEY, isDepositDrink } from '../lib/receipts.js';
 import { PREFS_CHANGED_EVENT } from '../lib/budget.js';
 
@@ -258,7 +258,7 @@ export default function ShoppingView() {
   // ── Szacowane ceny z historii paragonów (pamięć cen) + korekta użytkownika ──
   const [priceVer, setPriceVer] = useState(0);
   useEffect(() => {
-    const on = (e) => (!e.detail?.key || e.detail.key === RECEIPTS_KEY || e.detail.key === PRICES_KEY || e.detail.key === AI_PRICES_KEY) && setPriceVer((v) => v + 1);
+    const on = (e) => (!e.detail?.key || e.detail.key === RECEIPTS_KEY || e.detail.key === PRICES_KEY || e.detail.key === AI_PRICES_KEY || e.detail.key === PRODUCT_NAMES_KEY) && setPriceVer((v) => v + 1);
     window.addEventListener(PREFS_CHANGED_EVENT, on);
     return () => window.removeEventListener(PREFS_CHANGED_EVENT, on);
   }, []);
@@ -308,6 +308,25 @@ export default function ShoppingView() {
     }, 1500);
     return () => clearTimeout(t);
   }, [pendingPrices]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Starsze pozycje paragonów bez rodzaju produktu: AI raz nadaje rodzaj („Kabanosy Tarczyński” → „Kabanosy”), tylko
+  // z nazw; ceny i średnie liczone dalej lokalnie (baza cen). Ustawienia → Funkcje AI → kategorie listy zakupów.
+  const namesAsked = useRef(false);
+  useEffect(() => {
+    if (namesAsked.current || !aiOn(state.settings, 'shoppingAi')) return undefined;
+    const batch = unclassifiedNames();
+    if (!batch.length) return undefined;
+    const t = setTimeout(async () => {
+      namesAsked.current = true; // raz na otwarcie widoku (kolejne partie – przy następnym)
+      try {
+        const res = await requestProductNames(batch);
+        writeProductNames(batch, res.products || {});
+        setPriceVer((v) => v + 1);
+      } catch {
+        // bez AI – rodzaj z lokalnej reguły (marka-produkt albo pierwsze słowo nazwy)
+      }
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [priceIndex, state.settings.ai]); // eslint-disable-line react-hooks/exhaustive-deps
   const estTotal = priced.reduce((sum, it) => sum + estimates[it.id].total, 0);
   const [priceFor, setPriceFor] = useState(null); // id pozycji z otwartym podglądem / korektą ceny
   const [priceDraft, setPriceDraft] = useState('');

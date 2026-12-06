@@ -4,7 +4,7 @@
 // w budżecie i historii; poprawki kategorii zapisywane w pamięci (samouczenie). Dane per użytkownik.
 import { categoryOf, normProduct, readCats, remember, resolveLocal, writeCats } from './shoppingCategories.js';
 import { PREFS_CHANGED_EVENT, defaultFoodRow } from './budget.js';
-import { productNameOf } from './shoppingPrices.js';
+import { productNameOf, syncPriceBase } from './shoppingPrices.js';
 
 export const RECEIPTS_KEY = 'wealth-app-receipts-v1';
 const CACHE_KEY = 'fintrack-receipt-cache-v1';
@@ -282,6 +282,7 @@ export function readReceipts() {
 export function writeReceipts(list) {
   try {
     localStorage.setItem(RECEIPTS_KEY, JSON.stringify(list.slice(0, 500)));
+    syncPriceBase(list.slice(0, 500)); // baza cen produktów – średnie ważone bez AI
     window.dispatchEvent(new CustomEvent(PREFS_CHANGED_EVENT, { detail: { key: RECEIPTS_KEY } }));
   } catch {
     // brak localStorage

@@ -22,6 +22,7 @@ const MODE_MODULE = {
   receipt: 'receipt',
   shopping: 'shopping',
   'shopping-prices': 'shopping',
+  products: 'shopping',
   article: 'news',
   digest: 'news',
   budget: 'budget',
