@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Eraser, History, MessageSquareText, Pencil, Plane, Plus, RotateCcw, ShoppingBag, Split, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Eraser, History, MessageSquareText, Pencil, Plane, Plus, Recycle, RotateCcw, ShoppingBag, Split, Trash2, X } from 'lucide-react';
 import { DAILY_KEY, LOG_LIMIT, PLAN_NOTES_LIMIT, budgetTotals, planChange, readPlanNotes, writePlanNotes, isTransferRow, spendingPace, readBudgetLog, writeBudgetLog, dailyAllowance, defaultFoodRow, demoRows, monthKey, newRowId, readBudget, rowLeft, shiftMonth, writeBudget } from '../lib/budget.js';
 import TripsBudget from '../components/budget/TripsBudget.jsx';
 import { ReceiptScanner, ReceiptsHistory } from '../components/budget/Receipts.jsx';
@@ -641,6 +641,8 @@ function PurchasePanel({ rows, onAdd, log = null }) {
   const [impulseNote, setImpulseNote] = useState('');
   const [msg, setMsg] = useState(null);
   const [split, setSplit] = useState(null); // null – bez podziału; [{ key, id, amount }]
+  // Kwota ujemna: „Zwrot kaucji” – notatka niewymagana, w statystykach odejmowana od napojów
+  const [depositFlag, setDepositFlag] = useState(false);
   const fallback = (options.find((r) => FOOD_DEFAULT.test(r.name)) || options[0])?.id || '';
   const selected = options.some((r) => r.id === categoryId) ? categoryId : fallback;
   const mainName = options.find((r) => r.id === selected)?.name || '';
@@ -655,6 +657,7 @@ function PurchasePanel({ rows, onAdd, log = null }) {
   const mode = impulseMode ?? hinted;
   const partAmount = toNum(impulsePart);
   const partError = isOwner && mode === 'partial' && total > 0 ? (!(partAmount > 0) ? 'Wpisz kwotę zachcianki większą od 0' : partAmount > total + 0.004 ? `Kwota zachcianki nie może przekraczać kwoty wydatku (${zl(total)})` : '') : '';
+  const deposit = depositFlag && total < 0;
   const impulseTotal = !isOwner || total <= 0 || mode === 'none' ? 0 : mode === 'full' ? total : partError ? 0 : Math.round(partAmount * 100) / 100;
 
   useEffect(() => {
@@ -678,7 +681,7 @@ function PurchasePanel({ rows, onAdd, log = null }) {
     if (!total) return setMsg({ error: true, text: 'Wpisz kwotę zakupu (z minusem – zwrot / korekta).' });
     if (total < 0 && extra.length) return setMsg({ error: true, text: 'Korektę (kwotę ujemną) wpisz bez podziału na kategorie.' });
     if (over) return setMsg({ error: true, text: `Suma podziału (${zl(extraSum)}) przekracza kwotę paragonu (${zl(total)}).` });
-    if (isOwner && !note.trim()) return setMsg({ error: true, text: 'Dodaj krótką notatkę – np. co i gdzie kupione.' });
+    if (isOwner && !deposit && !note.trim()) return setMsg({ error: true, text: 'Dodaj krótką notatkę – np. co i gdzie kupione.' });
     const parts = [{ id: selected, amount: remainder }, ...extra.map((p) => ({ id: p.id, amount: toNum(p.amount) }))];
     const eventId = isOwner ? `ev${newRowId()}` : '';
     if (partError && mode === 'partial') return setMsg({ error: true, text: partError });
@@ -686,13 +689,14 @@ function PurchasePanel({ rows, onAdd, log = null }) {
     const shares = allocateImpulse(parts, impulseTotal);
     const iNote = mode === 'partial' ? impulseNote.trim().slice(0, 80) : '';
     const used = new Set();
-    const res = onAdd(parts, null, note, isOwner ? (p) => {
+    const noteText = deposit ? `Zwrot kaucji${note.trim() ? ` – ${note.trim()}` : ''}` : note;
+    const res = onAdd(parts, null, noteText, isOwner ? (p) => {
       // dopasowanie części (addPurchase zaokrągla kwoty i pomija zerowe) – każda część tylko raz
       const i = parts.findIndex((x, k) => !used.has(k) && x.id === p.id && Math.abs(Math.round(Number(x.amount) * 100) / 100 - p.amount) < 0.005);
       if (i >= 0) used.add(i);
       const v = shares[i] || 0;
-      return { eventId, impulse: v > 0, impulseAmount: v, ...(iNote && v > 0 ? { impulseNote: iNote } : {}) };
-    } : null);
+      return { eventId, impulse: v > 0, impulseAmount: v, ...(iNote && v > 0 ? { impulseNote: iNote } : {}), ...(deposit ? { deposit: true } : {}) };
+    } : deposit ? { deposit: true } : null);
     if (!res) return undefined;
     if (isOwner) {
       recordExpense({
@@ -700,7 +704,7 @@ function PurchasePanel({ rows, onAdd, log = null }) {
         kind: 'manual',
         category: res.parts.map((p) => p.name).join(', '),
         amount: total,
-        note: note.trim(),
+        note: String(noteText).trim().slice(0, 80),
         isImpulse: impulseTotal > 0,
         impulseAmount: impulseTotal,
         ...(iNote ? { impulseNote: iNote } : {}),
@@ -718,9 +722,10 @@ function PurchasePanel({ rows, onAdd, log = null }) {
     setImpulsePart('');
     setImpulseNote('');
     setSplit(null);
+    setDepositFlag(false);
     setMsg({
       error: false,
-      text: total < 0 ? `Korekta ${zl(total)} w „${res.name}”${res.left !== null ? ` · pozostało ${zl(res.left)}` : ''}` : `${res.parts.length > 1 ? `Dodano ${zl(total)}: ${res.parts.map((p) => `${p.name} ${zl(p.amount)}`).join(' · ')}` : `Dodano ${zl(total)} do „${res.name}”${res.left !== null ? ` · pozostało ${zl(res.left)}` : ''}`}${res.transfer ? ` · odjęto z konta ${res.account ? `„${res.account}”` : 'oszczędnościowego'} (poza budżetem miesięcznym)` : ''}`,
+      text: deposit ? `Zwrot kaucji ${zl(total)} w „${res.name}”${res.left !== null ? ` · pozostało ${zl(res.left)}` : ''}` : total < 0 ? `Korekta ${zl(total)} w „${res.name}”${res.left !== null ? ` · pozostało ${zl(res.left)}` : ''}` : `${res.parts.length > 1 ? `Dodano ${zl(total)}: ${res.parts.map((p) => `${p.name} ${zl(p.amount)}`).join(' · ')}` : `Dodano ${zl(total)} do „${res.name}”${res.left !== null ? ` · pozostało ${zl(res.left)}` : ''}`}${res.transfer ? ` · odjęto z konta ${res.account ? `„${res.account}”` : 'oszczędnościowego'} (poza budżetem miesięcznym)` : ''}`,
     });
     return undefined;
   };
@@ -748,13 +753,26 @@ function PurchasePanel({ rows, onAdd, log = null }) {
           <Plus size={16} /> Dodaj do wydanych
         </button>
         <div className="order-1 col-span-2 space-y-2 sm:order-2 sm:col-span-3">
+          {total < 0 && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDepositFlag((v) => !v)}
+                aria-pressed={deposit}
+                title="Zwrot kaucji za butelki / puszki – bez notatki; w statystykach odejmowany od wydatków na napoje"
+                className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold ${deposit ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-emerald-400 dark:bg-emerald-500/10 dark:text-emerald-200' : 'border-stone-300 text-stone-500 hover:bg-white dark:border-white/20 dark:text-stone-400 dark:hover:bg-white/5'}`}
+              >
+                <Recycle size={13} /> {deposit ? '✓ Zwrot kaucji' : 'Zwrot kaucji?'}
+              </button>
+            </div>
+          )}
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={80}
-            placeholder={isOwner ? 'Notatka (wymagana), np. Biedronka – obiad' : 'Notatka (opcjonalnie), np. Biedronka'}
+            placeholder={deposit ? 'Notatka (opcjonalnie), np. Biedronka' : isOwner ? 'Notatka (wymagana), np. Biedronka – obiad' : 'Notatka (opcjonalnie), np. Biedronka'}
             aria-label="Notatka do zakupu"
-            aria-required={isOwner}
+            aria-required={isOwner && !deposit}
             className="h-9 w-full min-w-0 rounded-md border border-stone-200 bg-white px-2 text-sm outline-none focus:border-[#1f3864] focus:ring-1 focus:ring-[#1f3864]/30 dark:border-white/10 dark:bg-neutral-800"
           />
           {isOwner && (

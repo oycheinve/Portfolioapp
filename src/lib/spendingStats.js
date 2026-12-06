@@ -21,18 +21,24 @@ const dow = (date) => {
 export const WEEKDAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
 export const isWeekendDay = (date) => dow(date) >= 4; // Pt–Nd (spotkania / wyjścia)
 
+// Zwrot kaucji (kwota ujemna z „Dodaj zakup”, przełącznik „Zwrot kaucji”): w statystykach pomniejsza wydatki,
+// a w podziale „Jedzenia” – grupę „Słodycze i napoje” (kaucja doliczana jest do napojów z paragonów)
+export const isDepositRefund = (e) => Number(e?.amount) < 0 && (e.deposit === true || /^zwrot kaucji/i.test(String(e.note || '').trim()));
+
 // ── Zdarzenia z dziennika Budżetu (wszystkie miesiące) dla wybranych kategorii ──
 // match(entry) → true dla wpisów kategorii (np. po nazwie – id wierszy zmieniają się między miesiącami)
 export function logEvents(log, match) {
   const out = [];
   for (const list of Object.values(log || {})) {
     for (const e of Array.isArray(list) ? list : []) {
-      if (!e || !e.at || !(Number(e.amount) > 0) || !match(e)) continue;
+      if (!e || !e.at || !(Number(e.amount) > 0 || isDepositRefund(e)) || !match(e)) continue;
       const amount = r2(e.amount);
+      const deposit = amount < 0;
       out.push({
+        ...(deposit ? { deposit: true } : {}),
         date: localDate(e.at),
         amount,
-        impulse: r2(e.impulseAmount ?? (e.impulse ? amount : 0)),
+        impulse: deposit ? 0 : r2(e.impulseAmount ?? (e.impulse ? amount : 0)),
         list: e.listAmount !== undefined ? r2(e.listAmount) : null,
         offList: e.offListAmount !== undefined ? r2(e.offListAmount) : null,
         note: String(e.note || ''),
@@ -48,7 +54,7 @@ export function expenseEvents(rows) {
   return (rows || []).map((r) => {
     const amount = r2(r.amount);
     const stats = r.count_in_list_stats === true;
-    return { date: String(r.day), amount, impulse: r2(r.impulse_amount), impulseNote: String(r.impulse_note || ''), list: stats ? r2(r.planned_list_amount) : null, offList: stats ? r2(r.off_list_amount) : null, note: String(r.note || ''), category: String(r.category || ''), kind: r.kind, items: Array.isArray(r.items) ? r.items : [] };
+    return { ...(isDepositRefund({ amount, note: r.note }) ? { deposit: true } : {}), date: String(r.day), amount, impulse: r2(r.impulse_amount), impulseNote: String(r.impulse_note || ''), list: stats ? r2(r.planned_list_amount) : null, offList: stats ? r2(r.off_list_amount) : null, note: String(r.note || ''), category: String(r.category || ''), kind: r.kind, items: Array.isArray(r.items) ? r.items : [] };
   });
 }
 
@@ -137,6 +143,10 @@ export function foodSplit(events, receipts, month, itemMatch) {
   };
   for (const e of events) {
     if (e.date.slice(0, 7) !== month || e.receipt) continue;
+    if (e.deposit) {
+      out['Słodycze i napoje'] += e.amount; // zwrot kaucji – ujemny, bez sklepu
+      continue;
+    }
     if (e.items?.length) {
       for (const it of e.items) out[foodGroup({ name: it.name, category: it.category })] += Number(it.amount) || 0;
     } else if (e.impulse > 0 && e.impulse < e.amount) {
@@ -160,7 +170,7 @@ export function foodSplit(events, receipts, month, itemMatch) {
       addShop(rc.shop || 'Paragon', v);
     }
   }
-  const groups = FOOD_GROUPS.map((g) => ({ group: g, amount: r2(out[g]) }));
+  const groups = FOOD_GROUPS.map((g) => ({ group: g, amount: Math.max(0, r2(out[g])) }));
   const topShops = Object.entries(shops)
     .map(([shop, amount]) => ({ shop, amount }))
     .sort((a, b) => b.amount - a.amount)
