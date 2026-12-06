@@ -118,7 +118,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
           return { name: it.name, amount: itemShare(it), category: rows.find((r) => r.id === it.rowId)?.name || '', isImpulse: !!it.isImpulse, matched: m ? m.title : null, estimate: m ? m.estimate : null, ...(l && l.listUnits < l.units ? { listAmount: Math.round(l.listShare * 100) / 100, listUnits: l.listUnits, units: l.units } : {}) };
         }),
       });
-      if (owner.markDone) markShoppingDone(ownerList.current.store, [...new Set(owner.matched.map((l) => l.match.id))]).then((n) => n && actions.notify(`Lista zakupów: odhaczono ${n} ${n === 1 ? 'pozycję' : 'pozycji'} z paragonu`, 'success'));
+      if (owner.markDone) markShoppingDone(ownerList.current.store, [...new Set(ownerList.current.items.filter((x) => owner.matched.some((l) => l.match.title.toLowerCase() === x.title.toLowerCase())).map((x) => x.id))]).then((n) => n && actions.notify(`Lista zakupów: odhaczono ${n} ${n === 1 ? 'pozycję' : 'pozycji'} z paragonu`, 'success'));
     }
     const saved = { id: receipt.id || `rc${Date.now().toString(36)}`, shop: receipt.shop, date: receipt.date, time: receipt.time || '', items: receipt.items.map(toStored(rows)), total: t.share, fullTotal: t.sum, ...(t.halved > 0 ? { halved: t.halved } : {}), printedTotal: t.printed, rowId: parts[0]?.id || '', month, savedAt: new Date().toISOString(), auto };
     writeReceipts([saved, ...readReceipts().filter((r) => r.id !== saved.id)]);
@@ -580,8 +580,21 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
                 </div>
                 {owner && it.matchedShoppingItem && (() => {
                   const l = stats?.lines.find((x) => x.it === it);
-                  if (l && l.named && l.listUnits === 0) return <div className="mt-0.5 ml-4 font-sans text-[10px] text-amber-700">ponad ilość z listy: {it.matchedShoppingItem} – poza listą</div>;
-                  return <div className="mt-0.5 ml-4 font-sans text-[10px] text-emerald-700">✓ z listy: {it.matchedShoppingItem}{l && l.listUnits < l.units ? ` (${l.listUnits} z ${l.units} szt.)` : ''}</div>;
+                  // Ponad ilość z listy – „zalicz z listy” (wszystkie sztuki pozycji), ponowne dotknięcie cofa
+                  const toggleAll = () => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, listAll: !y.listAll } : y)) }));
+                  const allBtn = (label) => (
+                    <button type="button" onClick={toggleAll} aria-pressed={!!it.listAll} className="ml-1 rounded-full border border-current px-1.5 py-px font-semibold">
+                      {label}
+                    </button>
+                  );
+                  if (l && l.named && l.listUnits === 0) return <div className="mt-0.5 ml-4 font-sans text-[10px] text-amber-700">ponad ilość z listy: {it.matchedShoppingItem} – poza listą{allBtn('zalicz z listy')}</div>;
+                  return (
+                    <div className="mt-0.5 ml-4 font-sans text-[10px] text-emerald-700">
+                      ✓ z listy: {it.matchedShoppingItem}
+                      {l && l.listUnits < l.units ? ` (${l.listUnits} z ${l.units} szt.)` : ''}
+                      {l && l.listUnits < l.units ? allBtn('zalicz wszystkie') : it.listAll ? allBtn('✓ ręcznie z listy') : null}
+                    </div>
+                  );
                 })()}
                 {canSplit && splitMode && (
                   <button
@@ -682,13 +695,18 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
                           <span className="min-w-0 flex-1 truncate uppercase" title={it.name}>{it.name}</span>
                           {m?.match.estimate ? <span className={`shrink-0 text-[10px] tabular ${itemShare(it) > m.match.estimate * 1.1 ? 'text-red-600' : 'text-stone-500'}`}>szac. {formatPLN(m.match.estimate)}</span> : null}
                           {over && (
-                            <span className="shrink-0 text-[10px] text-amber-700 tabular dark:text-amber-400" title="Więcej sztuk niż na liście – nadwyżka liczy się jako poza listą">
-                              {line.listUnits}/{line.units} szt.
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, listAll: true } : y)) }))}
+                              className="shrink-0 rounded-full border border-amber-400 px-1.5 text-[10px] text-amber-700 tabular dark:text-amber-400"
+                              title="Więcej sztuk niż na liście – dotknij, aby zaliczyć wszystkie sztuki z listy"
+                            >
+                              {line.listUnits}/{line.units} szt. · zalicz
+                            </button>
                           )}
                           <select
                             value={line?.named ? line.named.title : ''}
-                            onChange={(e) => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, matchedShoppingItem: e.target.value || null, matchEdited: true } : y)) }))}
+                            onChange={(e) => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, matchedShoppingItem: e.target.value || null, matchEdited: true, listAll: !!e.target.value } : y)) }))}
                             aria-label={`Z listy zakupów: ${it.name}`}
                             className={`h-7 w-[42%] shrink-0 rounded border px-1 text-[11px] outline-none dark:bg-neutral-800 ${m ? 'border-emerald-400 text-emerald-800 dark:text-emerald-300' : over ? 'border-amber-400 text-amber-800 dark:text-amber-300' : 'border-stone-200 text-stone-500 dark:border-white/10'}`}
                           >

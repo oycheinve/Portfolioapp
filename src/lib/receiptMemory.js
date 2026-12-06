@@ -87,18 +87,32 @@ export const receiptUnits = (it) => {
 // Przydział sztuk „z listy” pozycjom dopasowanym do produktu z listy – w kolejności pozycji, najwyżej tyle, ile na liście
 // (lista „Cola 2 szt”, paragon 2 × Cola w osobnych liniach → obie z listy; 3 sztuki → 2 z listy, 1 poza listą).
 // Zwraca liczbę sztuk z listy dla każdej pozycji (0 – poza listą albo ponad ilość z listy).
-export function allocateListUnits(items, list = []) {
-  const byFold = new Map(list.map((x) => [foldName(x.title), x]));
+// Ten sam produkt kilka razy na liście (np. „Cola 1 szt” dodana dwukrotnie) – ilości sumowane; bez ilości – bez limitu.
+// Ręcznie zaliczone „wszystkie z listy” (it.listAll) – wszystkie sztuki pozycji z listy, niezależnie od ilości na liście
+// (dochodzą ponad ilość z listy – nie zabierają sztuk pozostałym pozycjom).
+export function listUnitsLeft(list = []) {
   const left = new Map();
-  return items.map((it) => {
-    const x = it.matchedShoppingItem ? byFold.get(foldName(it.matchedShoppingItem)) : null;
-    if (!x) return 0;
+  for (const x of list) {
     const k = foldName(x.title);
-    if (!left.has(k)) left.set(k, listCount(x.quantity) ?? Infinity);
-    const take = Math.min(receiptUnits(it), left.get(k));
-    left.set(k, left.get(k) - take);
-    return take;
+    left.set(k, (left.has(k) ? left.get(k) : 0) + (listCount(x.quantity) ?? Infinity));
+  }
+  return left;
+}
+export function allocateListUnits(items, list = []) {
+  const left = listUnitsLeft(list);
+  const out = items.map(() => 0);
+  const key = (it) => (it.matchedShoppingItem ? foldName(it.matchedShoppingItem) : null);
+  items.forEach((it, i) => {
+    const k = key(it);
+    if (!left.has(k)) return;
+    if (it.listAll) {
+      out[i] = receiptUnits(it);
+      return;
+    }
+    out[i] = Math.min(receiptUnits(it), left.get(k));
+    left.set(k, left.get(k) - out[i]);
   });
+  return out;
 }
 
 // Pozycje bez dopasowania (albo z nazwą spoza bieżącej listy) – najpierw zapamiętane ręczne dopasowanie, potem nazwy.
@@ -107,7 +121,7 @@ export function allocateListUnits(items, list = []) {
 export function applyListMatch(receipt, list = []) {
   if (!list.length) return receipt;
   const byFold = new Map(list.map((x) => [foldName(x.title), x.title]));
-  const left = new Map(list.map((x) => [foldName(x.title), listCount(x.quantity) ?? Infinity]));
+  const left = listUnitsLeft(list);
   const take = (f, it) => left.set(f, (left.get(f) ?? 0) - receiptUnits(it));
   const mem = read(MATCH_KEY);
   const valid = (t) => t && byFold.has(foldName(t));
