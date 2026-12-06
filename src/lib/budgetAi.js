@@ -2,7 +2,9 @@
 // zakupy z dziennika, paragony, porównanie z poprzednim miesiącem) → /api/news-summary (tryb „budget”, czysty JSON).
 // Archiwum per użytkownik: `wealth-app-budget-ai-v1` { 'RRRR-MM': { summary, stats, at, seen } } (urządzenie + chmura).
 // Generowane automatycznie przy pierwszym otwarciu aplikacji w nowym miesiącu (za miesiąc poprzedni).
-import { PREFS_CHANGED_EVENT, budgetTotals, isTransferRow, monthKey, parseAmount, readBudget, readBudgetLog, shiftMonth } from './budget.js';
+import { PREFS_CHANGED_EVENT, budgetTotals, isTransferRow, monthKey, parseAmount, readBudget, readBudgetLog, readPlanNotes, shiftMonth } from './budget.js';
+import { logEvents, weekdayStats } from './spendingStats.js';
+import { expenseStatsOn } from './expenseStats.js';
 import { readReceipts } from './receipts.js';
 import { requestBudgetSummary } from './newsAi.js';
 
@@ -61,10 +63,49 @@ export function monthStats(month, data = readBudget(), log = readBudgetLog(), re
   };
 }
 
+// Nawyki miesiąca (Statystyki wydatków) – policzone w aplikacji, do AI idą tylko te liczby (kilkaset tokenów raz
+// w miesiącu): zachcianki, zakupy z listy / poza listą, Pn–Cz vs Pt–Nd, zmiany planu z komentarzami, zwroty kaucji
+export function habitsStats(month, data = readBudget(), log = readBudgetLog(), notes = readPlanNotes()) {
+  const rows = (data[month] || []).filter((r) => !isTransferRow(r));
+  const ids = new Set(rows.map((r) => r.id));
+  const events = logEvents({ [month]: log[month] || [] }, (e) => ids.has(e.rowId));
+  if (!events.length) return null;
+  const r0 = (v) => Math.round(Number(v) || 0);
+  const spend = events.filter((e) => !e.deposit);
+  const total = spend.reduce((s, e) => s + e.amount, 0);
+  const impulse = spend.reduce((s, e) => s + e.impulse, 0);
+  const listed = spend.filter((e) => e.list !== null);
+  const fromList = listed.reduce((s, e) => s + e.list, 0);
+  const offList = listed.reduce((s, e) => s + (e.offList || 0), 0);
+  const [y, m] = month.split('-').map(Number);
+  const days = new Date(y, m, 0).getDate();
+  const wd = weekdayStats(events, `${month}-${String(days).padStart(2, '0')}`, days);
+  const impulseNotes = [...new Set(spend.filter((e) => e.impulse > 0).map((e) => String(e.impulseNote || e.note || '').trim()).filter(Boolean))].slice(0, 6).map((t) => t.slice(0, 40));
+  const changes = (notes[month] || []).slice(0, 6);
+  return {
+    wydatki: r0(total),
+    zachcianki: r0(impulse),
+    zachcianki_proc: total > 0 ? Math.round((impulse / total) * 100) : 0,
+    ...(impulseNotes.length ? { przyklady_zachcianek: impulseNotes } : {}),
+    ...(listed.length ? { z_listy: r0(fromList), poza_lista: r0(offList), paragony_z_lista: listed.length } : {}),
+    srednio_dziennie_pn_cz: wd.monThu,
+    srednio_dziennie_pt_nd: wd.friSun,
+    ...(changes.length ? { zmiany_planu: changes.map((c) => ({ zmiana_lacznie: r0(c.total), przesuniecia: (c.moves || []).slice(0, 3).map((x) => `${x.from || 'dodatkowe środki'} → ${x.to || 'poza budżet'} ${r0(x.amount)} zł`), ...(c.note ? { komentarz: String(c.note).slice(0, 100) } : {}) })) } : {}),
+    ...(events.some((e) => e.deposit) ? { zwroty_kaucji: r0(-events.filter((e) => e.deposit).reduce((s, e) => s + e.amount, 0)) } : {}),
+  };
+}
+// Ostatni komentarz AI do nawyków (z podsumowania z ostatnich ~45 dni) – nad wykresami wydatków
+export function latestHabitsComment(all = readBudgetAi()) {
+  const key = Object.keys(all).filter((k) => all[k]?.summary?.habits).sort().at(-1);
+  if (!key || Date.now() - new Date(all[key].at).getTime() > 45 * 86400000) return null;
+  return `${monthLabel(key)}: ${all[key].summary.habits}`;
+}
+
 export async function generateMonthSummary(month, { background = false } = {}) {
   const stats = monthStats(month);
   if (!stats) throw new Error('Brak budżetu w tym miesiącu');
-  const res = await requestBudgetSummary({ month, label: stats.label, planned: stats.planned, spent: stats.spent, categories: stats.categories, ...(stats.transfers ? { transfers: stats.transfers } : {}), top: stats.top, receipts: stats.receipts, previous: stats.previous }, { background });
+  const habits = expenseStatsOn() ? habitsStats(month) : null;
+  const res = await requestBudgetSummary({ month, label: stats.label, planned: stats.planned, spent: stats.spent, categories: stats.categories, ...(stats.transfers ? { transfers: stats.transfers } : {}), top: stats.top, receipts: stats.receipts, previous: stats.previous, ...(habits ? { habits } : {}) }, { background });
   const all = readBudgetAi();
   all[month] = { summary: res.summary, stats, at: new Date().toISOString(), seen: false };
   writeBudgetAi(all);

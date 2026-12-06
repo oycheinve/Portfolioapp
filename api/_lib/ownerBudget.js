@@ -123,9 +123,11 @@ export async function deleteExpense(db, userId, id) {
 
 // ── Kopia zapasowa tabel właściciela ──
 export const OWNER_TABLES = { owner_expense_events: 'user_id,id', owner_budget_baselines: 'user_id,month', owner_budget_snapshots: 'user_id,day', owner_planner: 'user_id', owner_ai_memory: 'id' };
-export async function exportOwnerTables(db, userId) {
+export const STATS_TABLES = ['owner_expense_events', 'owner_budget_baselines', 'owner_budget_snapshots'];
+// only – lista tabel (inne konta: tylko statystyki wydatków); null – wszystkie (właściciel)
+export async function exportOwnerTables(db, userId, only = null) {
   const out = {};
-  for (const t of Object.keys(OWNER_TABLES)) {
+  for (const t of Object.keys(OWNER_TABLES).filter((x) => !only || only.includes(x))) {
     const { data, error } = await db.from(t).select('*').eq('user_id', userId);
     if (error) {
       if (['42P01', 'PGRST205'].includes(error.code)) continue; // tabela jeszcze nieutworzona – pominięta
@@ -135,9 +137,9 @@ export async function exportOwnerTables(db, userId) {
   }
   return out;
 }
-export async function importOwnerTables(db, userId, tables) {
+export async function importOwnerTables(db, userId, tables, only = null) {
   const restored = {};
-  for (const [t, conflict] of Object.entries(OWNER_TABLES)) {
+  for (const [t, conflict] of Object.entries(OWNER_TABLES).filter(([x]) => !only || only.includes(x))) {
     const rows = (Array.isArray(tables?.[t]) ? tables[t] : []).filter((r) => r && typeof r === 'object').slice(0, 20000).map((r) => ({ ...r, user_id: userId }));
     for (let i = 0; i < rows.length; i += 500) {
       const { error } = await db.from(t).upsert(rows.slice(i, i + 500), { onConflict: conflict });

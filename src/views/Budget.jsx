@@ -7,7 +7,8 @@ import MonthSummary from '../components/budget/MonthSummary.jsx';
 import SpendingCharts from '../components/budget/SpendingCharts.jsx';
 import { useApp } from '../state/AppContext.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
-import { useOwner } from '../lib/owner.js';
+import { useExpenseStats } from '../lib/expenseStats.js';
+import { latestHabitsComment } from '../lib/budgetAi.js';
 import { allocateImpulse, impulseLevel } from '../lib/impulse.js';
 import { deleteExpenseEvent, recordExpense } from '../lib/ownerTracking.js';
 
@@ -98,17 +99,22 @@ const readSavingsAcc = () => {
 
 function MonthlyBudget() {
   const { state: app, actions: appActions } = useApp(); // Ustawienia → Funkcje AI; konta oszczędnościowe (transfery)
-  const { isOwner } = useOwner(); // tag „zmienna / z góry” przy kategoriach – tylko właściciel
-  // Komentarz Trenera do wykresów Jedzenia (foodChartsInsight z ostatniego raportu tygodnia; tylko właściciel)
+  // Statystyki wydatków (właściciel albo włączone w Ustawieniach): tag „zmienna / z góry”, zachcianki, komentarz AI
+  const { on: statsOn, isOwner } = useExpenseStats();
+  // Komentarz nad wykresami: właściciel – Trener (foodChartsInsight z raportu tygodnia); inni ze statystykami –
+  // komentarz do nawyków z miesięcznego podsumowania budżetu (bez dodatkowych zapytań AI)
   const foodInsight = useMemo(() => {
-    if (!isOwner) return null;
-    try {
-      const v = JSON.parse(localStorage.getItem('fintrack-coach-insight') || 'null');
-      return v?.text && Date.now() - new Date(v.at).getTime() < 9 * 86400000 ? v.text : null;
-    } catch {
-      return null;
+    if (!statsOn) return null;
+    if (isOwner) {
+      try {
+        const v = JSON.parse(localStorage.getItem('fintrack-coach-insight') || 'null');
+        if (v?.text && Date.now() - new Date(v.at).getTime() < 9 * 86400000) return v.text;
+      } catch {
+        // brak komentarza Trenera
+      }
     }
-  }, [isOwner]);
+    return latestHabitsComment();
+  }, [statsOn, isOwner]);
   const savingsAccounts = useMemo(() => app.accounts.filter((a) => a.type === 'SAVINGS'), [app.accounts]);
   const accountName = (id) => app.accounts.find((a) => a.id === id)?.name || 'konto oszczędnościowe';
   const [savingsAccPref, setSavingsAccPref] = useState(readSavingsAcc);
@@ -420,7 +426,7 @@ function MonthlyBudget() {
                       <td className="px-0.5 py-0.5">
                         <input autoFocus={r.id === fresh} className={editInput} value={r.name} placeholder="Nazwa kategorii" onChange={(e) => update(r.id, { name: e.target.value })} aria-label={`Kategoria: ${r.name || 'nowa'}`} />
                         {/* Tylko właściciel: kategoria zmienna / rozliczana z góry (np. Pociągi) – bez sztywnego limitu ze średniej */}
-                        {isOwner && !isTransferRow(r) && (
+                        {statsOn && !isTransferRow(r) && (
                           <button
                             type="button"
                             onClick={() => update(r.id, { variable: r.variable ? undefined : true })}
@@ -563,7 +569,7 @@ function MonthlyBudget() {
           {monthNotes.length > 0 && <PlanChanges notes={monthNotes} onEdit={(id, note) => setMonthNotes((list) => list.map((n) => (n.id === id ? { ...n, note } : n)))} onRemove={(id) => setMonthNotes((list) => list.filter((n) => n.id !== id))} />}
           <DailyTile rows={rows} month={month} savingsSpent={savingsSpent} entries={entries} />
           {/* Wykresy wydatków (lokalnie, 0 tokenów AI) – zwinięte; u właściciela nad nimi komentarz Trenera z raportu tygodnia */}
-          {!isTemplate && <SpendingCharts rows={rows} month={month} log={log} insight={isOwner ? foodInsight : null} />}
+          {!isTemplate && <SpendingCharts rows={rows} month={month} log={log} insight={foodInsight} />}
           <p className="mt-2 text-right text-[11px] text-stone-400">
             {isTemplate ? 'Przykładowe kategorie – zmień je w trybie „Edytuj”' : 'Zapis w tej przeglądarce i kopii zapasowej'}
           </p>
@@ -633,8 +639,9 @@ function PurchasePanel({ rows, onAdd, log = null }) {
   const [categoryId, setCategoryId] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
-  // Tylko właściciel (flaga z serwera): notatka wymagana, pigułki ostatnich notatek, przełącznik „Zachcianka”
-  const { isOwner } = useOwner();
+  // Statystyki wydatków (właściciel albo włączone w Ustawieniach): przełącznik „Zachcianka”, zdarzenia wydatków;
+  // notatka wymagana – właściciel zawsze, inni wg ustawienia
+  const { on: isOwner, requireNote } = useExpenseStats();
   // Zachcianka: 'none' | 'partial' | 'full'; null – podpowiedź ze słownika (dopóki nie wybrano ręcznie)
   const [impulseMode, setImpulseMode] = useState(null);
   const [impulsePart, setImpulsePart] = useState('');
@@ -681,7 +688,7 @@ function PurchasePanel({ rows, onAdd, log = null }) {
     if (!total) return setMsg({ error: true, text: 'Wpisz kwotę zakupu (z minusem – zwrot / korekta).' });
     if (total < 0 && extra.length) return setMsg({ error: true, text: 'Korektę (kwotę ujemną) wpisz bez podziału na kategorie.' });
     if (over) return setMsg({ error: true, text: `Suma podziału (${zl(extraSum)}) przekracza kwotę paragonu (${zl(total)}).` });
-    if (isOwner && !deposit && !note.trim()) return setMsg({ error: true, text: 'Dodaj krótką notatkę – np. co i gdzie kupione.' });
+    if (requireNote && !deposit && !note.trim()) return setMsg({ error: true, text: 'Dodaj krótką notatkę – np. co i gdzie kupione.' });
     const parts = [{ id: selected, amount: remainder }, ...extra.map((p) => ({ id: p.id, amount: toNum(p.amount) }))];
     const eventId = isOwner ? `ev${newRowId()}` : '';
     if (partError && mode === 'partial') return setMsg({ error: true, text: partError });
@@ -770,9 +777,9 @@ function PurchasePanel({ rows, onAdd, log = null }) {
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={80}
-            placeholder={deposit ? 'Notatka (opcjonalnie), np. Biedronka' : isOwner ? 'Notatka (wymagana), np. Biedronka – obiad' : 'Notatka (opcjonalnie), np. Biedronka'}
+            placeholder={deposit ? 'Notatka (opcjonalnie), np. Biedronka' : requireNote ? 'Notatka (wymagana), np. Biedronka – obiad' : 'Notatka (opcjonalnie), np. Biedronka'}
             aria-label="Notatka do zakupu"
-            aria-required={isOwner && !deposit}
+            aria-required={requireNote && !deposit}
             className="h-9 w-full min-w-0 rounded-md border border-stone-200 bg-white px-2 text-sm outline-none focus:border-[#1f3864] focus:ring-1 focus:ring-[#1f3864]/30 dark:border-white/10 dark:bg-neutral-800"
           />
           {isOwner && (

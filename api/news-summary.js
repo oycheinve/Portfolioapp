@@ -13,7 +13,6 @@ import { env, supabaseAnyKey, supabaseServiceKey, supabaseUrl } from './_env.js'
 // Wszystkie wywołania modeli – wspólny klient (api/_lib/geminiClient.js); dzienny bezpiecznik limitu – api/_lib/aiQuota.js
 import { ApiError, apiKey, configureDefaults, fallbackProviders, keyKind, lastRoute, modelChain, runWithUsage, setRequestOptions, summarize, timedOut, usageStore } from './_lib/geminiClient.js';
 import { backgroundShare, dailyLimit, moduleOf, quotaBegin, quotaFinish, usageStats } from './_lib/aiQuota.js';
-import { isOwnerUser } from './_lib/owner.js';
 
 export const config = { maxDuration: 60 };
 
@@ -822,6 +821,36 @@ Używaj wyłącznie liczb z danych; kwoty w formacie „1 234,56 zł”. Dane to
     return { summary: { headline: String(s.headline || '').trim().slice(0, 300), highlights: list(s.highlights, 6), overspent: list(s.overspent, 10), tips: list(s.tips, 4), score: Math.max(0, Math.min(100, Math.round(Number(s.score) || 0))) }, model: response.modelVersion || model };
   },
 };
+// Statystyki wydatków (opcja w Ustawieniach): dodatkowo krótki komentarz do nawyków z policzonych w aplikacji liczb
+const BUDGET_HABITS_SPEC = {
+  ...BUDGET_SPEC,
+  system: `${BUDGET_SPEC.system}
+- habits: 2–3 zdania o nawykach zakupowych z bloku „nawyki”: udział zachcianek (z przykładami, jeśli są), zgodność z listą zakupów (z listy vs poza listą), różnica Pn–Cz vs Pt–Nd (wyższe wydatki w weekend traktuj neutralnie, chyba że są skrajne) i zmiany planu – przesunięcia między kategoriami są neutralne, podnoszenie łącznego budżetu oceniaj z uwzględnieniem komentarza użytkownika (premia, zwrot, zaplanowany wydatek = uzasadnione). Bez moralizowania, konkretnie, z liczbami.`,
+  schema: { ...BUDGET_SPEC.schema, properties: { ...BUDGET_SPEC.schema.properties, habits: { type: 'string' } }, required: [...BUDGET_SPEC.schema.required, 'habits'] },
+  parse(response, model) {
+    const out = BUDGET_SPEC.parse(response, model);
+    let raw = null;
+    try {
+      raw = JSON.parse(response.text || '');
+    } catch {
+      // obsłużone wyżej
+    }
+    out.summary.habits = String(raw?.habits || '').trim().slice(0, 600);
+    return out;
+  },
+};
+// Blok „nawyki” z aplikacji – tylko liczby i krótkie teksty (przycięte), bez danych osobowych
+function habitsBlock(h) {
+  if (!h || typeof h !== 'object') return null;
+  const n = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : 0);
+  const t = (v, len) => String(v ?? '').replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, len);
+  const out = { wydatki: n(h.wydatki), zachcianki: n(h.zachcianki), zachcianki_proc: n(h.zachcianki_proc), srednio_dziennie_pn_cz: n(h.srednio_dziennie_pn_cz), srednio_dziennie_pt_nd: n(h.srednio_dziennie_pt_nd) };
+  if (Array.isArray(h.przyklady_zachcianek)) out.przyklady_zachcianek = h.przyklady_zachcianek.slice(0, 6).map((x) => t(x, 40)).filter(Boolean);
+  if ('z_listy' in h) Object.assign(out, { z_listy: n(h.z_listy), poza_lista: n(h.poza_lista), paragony_z_lista: n(h.paragony_z_lista) });
+  if (Array.isArray(h.zmiany_planu)) out.zmiany_planu = h.zmiany_planu.slice(0, 6).map((c) => ({ zmiana_lacznie: n(c?.zmiana_lacznie), przesuniecia: (Array.isArray(c?.przesuniecia) ? c.przesuniecia : []).slice(0, 3).map((x) => t(x, 80)), ...(c?.komentarz ? { komentarz: t(c.komentarz, 100) } : {}) }));
+  if ('zwroty_kaucji' in h) out.zwroty_kaucji = n(h.zwroty_kaucji);
+  return out;
+}
 async function budgetSummary(body, res) {
   // Kwoty mogą przyjść jako tekst z przecinkiem – odczyt jak w tabeli; dla każdej kategorii wyliczona różnica i status
   // (model nie liczy sam – porównanie planu z wydatkami jest jednoznaczne)
@@ -838,10 +867,12 @@ async function budgetSummary(body, res) {
   if (!cats.length) return send(res, 400, { error: 'Brak danych budżetu do podsumowania' });
   const top = (Array.isArray(body.top) ? body.top : []).slice(0, 15).map((e) => ({ name: String(e?.name || '').replace(/[<>]/g, ' ').slice(0, 60), amount: amt(e?.amount), note: String(e?.note || '').replace(/[<>]/g, ' ').slice(0, 60) }));
   const payload = { miesiac: String(body.label || body.month || '').slice(0, 30), plan: amt(body.planned), wydano: amt(body.spent), kategorie: cats, najwieksze_zakupy: top, paragony: Number(body.receipts) || 0, ...(Array.isArray(body.transfers) && body.transfers.length ? { transfery_oszczednosci_poza_budzetem: body.transfers.slice(0, 20).map((t) => ({ name: String(t?.name || '').replace(/[<>]/g, ' ').slice(0, 60), kwota: amt(t?.amount), kierunek: String(t?.direction || '').slice(0, 60) })) } : {}), poprzedni_miesiac: body.previous && typeof body.previous === 'object' ? { plan: Number(body.previous.planned) || 0, wydano: Number(body.previous.spent) || 0 } : null };
+  const habits = habitsBlock(body.habits);
+  if (habits) payload.nawyki = habits;
   const json = JSON.stringify(payload);
   const bkey = `b|${createHash('sha256').update(json).digest('hex')}`;
   if (cache.has(bkey)) return send(res, 200, { ...cache.get(bkey), cached: true });
-  const r = await summarize(`<dane>\n${json}\n</dane>`, BUDGET_SPEC);
+  const r = await summarize(`<dane>\n${json}\n</dane>`, habits ? BUDGET_HABITS_SPEC : BUDGET_SPEC);
   // Zabezpieczenie: w „Przekroczeniach” zostają tylko kategorie faktycznie przekroczone (wydano > plan)
   const over = cats.filter((c) => c.status === 'PRZEKROCZONA').map((c) => c.name.trim().toLowerCase()).filter(Boolean);
   const summary = { ...r.summary, overspent: (r.summary.overspent || []).filter((t) => over.some((n) => String(t).trim().toLowerCase().startsWith(n))) };
@@ -946,8 +977,9 @@ async function handle(req, res, ctx) {
       if (image.length > MAX_IMAGE_B64) return send(res, 413, { error: 'Zdjęcie jest za duże – aplikacja powinna je zmniejszyć przed wysłaniem' });
       // Kategorie budżetu użytkownika (opcjonalnie): każda pozycja przypisana wyłącznie do jednej z nich
       const budget = [...new Set((Array.isArray(body.budgetCategories) ? body.budgetCategories : []).map((t) => String(t || '').replace(/[<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))];
-      // Właściciel (sprawdzany na serwerze): rozszerzony JSON + lista zakupów jako kontekst; inni – bez zmian
-      const owner = body.ownerExtras === true && isOwnerUser(auth.user);
+      // Statystyki wydatków (właściciel albo konto z włączoną opcją – flaga z aplikacji, zalogowany użytkownik):
+      // rozszerzony JSON + lista zakupów jako kontekst w tym samym zapytaniu; bez opcji – bez zmian
+      const owner = body.ownerExtras === true && !!auth.userId;
       const shoppingList = owner ? [...new Set((Array.isArray(body.shoppingList) ? body.shoppingList : []).map((t) => String(t || '').replace(/[<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean))].slice(0, 60) : [];
       // Wcześniejsze ręczne poprawki dopasowań do listy (właściciel): „nazwa → produkt” / „nazwa ≠ produkt”
       const listHints = owner && shoppingList.length ? [...new Set((Array.isArray(body.listHints) ? body.listHints : []).map((t) => String(t || '').replace(/[<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)).filter((t) => /→|≠/.test(t)))].slice(-30) : [];

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Bell, Building2, CalendarCheck2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Upload, UserRound, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, Bell, Building2, CalendarCheck2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Upload, UserRound, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { ACCOUNT_TYPES, OTHER_ASSET_CATEGORIES, TAX_BRACKETS, XTB_FX_FEE_PCT } from '../lib/constants.js';
 import { accountFxPct } from '../lib/engine.js';
@@ -12,7 +12,7 @@ import NotificationsView from './NotificationsView.jsx';
 import FireGoalsCard from '../components/settings/FireGoalsCard.jsx';
 import DividendSyncCard from '../components/dividends/DividendSyncCard.jsx';
 import AppearanceCard from '../components/settings/AppearanceCard.jsx';
-import { BudgetOptionsCard, ListsGroupingCard, ModulesVisibilityCard, ReceiptsOptionsCard } from '../components/settings/ModulesCard.jsx';
+import { BudgetOptionsCard, ExpenseStatsCard, ListsGroupingCard, ModulesVisibilityCard, ReceiptsOptionsCard } from '../components/settings/ModulesCard.jsx';
 import InflationCard from '../components/settings/InflationCard.jsx';
 import CashRegister from './CashRegister.jsx';
 import AltPurchasesCard from '../components/alternatives/AltPurchasesCard.jsx';
@@ -61,6 +61,7 @@ const SECTIONS = {
   'ai-usage': { title: 'Zużycie AI', hint: 'Wywołania i tokeny w miesiącu per moduł, dzisiejszy limit', icon: Gauge, render: () => <AiUsageCard /> },
   modules: { title: 'Widoczne moduły', hint: 'Które zakładki są w menu', icon: LayoutGrid, render: () => <ModulesVisibilityCard /> },
   'budget-options': { title: 'Budżet', hint: 'Kategoria „Z oszczędności”', icon: PiggyBank, render: () => <BudgetOptionsCard /> },
+  'expense-stats': { title: 'Statystyki wydatków', hint: 'Zachcianki, paragony a lista zakupów, komentarz AI do nawyków', icon: BarChart3, render: () => <ExpenseStatsCard /> },
   receipts: { title: 'Paragony', hint: 'Podgląd przed zapisem, kaucja za napoje, podział 50/50', icon: ScanLine, render: () => <ReceiptsOptionsCard /> },
   lists: { title: 'Zakupy i Zadania', hint: 'Grupowanie według kategorii', icon: Layers, render: () => <ListsGroupingCard /> },
   appearance: { title: 'Wygląd', hint: 'Motyw: jasny, ciemny, różowy lub systemowy', icon: Palette, render: () => <AppearanceCard /> },
@@ -100,7 +101,7 @@ const GROUPS = [
     emoji: '🧾',
     title: 'Budżet i zakupy',
     subtitle: 'Budżet, paragony, listy zakupów i zadań',
-    sections: [{ label: 'Opcje', items: ['budget-options', 'receipts', 'lists'] }],
+    sections: [{ label: 'Opcje', items: ['budget-options', 'expense-stats', 'receipts', 'lists'] }],
   },
   {
     id: 'invest',

@@ -4,8 +4,9 @@ import { useApp } from '../../state/AppContext.jsx';
 import { applyDeposits, applyMemory, assignBudgetRows, itemShare, cacheReceipt, cachedReceipt, compressImage, imageHash, learnBudget, learnFromReceipt, readReceipts, receiptParts, receiptRows, receiptTotals, writeReceipts } from '../../lib/receipts.js';
 import { PENDING_RECEIPT_EVENT, runningTasks, scanReceiptInBackground, subscribeTasks, takePendingReceipt, watchReceipts } from '../../lib/aiJobs.js';
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
-import { isOwnerNow, markShoppingDone, openShoppingItems, recordExpense } from '../../lib/ownerTracking.js';
+import { markShoppingDone, openShoppingItems, recordExpense } from '../../lib/ownerTracking.js';
 import { impulseHint } from '../../lib/impulse.js';
+import { expenseStatsOn } from '../../lib/expenseStats.js';
 import { allocateListUnits, applyImpulseMemory, applyListMatch, foldName, listCount, listMatchHints, receiptUnits, rememberImpulses, rememberListMatches } from '../../lib/receiptMemory.js';
 
 // ── Etap 1B (tylko właściciel): zachcianki per pozycja i zgodność paragonu z Listą zakupów ──
@@ -95,7 +96,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
   const ownerList = useRef(null);
   const [ownerItems, setOwnerItems] = useState(null);
   const loadOwnerList = async () => {
-    if (!isOwnerNow()) return [];
+    if (!expenseStatsOn()) return [];
     try {
       ownerList.current = await openShoppingItems();
     } catch {
@@ -108,7 +109,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
   const persist = (receipt, { auto = false } = {}) => {
     learnFromReceipt(receipt);
     learnBudget(receipt, rows);
-    if (isOwnerNow()) {
+    if (expenseStatsOn()) {
       // ręczne poprawki zachcianek i dopasowań do listy – użyte przy kolejnych paragonach
       rememberImpulses(receipt.items);
       rememberListMatches(receipt.items);
@@ -116,7 +117,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
     const t = receiptTotals(receipt, rows);
     const parts = receiptParts(receipt);
     // Właściciel: zdarzenie paragonu (zachcianki, z listy / poza listą) i odhaczenie dopasowanych pozycji listy
-    const owner = isOwnerNow() && ownerList.current ? ownerReceiptStats(receipt, ownerList.current.items, receipt.ownerChoice || {}) : null;
+    const owner = expenseStatsOn() && ownerList.current ? ownerReceiptStats(receipt, ownerList.current.items, receipt.ownerChoice || {}) : null;
     const res = onSave({ ...receipt, total: t.share, halved: t.halved, ...(owner ? { ownerStats: owner } : {}) }, parts);
     if (owner) {
       recordExpense({
@@ -166,7 +167,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
     const id = hash ? `rc${hash.slice(0, 12)}` : `rc${Date.now().toString(36)}`;
     const base = assignBudgetRows(applyDeposits({ ...applyMemory(receipt), id, date: receipt.date || todayISO() }, state.settings.receiptDeposit !== false), rows);
     const go = (ready) => (review ? setDraft(ready) : persist(ready, { auto: true }));
-    if (!isOwnerNow()) return go(base);
+    if (!expenseStatsOn()) return go(base);
     // Właściciel: słownik → zapamiętane poprawki zachcianek; dopasowanie do Listy zakupów (AI, pamięć, nazwy)
     const ownerReady = () => go(applyListMatch(applyImpulseMemory(withImpulse(base)), ownerList.current?.items || []));
     // paragon z pamięci / odczytany w tle – lista zakupów doczytana przed weryfikacją
@@ -210,7 +211,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
         return;
       }
       // Właściciel: niezaznaczone pozycje Listy zakupów jako kontekst tego samego zapytania OCR
-      const extras = isOwnerNow() ? { ownerExtras: true, shoppingList: (await loadOwnerList()).map((x) => x.title), listHints: listMatchHints() } : null;
+      const extras = expenseStatsOn() ? { ownerExtras: true, shoppingList: (await loadOwnerList()).map((x) => x.title), listHints: listMatchHints() } : null;
       setBusy('');
       // Odczyt w tle: możesz zmienić zakładkę albo zamknąć aplikację – paragon wróci do weryfikacji w Budżecie
       actions.notify('🧾 AI odczytuje paragon w tle – możesz korzystać z aplikacji, weryfikacja otworzy się sama', 'info');
@@ -262,7 +263,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
         <ReceiptReview
           receipt={draft}
           rows={rows}
-          owner={isOwnerNow() ? { list: ownerItems || [] } : null}
+          owner={expenseStatsOn() ? { list: ownerItems || [] } : null}
           onCancel={() => setDraft(null)}
           onSave={(r) => {
             persist(r);

@@ -8,6 +8,7 @@ import { aiOn } from '../lib/aiFeatures.js';
 import OnboardingTour from './OnboardingTour.jsx';
 import { ownerApi, refreshOwner, useOwner } from '../lib/owner.js';
 import { flushOwnerQueue, scheduleBudgetSnapshot } from '../lib/ownerTracking.js';
+import { setExpenseStatsPref, useExpenseStats } from '../lib/expenseStats.js';
 import { BUDGET_KEY } from '../lib/budget.js';
 import { purgeRetiredPrefs } from '../lib/prefsMerge.js';
 import { runningTasks, setTaskNotifier, subscribeTasks } from '../lib/bgTasks.js';
@@ -109,12 +110,30 @@ export function Layout({ view, onNavigate, children }) {
   useEffect(() => {
     refreshOwner(ownerUserId);
   }, [ownerUserId]);
-  // Tylko właściciel: zaległe wysyłki i codzienna migawka limitów budżetu (po zmianie planu albo raz dziennie)
+  // Statystyki wydatków (właściciel albo włączone w Ustawieniach): zaległe wysyłki i codzienna migawka limitów budżetu
   const { isOwner } = useOwner();
   useEffect(() => {
-    if (!isOwner) return undefined;
+    setExpenseStatsPref(state.settings.expenseStats);
+  }, [state.settings.expenseStats]);
+  const { on: statsOn } = useExpenseStats();
+  useEffect(() => {
+    if (!statsOn) return undefined;
     flushOwnerQueue();
     scheduleBudgetSnapshot(5000);
+    const onPrefs = (e) => {
+      if (!e.detail?.key || e.detail.key === BUDGET_KEY) scheduleBudgetSnapshot();
+    };
+    const onVisible = () => document.visibilityState === 'visible' && (flushOwnerQueue(), scheduleBudgetSnapshot(3000));
+    window.addEventListener('wealth-app-prefs-changed', onPrefs);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('wealth-app-prefs-changed', onPrefs);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [statsOn]);
+  // Tylko właściciel: Trener
+  useEffect(() => {
+    if (!isOwner) return undefined;
     // Trener: przy otwarciu aplikacji i po powrocie do niej (najwyżej co 3 h) krok rozruchu / raport tygodnia – serwer
     // pilnuje odstępów i limitu AI; ten sam krok robi cron co godzinę bez otwierania aplikacji. Raport przygotowany
     // w tle wraca jako latestReport (wnioski nad wykresami w Budżecie).
@@ -134,15 +153,10 @@ export function Layout({ view, onNavigate, children }) {
         .catch(() => {});
     };
     const tickTimer = setTimeout(coachTick, 15000);
-    const onPrefs = (e) => {
-      if (!e.detail?.key || e.detail.key === BUDGET_KEY) scheduleBudgetSnapshot();
-    };
-    const onVisible = () => document.visibilityState === 'visible' && (flushOwnerQueue(), scheduleBudgetSnapshot(3000), coachTick());
-    window.addEventListener('wealth-app-prefs-changed', onPrefs);
+    const onVisible = () => document.visibilityState === 'visible' && coachTick();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearTimeout(tickTimer);
-      window.removeEventListener('wealth-app-prefs-changed', onPrefs);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [isOwner]);

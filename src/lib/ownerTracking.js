@@ -3,12 +3,15 @@
 // (ownerSnapshot().isOwner) – dla innych kont funkcje nic nie robią. Zapis przez /api/owner (serwer: 403 dla innych);
 // nieudane wysyłki czekają w kolejce na urządzeniu (fintrack-owner-queue) i idą przy kolejnej okazji.
 import { ownerApi, ownerSnapshot } from './owner.js';
+import { expenseStatsOn } from './expenseStats.js';
 import { monthKey, readBudget, readBudgetLog } from './budget.js';
 import { getSession, isLocalMode } from './cloud.js';
 import { cloudStore, localStore } from './shopping.js';
 import { buildPriceIndex, estimatePrice, readAiPrices, readPriceOverrides } from './shoppingPrices.js';
 
 export const isOwnerNow = () => ownerSnapshot().isOwner === true;
+// Zbieranie statystyk: właściciel albo konto z włączonymi „Statystykami wydatków” (serwer zapisuje tylko własne wiersze)
+const trackingOn = () => expenseStatsOn();
 const QUEUE_KEY = 'fintrack-owner-queue';
 const SENT_KEY = 'fintrack-owner-plan-sent';
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -37,7 +40,7 @@ async function send(job) {
 }
 let flushing = false;
 async function flush() {
-  if (flushing || !isOwnerNow()) return;
+  if (flushing || !trackingOn()) return;
   flushing = true;
   try {
     let q = readJson(QUEUE_KEY, []);
@@ -57,7 +60,7 @@ async function flush() {
   }
 }
 function enqueue(job) {
-  if (!isOwnerNow()) return;
+  if (!trackingOn()) return;
   const q = readJson(QUEUE_KEY, []).filter((j) => !(job.key && j.key === job.key));
   writeJson(QUEUE_KEY, [...q, job].slice(-300));
   flush();
@@ -67,11 +70,11 @@ export const flushOwnerQueue = flush;
 // ── Wydatki ──
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 export function recordExpense(ev) {
-  if (!isOwnerNow() || !ev?.id) return;
+  if (!trackingOn() || !ev?.id) return;
   enqueue({ key: `e:${ev.id}`, op: 'expense', method: 'POST', body: { day: localDay(), month: monthKey(), occurredAt: new Date().toISOString(), ...ev } });
 }
 export function deleteExpenseEvent(id) {
-  if (!isOwnerNow() || !id) return;
+  if (!trackingOn() || !id) return;
   enqueue({ key: `e:${id}`, op: 'expense', method: 'DELETE', query: `&id=${encodeURIComponent(id)}` });
 }
 
@@ -97,7 +100,7 @@ export function currentPlan(month = monthKey()) {
 }
 let snapTimer = null;
 export function scheduleBudgetSnapshot(delay = 2500) {
-  if (!isOwnerNow()) return;
+  if (!trackingOn()) return;
   clearTimeout(snapTimer);
   snapTimer = setTimeout(() => {
     const month = monthKey();
@@ -122,7 +125,7 @@ async function shoppingStore() {
   return localStore;
 }
 export async function openShoppingItems() {
-  if (!isOwnerNow()) return { items: [], store: null };
+  if (!trackingOn()) return { items: [], store: null };
   let store = await shoppingStore();
   let data;
   try {

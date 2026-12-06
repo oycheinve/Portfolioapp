@@ -110,6 +110,12 @@ export default function MonthSummary({ month, label }) {
                       </ul>
                     </div>
                   )}
+                  {s.habits && (
+                    <div>
+                      <div className="text-[11px] font-bold tracking-wide text-pink-700 uppercase dark:text-pink-300">Nawyki zakupowe</div>
+                      <p>{s.habits}</p>
+                    </div>
+                  )}
                   {s.tips.length > 0 && (
                     <div>
                       <div className="text-[11px] font-bold tracking-wide text-violet-700 uppercase dark:text-violet-300">Na kolejny miesiąc</div>

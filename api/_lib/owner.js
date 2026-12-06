@@ -47,3 +47,10 @@ export async function requireOwner(req) {
   if (!isOwnerUser(user)) return { ok: false, status: 403, error: 'Brak dostępu' };
   return { ok: true, userId: user.id };
 }
+
+// Dowolne zalogowane konto (funkcje dostępne po włączeniu w Ustawieniach): { ok, userId, isOwner }
+export async function requireUser(req) {
+  const user = await userFromRequest(req);
+  if (!user) return { ok: false, status: 401, error: 'Zaloguj się' };
+  return { ok: true, userId: user.id, isOwner: isOwnerUser(user) };
+}

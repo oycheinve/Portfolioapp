@@ -9,8 +9,8 @@
 // Tabela public.owner_coach_profile (supabase/owner_coach_profile.sql): RLS bez polityk dla klientów – odczyt i zapis
 // wyłącznie tutaj, kluczem serwisowym, po requireOwner. Rozruch Trenera (28 dni, bez zapytań AI): 21 dni obserwacji
 // od pierwszego zapisu profilu → 7 dni nauki (learning_day 1–7) → „active”; faza liczona przy każdym odczycie.
-import { isOwnerUser, requireOwner, serviceDb, userFromRequest } from './_lib/owner.js';
-import { budgetSnapshot, deleteExpense, exportOwnerTables, importOwnerTables, saveExpense } from './_lib/ownerBudget.js';
+import { isOwnerUser, requireOwner, requireUser, serviceDb, userFromRequest } from './_lib/owner.js';
+import { STATS_TABLES, budgetSnapshot, deleteExpense, exportOwnerTables, importOwnerTables, saveExpense } from './_lib/ownerBudget.js';
 import { askCoach, computeCoachPill, loadCoachRaw, readMemory, sampleReady, weeklyReport } from './_lib/coach.js';
 import { OBSERVATION_DAYS, coachState, coachTick, latestReport, observationDay, warsawDay } from './_lib/coachPhase.js';
 import { sanitizeCoachPayload } from '../src/lib/coachAnalytics.js';
@@ -102,7 +102,10 @@ export default async function handler(req, res) {
       return send(res, 200, { isOwner: isOwnerUser(user) });
     }
     if (!['profile', 'expense', 'budget-snapshot', 'export', 'import', 'planner', 'coach', 'coach-tick', 'coach-start', 'coach-report', 'coach-ask', 'coach-settings', 'memory'].includes(op)) return send(res, 404, { error: 'Nieznana operacja' });
-    const gate = await requireOwner(req);
+    // Statystyki wydatków (zdarzenia, migawki planu, ich kopia zapasowa) – każde zalogowane konto, wyłącznie własne
+    // wiersze (user_id z tokenu); profil, Trener i Planer – tylko właściciel (403 dla innych)
+    const STATS_OPS = ['expense', 'budget-snapshot', 'export', 'import'];
+    const gate = STATS_OPS.includes(op) ? await requireUser(req) : await requireOwner(req);
     if (!gate.ok) return send(res, gate.status, { error: gate.error });
     const db = serviceDb();
     if (!db) return send(res, 503, { error: 'Brak SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY na serwerze' });
@@ -140,11 +143,13 @@ export default async function handler(req, res) {
       const r = await coachOp(op, req, url, db, gate.userId);
       return send(res, r.status, r.body);
     }
-    if (op === 'export') return send(res, 200, { tables: await exportOwnerTables(db, gate.userId) });
+    // Inne konta: w kopii tylko tabele statystyk wydatków (bez Planera i pamięci Trenera)
+    const only = gate.isOwner ? null : STATS_TABLES;
+    if (op === 'export') return send(res, 200, { tables: await exportOwnerTables(db, gate.userId, only) });
     if (op === 'import') {
       if (req.method !== 'POST') return send(res, 405, { error: 'Użyj POST' });
       const body = await readBody(req);
-      return send(res, 200, { restored: await importOwnerTables(db, gate.userId, body?.tables) });
+      return send(res, 200, { restored: await importOwnerTables(db, gate.userId, body?.tables, only) });
     }
     const today = warsawDay();
     if (req.method === 'GET') {

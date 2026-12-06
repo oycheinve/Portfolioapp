@@ -1,4 +1,5 @@
-import { Layers, LayoutGrid, PiggyBank, ScanLine } from 'lucide-react';
+import { BarChart3, Layers, LayoutGrid, PiggyBank, ScanLine } from 'lucide-react';
+import { useExpenseStats } from '../../lib/expenseStats.js';
 import { useApp } from '../../state/AppContext.jsx';
 import { TOGGLEABLE_MODULES, navLabel } from '../Layout.jsx';
 import { Card, Toggle } from '../ui.jsx';
@@ -134,5 +135,43 @@ export function ReceiptsOptionsCard() {
         </div>
       </Card>
     </>
+  );
+}
+
+// Statystyki wydatków – opcja dla wszystkich kont (domyślnie wyłączona); u właściciela zawsze włączone
+export function ExpenseStatsCard() {
+  const { state, actions } = useApp();
+  const { isOwner } = useExpenseStats();
+  const cur = state.settings.expenseStats || {};
+  const on = isOwner || cur.on === true;
+  const set = (patch) => actions.updateSettings({ expenseStats: { ...cur, ...patch } });
+  return (
+    <Card title="Statystyki wydatków" subtitle="Zachcianki, lista zakupów, nawyki" icon={BarChart3}>
+      {isOwner ? (
+        <p className="text-sm text-stone-600 dark:text-stone-300">Na Twoim koncie zawsze włączone (razem z Trenerem i Planerem).</p>
+      ) : (
+        <Toggle
+          checked={on}
+          onChange={(v) => set({ on: v })}
+          label="Włącz rozszerzone statystyki wydatków"
+          description={
+            on
+              ? 'Dodaj zakup: Zachcianka Nie / Częściowo / Całość. Kategorie „zmienna / z góry” (tryb Edytuj). Paragony: krótka notatka, zachcianka przy pozycji i porównanie z Listą zakupów (z listy / poza listą, odhaczanie listy, nauka z Twoich poprawek). Wykresy: potrzeby vs zachcianki, z listy vs poza listą. Miesięczne podsumowanie AI z komentarzem do nawyków – w tym samym zapytaniu co dotąd (kilkaset tokenów raz w miesiącu).'
+              : 'Wyłączone – budżet, paragony i wykresy działają jak dotąd. Po włączeniu: zachcianki, porównanie paragonów z Listą zakupów, wykresy nawyków i komentarz AI w miesięcznym podsumowaniu.'
+          }
+        />
+      )}
+      {on && !isOwner && (
+        <div className="mt-4 border-t border-stone-100 pt-4 dark:border-white/5">
+          <Toggle
+            checked={cur.requireNote !== false}
+            onChange={(v) => set({ requireNote: v })}
+            label="Wymagaj notatki przy każdym wpisie"
+            description="„Dodaj zakup” zapisuje wydatek dopiero z krótką notatką (co i gdzie) – lepsze statystyki i komentarz AI. Zwrot kaucji – bez notatki."
+          />
+        </div>
+      )}
+      {on && !isOwner && <p className="mt-3 text-[11px] text-stone-500 dark:text-stone-400">Zapis statystyk na serwerze i porównanie z Listą zakupów w chmurze – po zalogowaniu; bez logowania statystyki działają na tym urządzeniu.</p>}
+    </Card>
   );
 }
