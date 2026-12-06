@@ -4,6 +4,8 @@
 //   oraz zapamiętane ręczne dopasowania („SZAMAMM MAKARON…” → „Makaron”).
 const IMPULSE_KEY = 'wealth-app-impulse-memory-v1';
 const MATCH_KEY = 'wealth-app-list-match-v1';
+// Odrzucone dopasowania: { nazwa z paragonu → [produkty z listy, które NIE są tą pozycją] } (ręczne „poza listą”)
+const NOMATCH_KEY = 'wealth-app-list-nomatch-v1';
 const LIMIT = 400;
 
 export const foldName = (t) =>
@@ -61,12 +63,15 @@ const words = (t) => foldName(t).split(' ').filter((w) => w.length >= 3 && !/^\d
 // Słowo z listy pasuje do słowa z paragonu: początek wyrazu („cola” ↔ „cola”, „makaron” ↔ „makaronu”) albo wspólne
 // 5 pierwszych liter („chleb” ↔ „chlebek”, „jogurt” ↔ „jogurtowy”)
 const wordHit = (lw, rw) => rw.startsWith(lw) || (lw.length >= 5 && rw.length >= 5 && rw.slice(0, 5) === lw.slice(0, 5));
+// Liczy się rodzaj produktu, nie marka: pierwsze słowo z listy („Kabanosy Tarczyński” ↔ „KABANOSY KRAKUS”) wystarcza
 function score(listTitle, itemName) {
   const lw = words(listTitle);
   if (!lw.length) return 0;
   const rw = words(itemName);
   const hits = lw.filter((w) => rw.some((r) => wordHit(w, r))).length;
-  return hits / lw.length >= 0.5 ? hits / lw.length : 0;
+  const head = rw.some((r) => wordHit(lw[0], r)) ? 0.5 : 0;
+  const s = Math.max(hits / lw.length, head);
+  return s >= 0.5 ? s : 0;
 }
 
 // ── Ilości: sztuki z listy vs sztuki na paragonie ──
@@ -118,35 +123,81 @@ export function allocateListUnits(items, list = []) {
 // Pozycje bez dopasowania (albo z nazwą spoza bieżącej listy) – najpierw zapamiętane ręczne dopasowanie, potem nazwy.
 // Produkt z listy może pasować do kilku pozycji, dopóki starcza sztuk z listy (bez ilości – bez limitu).
 // Ręczny wybór „poza listą” (matchEdited) zostaje.
+// Twoje poprawki mają pierwszeństwo przed AI: zapamiętane dopasowanie („KABANOSY KRAKUS” → „Kabanosy”, także gdy
+// na liście ten produkt jest zapisany trochę inaczej) i odrzucone pary („to nie jest X z listy”).
 export function applyListMatch(receipt, list = []) {
   if (!list.length) return receipt;
   const byFold = new Map(list.map((x) => [foldName(x.title), x.title]));
   const left = listUnitsLeft(list);
   const take = (f, it) => left.set(f, (left.get(f) ?? 0) - receiptUnits(it));
   const mem = read(MATCH_KEY);
+  const no = read(NOMATCH_KEY);
+  const rejected = (it, f) => (Array.isArray(no[foldName(it.name)]) ? no[foldName(it.name)] : []).includes(f);
   const valid = (t) => t && byFold.has(foldName(t));
-  for (const it of receipt.items) if (valid(it.matchedShoppingItem)) take(foldName(it.matchedShoppingItem), it);
-  const items = receipt.items.map((it) => {
-    if (it.matchEdited || valid(it.matchedShoppingItem)) return it;
-    const out = { ...it, matchedShoppingItem: null };
-    const remembered = mem[foldName(it.name)];
-    if (remembered === '') return out; // zapamiętane „poza listą”
-    if (remembered && byFold.has(remembered) && left.get(remembered) > 0) {
-      take(remembered, it);
-      return { ...out, matchedShoppingItem: byFold.get(remembered) };
-    }
+  // Zapamiętany produkt z listy: ta sama nazwa albo podobna (np. „kabanosy” ↔ „Kabanosy wieprzowe”)
+  const rememberedOn = (it) => {
+    const r = mem[foldName(it.name)];
+    if (!r) return r; // '' – stare „poza listą”, undefined – brak
+    if (byFold.has(r)) return r;
+    const near = list.map((x) => ({ f: foldName(x.title), s: Math.min(score(x.title, r), score(r, x.title)) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0];
+    return near ? near.f : undefined;
+  };
+  // 1) ręczne wybory w tym paragonie, 2) pamięć poprawek, 3) AI, 4) porównanie nazw
+  const plan = receipt.items.map((it) => {
+    if (it.matchEdited) return { it, f: valid(it.matchedShoppingItem) ? foldName(it.matchedShoppingItem) : null, fixed: true };
+    const r = rememberedOn(it);
+    if (r === '') return { it, f: null, fixed: true };
+    if (r) return { it, f: r, mem: true };
+    const ai = valid(it.matchedShoppingItem) ? foldName(it.matchedShoppingItem) : null;
+    return { it, f: ai && !rejected(it, ai) ? ai : null };
+  });
+  for (const p of plan) if (p.f) take(p.f, p.it);
+  const items = plan.map((p) => {
+    if (p.fixed) return p.it;
+    if (p.f) return p.it.matchedShoppingItem === byFold.get(p.f) ? p.it : { ...p.it, matchedShoppingItem: byFold.get(p.f), ...(p.mem ? { matchSource: 'memory' } : {}) };
+    const out = { ...p.it, matchedShoppingItem: null };
     let best = null;
     for (const x of list) {
       const f = foldName(x.title);
-      if (!(left.get(f) > 0)) continue;
-      const s = score(x.title, it.name);
+      if (!(left.get(f) > 0) || rejected(p.it, f)) continue;
+      const s = score(x.title, p.it.name);
       if (s > (best?.s || 0)) best = { s, f, title: x.title };
     }
     if (!best) return out;
-    take(best.f, it);
+    take(best.f, p.it);
     return { ...out, matchedShoppingItem: best.title };
   });
   return { ...receipt, items };
 }
-// Ręczne dopasowania (także „poza listą” = '') zapamiętane dla kolejnych paragonów
-export const rememberListMatches = (items) => remember(MATCH_KEY, items.filter((it) => it.matchEdited && String(it.name || '').trim()).map((it) => [it.name, it.matchedShoppingItem ? foldName(it.matchedShoppingItem) : '']));
+// Ręczne poprawki zapamiętane dla kolejnych paragonów: wybrany produkt z listy (MATCH_KEY) albo „poza listą” przy
+// pozycji, którą AI / aplikacja dopasowały – odrzucona para (NOMATCH_KEY; inny produkt z listy nadal może pasować)
+export function rememberListMatches(items) {
+  const edited = items.filter((it) => it.matchEdited && String(it.name || '').trim());
+  if (!edited.length) return;
+  const mem = read(MATCH_KEY);
+  const no = read(NOMATCH_KEY);
+  for (const it of edited) {
+    const k = foldName(it.name);
+    const m = it.matchedShoppingItem ? foldName(it.matchedShoppingItem) : '';
+    const was = it.unmatchedFrom ? foldName(it.unmatchedFrom) : '';
+    const rej = new Set(Array.isArray(no[k]) ? no[k] : []);
+    delete mem[k];
+    if (m) {
+      mem[k] = m;
+      rej.delete(m);
+    } else if (was) rej.add(was);
+    else mem[k] = ''; // „poza listą” bez wcześniejszego dopasowania
+    delete no[k];
+    if (rej.size) no[k] = [...rej].slice(-8);
+  }
+  write(MATCH_KEY, mem);
+  write(NOMATCH_KEY, no);
+}
+// Przykłady z Twoich poprawek dla AI (do 30 najnowszych): „NAZWA Z PARAGONU → produkt z listy” / „… ≠ produkt”
+export function listMatchHints(limit = 30) {
+  const mem = read(MATCH_KEY);
+  const no = read(NOMATCH_KEY);
+  const pos = Object.entries(mem).filter(([, v]) => v).map(([k, v]) => `${k} → ${v}`);
+  const neg = Object.entries(no).flatMap(([k, v]) => (Array.isArray(v) ? v : []).map((x) => `${k} ≠ ${x}`));
+  return [...pos.slice(-Math.ceil(limit * 0.6)), ...neg.slice(-Math.floor(limit * 0.4))];
+}

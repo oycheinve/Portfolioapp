@@ -6,7 +6,7 @@ import { PENDING_RECEIPT_EVENT, runningTasks, scanReceiptInBackground, subscribe
 import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
 import { isOwnerNow, markShoppingDone, openShoppingItems, recordExpense } from '../../lib/ownerTracking.js';
 import { impulseHint } from '../../lib/impulse.js';
-import { allocateListUnits, applyImpulseMemory, applyListMatch, receiptUnits, rememberImpulses, rememberListMatches } from '../../lib/receiptMemory.js';
+import { allocateListUnits, applyImpulseMemory, applyListMatch, foldName, listCount, listMatchHints, receiptUnits, rememberImpulses, rememberListMatches } from '../../lib/receiptMemory.js';
 
 // ── Etap 1B (tylko właściciel): zachcianki per pozycja i zgodność paragonu z Listą zakupów ──
 // Pozycja bez oceny AI (np. paragon z pamięci) – podpowiedź ze słownika zachcianek (0 tokenów)
@@ -54,6 +54,26 @@ export function ownerReceiptStats(r, list = [], { countInStats = null, markDone 
   };
 }
 
+
+// Opcje „z listy” przy pozycji paragonu: każdy produkt raz (powtórzenia na liście – suma sztuk); przy kilku sztukach
+// liczba jeszcze wolnych (bez sztuk już przypisanych innym pozycjom paragonu), np. „Kabanosy (wolne 1 z 2 szt.)”
+function listOptions(list, lines, current) {
+  const groups = new Map();
+  for (const x of list) {
+    const k = foldName(x.title);
+    const g = groups.get(k) || { key: k, title: x.title, count: 0, quantity: x.quantity || '' };
+    const c = listCount(x.quantity);
+    g.count = g.count === null || c === null ? null : g.count + c;
+    if (groups.has(k)) g.quantity = '';
+    groups.set(k, g);
+  }
+  return [...groups.values()].map((g) => {
+    if (g.count === null) return { ...g, label: g.quantity && !listCount(g.quantity) ? ` (${g.quantity})` : '' };
+    if (g.count <= 1) return { ...g, label: '' };
+    const used = lines.filter((l) => l.it !== current && l.named && foldName(l.named.title) === g.key).reduce((s, l) => s + l.listUnits, 0);
+    return { ...g, label: ` (wolne ${Math.max(0, g.count - used)} z ${g.count} szt.)` };
+  });
+}
 
 const inputCls = 'h-9 min-w-0 rounded-lg border border-stone-200 bg-white px-2 text-sm outline-none focus:border-blue-500 dark:border-white/10 dark:bg-neutral-800';
 const named = (rows) => rows.filter((r) => String(r.name || '').trim());
@@ -190,7 +210,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
         return;
       }
       // Właściciel: niezaznaczone pozycje Listy zakupów jako kontekst tego samego zapytania OCR
-      const extras = isOwnerNow() ? { ownerExtras: true, shoppingList: (await loadOwnerList()).map((x) => x.title) } : null;
+      const extras = isOwnerNow() ? { ownerExtras: true, shoppingList: (await loadOwnerList()).map((x) => x.title), listHints: listMatchHints() } : null;
       setBusy('');
       // Odczyt w tle: możesz zmienić zakładkę albo zamknąć aplikację – paragon wróci do weryfikacji w Budżecie
       actions.notify('🧾 AI odczytuje paragon w tle – możesz korzystać z aplikacji, weryfikacja otworzy się sama', 'info');
@@ -690,6 +710,7 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
                       const line = stats.lines.find((l) => l.it === it);
                       // Ten sam produkt z listy można wybrać przy kilku pozycjach – ilość z listy pilnuje przydział sztuk
                       const over = line?.named && line.listUnits < line.units;
+                      const opts = listOptions(owner.list, stats.lines, it);
                       return (
                         <li key={it.id} className="flex items-center gap-2">
                           <span className="min-w-0 flex-1 truncate uppercase" title={it.name}>{it.name}</span>
@@ -705,16 +726,16 @@ export function ReceiptReview({ receipt, rows, onCancel, onSave, title = 'Weryfi
                             </button>
                           )}
                           <select
-                            value={line?.named ? line.named.title : ''}
-                            onChange={(e) => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, matchedShoppingItem: e.target.value || null, matchEdited: true, listAll: !!e.target.value } : y)) }))}
+                            value={line?.named ? opts.find((o) => o.key === foldName(line.named.title))?.title || '' : ''}
+                            onChange={(e) => setR((x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, matchedShoppingItem: e.target.value || null, matchEdited: true, listAll: !!e.target.value, unmatchedFrom: e.target.value ? undefined : y.matchedShoppingItem || y.unmatchedFrom } : y)) }))}
                             aria-label={`Z listy zakupów: ${it.name}`}
                             className={`h-7 w-[42%] shrink-0 rounded border px-1 text-[11px] outline-none dark:bg-neutral-800 ${m ? 'border-emerald-400 text-emerald-800 dark:text-emerald-300' : over ? 'border-amber-400 text-amber-800 dark:text-amber-300' : 'border-stone-200 text-stone-500 dark:border-white/10'}`}
                           >
                             <option value="">poza listą</option>
-                            {owner.list.map((x) => (
-                              <option key={x.id} value={x.title}>
-                                ✓ {x.title}
-                                {x.quantity ? ` (${x.quantity})` : ''}
+                            {opts.map((o) => (
+                              <option key={o.key} value={o.title}>
+                                ✓ {o.title}
+                                {o.label}
                               </option>
                             ))}
                           </select>
