@@ -30,6 +30,14 @@ const words = (s) => fold(s).split(/[^a-z]+/).filter((w) => w.length >= 3);
 export const priceKey = (title) => fold(title).replace(/\s+/g, ' ').trim();
 const stem = (w) => w.slice(0, Math.max(3, w.length - 2)); // szynka → szyn, mleko → mle(ko)
 const round2 = (v) => Math.round(v * 100) / 100;
+// Klucz rodzaju bez odmiany i zdrobnień: „Kabanos”, „Kabanosy”, „Kabanoski” → „kabanos”; „Parówka” / „Parówki” → „parow”
+const stemPl = (w) => {
+  let x = w.replace(/(eczki|eczek|ami|ach|ki|ek|ow|y|i|e|a)$/, '');
+  if (x.length < 3) return w;
+  if (x.endsWith('k') && x.length > 4) x = x.slice(0, -1); // parówka → parowk → parow, ziemniak → ziemnia
+  return x;
+};
+export const canonKey = (title) => priceKey(title).split(/[^a-z0-9]+/).filter(Boolean).map((w) => (/^[a-z]+$/.test(w) ? stemPl(w) : w)).join(' ');
 
 // Ogólna nazwa produktu pozycji paragonu (jak na liście zakupów): pole `product` od AI („Kabanosy”, „Parówki”,
 // „Coca-Cola”, „Oreo”), a dla starszych paragonów – lokalnie: marka będąca nazwą produktu albo pierwsze słowo nazwy
@@ -108,17 +116,16 @@ function receiptRows(r) {
 }
 const rowsToIndex = (r) => {
   const out = [];
-  for (const { d, i } of Object.values(r)) for (const [name, product, unit, n, perKg, kg, ai] of i) out.push({ name, product, ...(ai ? { ai: true } : {}), pkey: priceKey(product), words: words(name), full: priceKey(name), unit, n, ...(perKg > 0 ? { perKg, kg } : {}), date: d });
+  for (const { d, i } of Object.values(r)) for (const [name, product, unit, n, perKg, kg, ai] of i) out.push({ name, product, ...(ai ? { ai: true } : {}), pkey: priceKey(product), ckey: canonKey(product), words: words(name), full: priceKey(name), unit, n, ...(perKg > 0 ? { perKg, kg } : {}), date: d });
   return out.sort((a, b) => String(b.date).localeCompare(String(a.date))); // najnowsze najpierw
 };
 function aggregate(index) {
   const by = {};
   for (const x of index) {
-    if (!x.pkey) continue;
-    const g = (by[x.pkey] ||= { n: x.product, ai: x.ai, hits: [] });
-    if (nameScore(x) > nameScore({ product: g.n, ai: g.ai })) Object.assign(g, { n: x.product, ai: x.ai });
-    g.hits.push(x);
+    if (!x.ckey) continue;
+    (by[x.ckey] ||= { hits: [] }).hits.push(x);
   }
+  for (const g of Object.values(by)) Object.assign(g, displayName(g.hits));
   const p = {};
   for (const [k, g] of Object.entries(by)) {
     const h = {};
@@ -168,7 +175,8 @@ function matches(index, title) {
   const key = priceKey(title);
   if (!key) return [];
   const ws = words(title);
-  return index.filter((x) => x.full === key || x.pkey === key || (ws.length > 0 && ws.every((w) => x.words.some((r) => r.startsWith(stem(w))))));
+  const ck = canonKey(title);
+  return index.filter((x) => x.full === key || x.ckey === ck || (ws.length > 0 && ws.every((w) => x.words.some((r) => r.startsWith(stem(w))))));
 }
 // Średnia ważona częstotliwością: każdy zakup (× liczba sztuk) z ostatnich 12 miesięcy – cena kupowana częściej
 // waży więcej; bez zakupów w tym czasie – cała historia
@@ -180,23 +188,36 @@ function weightedAvg(hits, value, weight = (x) => x.n || 1) {
   const w = pool.reduce((s, x) => s + weight(x), 0);
   return pool.length && w > 0 ? { avg: round2(pool.reduce((s, x) => s + value(x) * weight(x), 0) / w), count: pool.length } : { avg: null, count: 0 };
 }
-// Nazwa do wyświetlenia: od AI i z polskimi znakami („Parówki”) lepsza niż odczyt OCR („Parowki”)
+// Nazwa do wyświetlenia: od AI i z polskimi znakami („Parówki”) lepsza niż odczyt OCR („Parowki”), potem najczęstsza
 const nameScore = (x) => (x.ai ? 2 : 0) + (/[ąćęłńóśźż]/i.test(x.product || '') ? 1 : 0);
+function displayName(hits) {
+  const by = new Map();
+  for (const x of hits) {
+    const e = by.get(x.product) || { n: x.product, ai: !!x.ai, score: 0, c: 0 };
+    e.ai ||= !!x.ai;
+    e.score = Math.max(e.score, nameScore({ ...x, ai: e.ai }));
+    e.c += 1;
+    by.set(x.product, e);
+  }
+  const best = [...by.values()].sort((a, b) => b.score - a.score || b.c - a.c)[0];
+  return { n: best.n, ai: best.ai };
+}
 // Podpowiedzi przy wpisywaniu (od 3 znaków): ogólne nazwy produktów z paragonów (bez marek zwykłych produktów),
 // najczęściej kupowane najpierw – { name, count, avg }
 export function productSuggestions(query, index, limit = 6) {
   const q = priceKey(query);
   if (q.length < 3) return [];
+  const cq = canonKey(query);
+  const hit = (k) => k && (k.startsWith(q) || k.includes(` ${q}`));
   const by = new Map();
   for (const x of index) {
-    if (!x.pkey || !(x.pkey.startsWith(q) || x.pkey.includes(` ${q}`))) continue;
-    const g = by.get(x.pkey) || { key: x.pkey, name: x.product, hits: [] };
-    if (nameScore(x) > nameScore({ product: g.name, ai: g.ai })) Object.assign(g, { name: x.product, ai: x.ai });
+    if (!x.ckey || !(hit(x.pkey) || hit(x.ckey) || x.ckey === cq || x.ckey.startsWith(cq))) continue;
+    const g = by.get(x.ckey) || { key: x.ckey, hits: [] };
     g.hits.push(x);
-    by.set(x.pkey, g);
+    by.set(x.ckey, g);
   }
   return [...by.values()]
-    .map((g) => ({ key: g.key, name: g.name, count: g.hits.length, avg: weightedAvg(g.hits, (x) => x.unit).avg, start: g.key.startsWith(q) ? 0 : 1 }))
+    .map((g) => ({ key: g.key, name: displayName(g.hits).n, ai: displayName(g.hits).ai, count: g.hits.length, avg: weightedAvg(g.hits, (x) => x.unit).avg, start: g.key.startsWith(cq) || g.hits.some((x) => x.pkey.startsWith(q)) ? 0 : 1 }))
     .sort((a, b) => a.start - b.start || b.count - a.count || a.name.localeCompare(b.name, 'pl'))
     .slice(0, limit);
 }

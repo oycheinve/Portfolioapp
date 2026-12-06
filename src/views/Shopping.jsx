@@ -5,7 +5,7 @@ import { MissingTablesError, cloudStore, localStore, makeItem, makeList, sortIte
 import { SHOPPING_CATEGORIES, categoryOf, groupByCategory, normProduct, readCats, remember, resolveLocal, suggestProducts, writeCats } from '../lib/shoppingCategories.js';
 import { requestProductNames, requestShoppingCategories, requestShoppingPrices } from '../lib/newsAi.js';
 import { aiOn } from '../lib/aiFeatures.js';
-import { AI_PRICES_KEY, PRICES_KEY, PRODUCT_NAMES_KEY, buildPriceIndex, estimatePrice, formatKg, formatZl, mergeQuantity, parseQuantity, knownProducts, needsAiPrice, productSuggestions, readAiPrices, unclassifiedNames, writeProductNames, readPriceOverrides, writeAiPrices, writePriceOverride } from '../lib/shoppingPrices.js';
+import { AI_PRICES_KEY, PRICES_KEY, PRODUCT_NAMES_KEY, buildPriceIndex, estimatePrice, formatKg, formatZl, mergeQuantity, parseQuantity, knownProducts, needsAiPrice, canonKey, genericName, productSuggestions, readAiPrices, unclassifiedNames, writeProductNames, readPriceOverrides, writeAiPrices, writePriceOverride } from '../lib/shoppingPrices.js';
 import { DEPOSIT, RECEIPTS_KEY, isDepositDrink } from '../lib/receipts.js';
 import { PREFS_CHANGED_EVENT } from '../lib/budget.js';
 
@@ -267,9 +267,16 @@ export default function ShoppingView() {
   // wpisywane wcześniej na listę – bez powtórzeń
   const suggestions = useMemo(() => {
     if (picked && picked === title) return [];
-    const fromReceipts = productSuggestions(title, priceIndex).map((p) => ({ ...p, key: `r:${p.key}`, category: resolveLocal(p.name, aiCats)?.category || null }));
-    const seen = new Set(fromReceipts.map((p) => normProduct(p.name)));
-    const fromList = suggestProducts(aiCats, title, {}).filter((p) => !seen.has(normProduct(p.name)));
+    const mem = suggestProducts(aiCats, title, { limit: 30 });
+    // Rodzaj z paragonów; nazwa bez AI – ta, którą sam wpisywałeś na listę („Kabanosy”), jeśli pasuje
+    const fromReceipts = productSuggestions(title, priceIndex).map((p) => {
+      const own = !p.ai && mem.find((m) => canonKey(m.name) === p.key);
+      const name = own ? own.name : p.name;
+      return { ...p, name, key: `r:${p.key}`, category: resolveLocal(name, aiCats)?.category || null };
+    });
+    // Bez starych wpisów z pamięci będących odmianą lub markową wersją rodzaju z paragonów („Kabanos Gryzzale 90 g”)
+    const kinds = new Set(fromReceipts.map((p) => p.key.slice(2)));
+    const fromList = mem.filter((p) => !kinds.has(canonKey(p.name)) && !kinds.has(canonKey(genericName(p.name)))).slice(0, 6);
     return [...fromReceipts, ...fromList].slice(0, 6);
   }, [aiCats, title, picked, priceIndex]); // eslint-disable-line react-hooks/exhaustive-deps
   const overrides = useMemo(() => readPriceOverrides(), [priceVer]); // eslint-disable-line react-hooks/exhaustive-deps
