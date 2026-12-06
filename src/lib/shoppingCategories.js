@@ -141,13 +141,13 @@ export function remember(mem, title, { category, source, used = false } = {}) {
   return { ...mem, [key]: next };
 }
 
-// Podpowiedzi od 3 znaków: produkty z pamięci (z kategorią); najpierw początek nazwy, potem częstość i świeżość
+// Podpowiedzi od 3 znaków: produkty z pamięci (z kategorią, także przy wpisanej pełnej nazwie); najpierw początek nazwy, potem częstość i świeżość
 export function suggestProducts(mem, query, { exclude = new Set(), limit = 6 } = {}) {
   const q = normProduct(query);
   if (q.length < 3) return [];
   const out = [];
   for (const [k, e] of Object.entries(mem)) {
-    if (exclude.has(k) || k === q || !e.u) continue; // tylko wpisywane na listę (pełne nazwy z paragonów – osobno, jako rodzaj produktu)
+    if (exclude.has(k) || !e.u) continue; // tylko wpisywane na listę (pełne nazwy z paragonów – osobno, jako rodzaj produktu)
     const idx = k.indexOf(q);
     if (idx < 0) continue;
     const r = resolveLocal(e.n || k, mem);
