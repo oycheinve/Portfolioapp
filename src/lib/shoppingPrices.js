@@ -72,11 +72,15 @@ export function readProductNames() {
 }
 const aiProductOf = (it) => String(it?.product || '').trim() || String(readProductNames()[priceKey(it?.name)] || '').trim();
 export const productNameOf = (it) => aiProductOf(it) || genericName(it?.name);
+// Rodzaj dla nazwy z pamięci listy: od AI; bez odpowiedzi AI – nazwa bez zmian (localOnly: lokalna reguła)
+export const kindOfListName = (name, localOnly = false) => String(readProductNames()[priceKey(name)] || '').trim() || (localOnly && /\s/.test(String(name).trim()) ? genericName(name) || name : name);
 // Nazwy z paragonów bez rodzaju od AI – do jednorazowej klasyfikacji (tylko nazwy, bez cen)
-export function unclassifiedNames(receipts = readReceipts(), limit = 60) {
+// extra – wieloczłonowe nazwy wpisywane wcześniej na listę („Chipsy masło z solą”) – też sprowadzane do rodzaju
+export function unclassifiedNames(receipts = readReceipts(), limit = 60, extra = []) {
   const names = readProductNames();
   const out = new Map();
   for (const r of receipts) for (const it of r.items || []) if (it.name && !String(it.product || '').trim() && !(priceKey(it.name) in names)) out.set(priceKey(it.name), it.name);
+  for (const n of extra) if (/\s/.test(String(n).trim()) && !(priceKey(n) in names)) out.set(priceKey(n), n);
   return [...out.values()].slice(0, limit);
 }
 export function writeProductNames(asked, result = {}) {

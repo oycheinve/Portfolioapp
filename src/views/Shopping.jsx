@@ -5,7 +5,7 @@ import { MissingTablesError, cloudStore, localStore, makeItem, makeList, sortIte
 import { SHOPPING_CATEGORIES, categoryOf, groupByCategory, normProduct, readCats, remember, resolveLocal, suggestProducts, writeCats } from '../lib/shoppingCategories.js';
 import { requestProductNames, requestShoppingCategories, requestShoppingPrices } from '../lib/newsAi.js';
 import { aiOn } from '../lib/aiFeatures.js';
-import { AI_PRICES_KEY, PRICES_KEY, PRODUCT_NAMES_KEY, buildPriceIndex, estimatePrice, formatKg, formatZl, mergeQuantity, parseQuantity, knownProducts, needsAiPrice, canonKey, genericName, productSuggestions, readAiPrices, unclassifiedNames, writeProductNames, readPriceOverrides, writeAiPrices, writePriceOverride } from '../lib/shoppingPrices.js';
+import { AI_PRICES_KEY, PRICES_KEY, PRODUCT_NAMES_KEY, buildPriceIndex, estimatePrice, formatKg, formatZl, mergeQuantity, parseQuantity, knownProducts, needsAiPrice, canonKey, genericName, kindOfListName, productSuggestions, readAiPrices, unclassifiedNames, writeProductNames, readPriceOverrides, writeAiPrices, writePriceOverride } from '../lib/shoppingPrices.js';
 import { DEPOSIT, RECEIPTS_KEY, isDepositDrink } from '../lib/receipts.js';
 import { PREFS_CHANGED_EVENT } from '../lib/budget.js';
 
@@ -267,7 +267,12 @@ export default function ShoppingView() {
   // wpisywane wcześniej na listę – bez powtórzeń
   const suggestions = useMemo(() => {
     if (picked && picked === title) return [];
-    const mem = suggestProducts(aiCats, title, { limit: 30 });
+    // Wpisy z pamięci listy jako rodzaj („Chipsy masło z solą” → „Chipsy”; AI, bez AI – lokalna reguła), bez powtórzeń
+    const localOnly = !aiOn(state.settings, 'shoppingAi');
+    const memSeen = new Set();
+    const mem = suggestProducts(aiCats, title, { limit: 30 })
+      .map((m) => ({ ...m, name: kindOfListName(m.name, localOnly) }))
+      .filter((m) => !memSeen.has(canonKey(m.name)) && memSeen.add(canonKey(m.name)));
     // Rodzaj z paragonów; nazwa bez AI – ta, którą sam wpisywałeś na listę („Kabanosy”), jeśli pasuje
     const fromReceipts = productSuggestions(title, priceIndex).map((p) => {
       const own = !p.ai && mem.find((m) => canonKey(m.name) === p.key);
@@ -278,7 +283,7 @@ export default function ShoppingView() {
     const kinds = new Set(fromReceipts.map((p) => p.key.slice(2)));
     const fromList = mem.filter((p) => !kinds.has(canonKey(p.name)) && !kinds.has(canonKey(genericName(p.name)))).slice(0, 6);
     return [...fromReceipts, ...fromList].slice(0, 6);
-  }, [aiCats, title, picked, priceIndex]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [aiCats, title, picked, priceIndex, state.settings.ai]); // eslint-disable-line react-hooks/exhaustive-deps
   const overrides = useMemo(() => readPriceOverrides(), [priceVer]); // eslint-disable-line react-hooks/exhaustive-deps
   const pricesAiOn = aiOn(state.settings, 'shoppingPrices');
   // Wyłączone w Ustawieniach → bez szacunków i dopasowań AI (zapamiętane wyniki zostają na później)
@@ -320,7 +325,7 @@ export default function ShoppingView() {
   const namesAsked = useRef(false);
   useEffect(() => {
     if (namesAsked.current || !aiOn(state.settings, 'shoppingAi')) return undefined;
-    const batch = unclassifiedNames();
+    const batch = unclassifiedNames(undefined, 60, Object.values(aiCats).filter((e) => e?.u > 0).map((e) => e.n));
     if (!batch.length) return undefined;
     const t = setTimeout(async () => {
       namesAsked.current = true; // raz na otwarcie widoku (kolejne partie – przy następnym)
