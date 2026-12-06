@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Eraser, History, Pencil, Plane, Plus, RotateCcw, ShoppingBag, Split, Trash2, X } from 'lucide-react';
-import { DAILY_KEY, LOG_LIMIT, budgetTotals, isTransferRow, spendingPace, readBudgetLog, writeBudgetLog, dailyAllowance, defaultFoodRow, demoRows, monthKey, newRowId, readBudget, rowLeft, shiftMonth, writeBudget } from '../lib/budget.js';
+import { ArrowRightLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Eraser, History, MessageSquareText, Pencil, Plane, Plus, RotateCcw, ShoppingBag, Split, Trash2, X } from 'lucide-react';
+import { DAILY_KEY, LOG_LIMIT, PLAN_NOTES_LIMIT, budgetTotals, planChange, readPlanNotes, writePlanNotes, isTransferRow, spendingPace, readBudgetLog, writeBudgetLog, dailyAllowance, defaultFoodRow, demoRows, monthKey, newRowId, readBudget, rowLeft, shiftMonth, writeBudget } from '../lib/budget.js';
 import TripsBudget from '../components/budget/TripsBudget.jsx';
 import { ReceiptScanner, ReceiptsHistory } from '../components/budget/Receipts.jsx';
 import MonthSummary from '../components/budget/MonthSummary.jsx';
@@ -171,6 +171,14 @@ function MonthlyBudget() {
   const setEntries = (fn) => setLog((l) => ({ ...l, [month]: fn(l[month] || []) }));
   // Skopiowany plan / wyzerowane wydane – po zapisie dziennik miesiąca nie odpowiada już tabeli
   const [resetLog, setResetLog] = useState(false);
+  // Zmiany kwot planowanych (zasilenie / przesunięcie między kategoriami) z opcjonalnym komentarzem
+  const [planNotes, setPlanNotes] = useState(readPlanNotes);
+  useEffect(() => {
+    writePlanNotes(planNotes);
+  }, [planNotes]);
+  const monthNotes = planNotes[month] || [];
+  const setMonthNotes = (fn) => setPlanNotes((n) => ({ ...n, [month]: fn(n[month] || []) }));
+  const [planComment, setPlanComment] = useState('');
 
   const setRows = (next) => setData((d) => ({ ...d, [month]: next }));
   const update = (id, patch) => setDraft((d) => d.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -197,9 +205,12 @@ function MonthlyBudget() {
     setEntries(() => []);
   };
   const clear = () => setDraft([]);
+  // Zmiana planu względem zapisanego miesiąca (przykładowy plan nowego miesiąca – bez opisu zmian)
+  const change = useMemo(() => (editing && !isTemplate ? planChange(rows, draft) : null), [editing, isTemplate, rows, draft]);
   const startEdit = () => {
     setFresh(null);
     setResetLog(false);
+    setPlanComment('');
     setDraft(rows.map((r) => ({ ...r })));
   };
   const cancelEdit = () => {
@@ -211,6 +222,12 @@ function MonthlyBudget() {
     const next = draft.filter((r) => String(r.name || '').trim() || toNum(r.planned) || toNum(r.spent));
     if (!isTemplate || JSON.stringify(next) !== JSON.stringify(rows)) setRows(next);
     if (resetLog) setEntries(() => []);
+    const done = !isTemplate && planChange(rows, next);
+    if (done) {
+      const note = planComment.trim().slice(0, 160);
+      setMonthNotes((list) => [{ id: newRowId(), at: new Date().toISOString(), total: done.total, moves: done.moves.slice(0, 12), ...(note ? { note } : {}) }, ...list].slice(0, PLAN_NOTES_LIMIT));
+    }
+    setPlanComment('');
     setResetLog(false);
     setDraft(null);
   };
@@ -513,6 +530,19 @@ function MonthlyBudget() {
             </button>
           )}
           <span className="ml-auto text-[11px] text-stone-400">„Zapisz” w prawym górnym rogu zapisuje zmiany</span>
+          {change && (
+            <div className="mt-1 w-full rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 dark:border-blue-500/30 dark:bg-blue-500/10">
+              <ChangeSummary change={change} />
+              <input
+                value={planComment}
+                onChange={(e) => setPlanComment(e.target.value)}
+                maxLength={160}
+                placeholder="Komentarz do zmiany (opcjonalnie), np. premia, przesunięcie na prezent"
+                aria-label="Komentarz do zmiany planu"
+                className={`${editInput} mt-1.5 text-base sm:text-xs`}
+              />
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -530,6 +560,7 @@ function MonthlyBudget() {
             <ReceiptsHistory key={receiptsVer} rows={rows} month={month} onAdjust={adjustSpent} />
           </div>
           <RecentEntries entries={entries} rows={rows} onUndo={undoPurchase} />
+          {monthNotes.length > 0 && <PlanChanges notes={monthNotes} onEdit={(id, note) => setMonthNotes((list) => list.map((n) => (n.id === id ? { ...n, note } : n)))} onRemove={(id) => setMonthNotes((list) => list.filter((n) => n.id !== id))} />}
           <DailyTile rows={rows} month={month} savingsSpent={savingsSpent} entries={entries} />
           {/* Wykresy wydatków (lokalnie, 0 tokenów AI) – zwinięte; u właściciela nad nimi komentarz Trenera z raportu tygodnia */}
           {!isTemplate && <SpendingCharts rows={rows} month={month} log={log} insight={isOwner ? foodInsight : null} />}
@@ -862,6 +893,102 @@ function RecentEntries({ entries, rows, onUndo }) {
             </li>
           ))}
           {entries.length > shown.length && <li className="px-3 py-1.5 text-[11px] text-stone-400">+ {entries.length - shown.length} starszych wpisów</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// Opis zmiany planu: zasilenie / zmniejszenie łącznego budżetu i przesunięcia między kategoriami
+function ChangeSummary({ change, compact = false }) {
+  const t = change.total;
+  const head = t > 0.004 ? `Zasilenie budżetu +${zl(t)}` : t < -0.004 ? `Zmniejszenie budżetu −${zl(-t)}` : 'Przesunięcie w ramach budżetu';
+  const tone = t > 0.004 ? 'text-emerald-700 dark:text-emerald-400' : t < -0.004 ? 'text-amber-700 dark:text-amber-400' : 'text-[#1f3864] dark:text-blue-300';
+  const moves = change.moves || [];
+  return (
+    <div className="text-xs">
+      <span className={`inline-flex items-center gap-1 font-semibold ${tone}`}>
+        <ArrowRightLeft size={13} /> {head}
+      </span>
+      <ul className={`mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-stone-600 dark:text-stone-300 ${compact ? 'text-[11px]' : ''}`}>
+        {moves.map((m, i) => (
+          <li key={i} className="tabular">
+            {m.from && m.to ? `${m.from} → ${m.to}` : m.to ? `+ ${m.to} (dodatkowe środki)` : `− ${m.from} (zdjęte z budżetu)`} <span className="font-semibold">{zl(m.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Historia zmian planu w miesiącu (zwinięta); komentarz można dopisać lub poprawić później
+const PLAN_OPEN_KEY = 'wealth-app-budget-plan-changes-open';
+function PlanChanges({ notes, onEdit, onRemove }) {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(PLAN_OPEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () =>
+    setOpen((o) => {
+      try {
+        localStorage.setItem(PLAN_OPEN_KEY, o ? '0' : '1');
+      } catch {
+        // brak localStorage
+      }
+      return !o;
+    });
+  const [edit, setEdit] = useState(null); // { id, text }
+  const commit = () => {
+    if (edit) onEdit(edit.id, edit.text.trim().slice(0, 160) || undefined);
+    setEdit(null);
+  };
+  return (
+    <div className="mt-2 rounded-lg border border-stone-200 dark:border-white/10">
+      <button type="button" onClick={toggle} aria-expanded={open} className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-semibold tracking-wide text-[#1f3864] uppercase dark:text-blue-300">
+        <ArrowRightLeft size={14} /> Zmiany planu
+        <span className="font-normal normal-case text-stone-500 dark:text-stone-400">({notes.length})</span>
+        <ChevronDown size={16} className={`ml-auto text-stone-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul className="border-t border-stone-200 dark:border-white/10">
+          {notes.map((n) => (
+            <li key={n.id} className="flex items-start gap-2 border-b border-stone-100 px-3 py-1.5 last:border-0 dark:border-white/5">
+              <div className="min-w-0 flex-1">
+                <ChangeSummary change={n} compact />
+                {edit?.id === n.id ? (
+                  <input
+                    autoFocus
+                    value={edit.text}
+                    maxLength={160}
+                    onChange={(e) => setEdit({ id: n.id, text: e.target.value })}
+                    onBlur={commit}
+                    onKeyDown={(e) => (e.key === 'Enter' ? commit() : e.key === 'Escape' && setEdit(null))}
+                    placeholder="Komentarz do zmiany"
+                    aria-label="Komentarz do zmiany planu"
+                    className={`${editInput} mt-1 text-base sm:text-xs`}
+                  />
+                ) : (
+                  <button type="button" onClick={() => setEdit({ id: n.id, text: n.note || '' })} className="mt-0.5 flex max-w-full items-start gap-1 text-left text-xs" title="Edytuj komentarz">
+                    <MessageSquareText size={13} className="mt-px shrink-0 text-stone-400" />
+                    {n.note ? <span className="break-words text-stone-700 dark:text-stone-200">{n.note}</span> : <span className="text-stone-400">Dodaj komentarz</span>}
+                  </button>
+                )}
+                <span className="block text-[11px] text-stone-400">{atLabel(n.at)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRemove(n.id)}
+                aria-label="Usuń wpis z historii zmian planu"
+                title="Usuń z historii (plan bez zmian)"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-stone-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+              >
+                <X size={14} />
+              </button>
+            </li>
+          ))}
         </ul>
       )}
     </div>

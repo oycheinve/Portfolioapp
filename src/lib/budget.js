@@ -81,6 +81,62 @@ export function writeBudgetLog(log) {
   }
 }
 
+// Zmiany planu z komentarzem (`wealth-app-budget-plan-notes-v1`: { 'RRRR-MM': [{ id, at, total, moves, note }] }) –
+// osobny klucz (kształt budżetu bez zmian), prefiks „wealth-app-” → kopia zapasowa i chmura. Najnowsze na początku.
+export const PLAN_NOTES_KEY = 'wealth-app-budget-plan-notes-v1';
+export const PLAN_NOTES_LIMIT = 50;
+export function readPlanNotes() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PLAN_NOTES_KEY) || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+export function writePlanNotes(notes) {
+  try {
+    const json = JSON.stringify(notes);
+    if ((localStorage.getItem(PLAN_NOTES_KEY) || '{}') === json) return true;
+    localStorage.setItem(PLAN_NOTES_KEY, json);
+    window.dispatchEvent(new CustomEvent(PREFS_CHANGED_EVENT, { detail: { key: PLAN_NOTES_KEY } }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Różnica kwot planowanych (przed → po, wiersze po id; nowe / usunięte kategorie to wzrost / spadek do 0).
+// total – zmiana łącznego planu (+ zasilenie, − obcięcie); moves – przesunięcia: { from, to, amount };
+// from: null = dodatkowe środki (zasilenie), to: null = zdjęte z budżetu. Brak zmian kwot planowanych → null.
+export function planChange(before = [], after = []) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const label = (r) => String(r?.name || '').trim() || 'bez nazwy';
+  const map = new Map();
+  for (const r of before || []) map.set(r.id, { name: label(r), from: num(r.planned), to: 0 });
+  for (const r of after || []) {
+    const cur = map.get(r.id);
+    if (cur) Object.assign(cur, { name: label(r), to: num(r.planned) });
+    else map.set(r.id, { name: label(r), from: 0, to: num(r.planned) });
+  }
+  const deltas = [...map.values()].map((x) => ({ name: x.name, delta: r2(x.to - x.from) })).filter((x) => Math.abs(x.delta) >= 0.005);
+  if (!deltas.length) return null;
+  const down = deltas.filter((d) => d.delta < 0).map((d) => ({ ...d, left: -d.delta })).sort((a, b) => b.left - a.left);
+  const up = deltas.filter((d) => d.delta > 0).map((d) => ({ ...d, left: d.delta })).sort((a, b) => b.left - a.left);
+  const moves = [];
+  for (const t of up) {
+    for (const f of down) {
+      const v = r2(Math.min(t.left, f.left));
+      if (v <= 0) continue;
+      moves.push({ from: f.name, to: t.name, amount: v });
+      f.left = r2(f.left - v);
+      t.left = r2(t.left - v);
+    }
+    if (t.left > 0) moves.push({ from: null, to: t.name, amount: t.left });
+  }
+  for (const f of down) if (f.left > 0) moves.push({ from: f.name, to: null, amount: f.left });
+  return { total: r2(deltas.reduce((s, d) => s + d.delta, 0)), moves };
+}
+
 // Prosty generator pseudolosowy z ziarnem (miesiąc „RRRR-MM”) – te same kwoty przy każdym otwarciu tego miesiąca
 const seeded = (seed) => {
   let h = 2166136261;

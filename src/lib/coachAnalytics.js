@@ -41,6 +41,7 @@ export function prefsData(uiPrefs = {}) {
   return {
     budget: parseJson(uiPrefs['wealth-app-budget-v1'], {}),
     budgetLog: parseJson(uiPrefs['wealth-app-budget-log-v1'], {}),
+    planNotes: parseJson(uiPrefs['wealth-app-budget-plan-notes-v1'], {}),
     rules: parseJson(uiPrefs['wealth-app-task-rules-v1'], {}),
     news: parseJson(uiPrefs['wealth-app-news-digests-v1'], []),
   };
@@ -162,7 +163,7 @@ function movesOf(deltas = []) {
   }
   return out;
 }
-function driftBlock(snapshots, budget, month, events) {
+function driftBlock(snapshots, budget, month, events, planNotes = {}) {
   const byMonth = {};
   for (const s of snapshots || []) (byMonth[s.month] ||= []).push(s);
   const lastOf = (m) => (byMonth[m] || []).sort((a, b) => String(a.day).localeCompare(String(b.day))).at(-1) || null;
@@ -185,6 +186,11 @@ function driftBlock(snapshots, budget, month, events) {
       return { month: m, type: s?.change_type || 'none', inflation: r0(s?.inflation_amount), inflated, lateInflation, moves: movesOf(s?.deltas).slice(0, 3).map((x) => `${x.from}→${x.to} ${x.amount}`) };
     }),
     variable,
+    // Zmiany planu z komentarzem właściciela (powód zasilenia / przesunięcia), najnowsze 5
+    notes: (Array.isArray(planNotes?.[month]) ? planNotes[month] : [])
+      .filter((n) => n && String(n.note || '').trim())
+      .slice(0, 5)
+      .map((n) => ({ day: Number(String(n.at || '').slice(8, 10)) || null, total: r0(n.total), moves: (n.moves || []).slice(0, 3).map((m) => `${clip(m.from || '(nowe środki)', 30)}→${clip(m.to || '(poza budżet)', 30)} ${r0(m.amount)}`), comment: clip(n.note, 160) })),
     variableSurplus: curMoves.filter((x) => x.fromVariable).map((x) => ({ from: x.from, to: x.to, amount: x.amount, toImpulsePct: impulseShare(x.to) })),
   };
 }
@@ -328,7 +334,7 @@ export function computeCoachPill(raw, { now = new Date(), days = 28 } = {}) {
     v: 1,
     period: { from, to: today, days },
     finance: financeBlock(events, raw.profile, today, food?.name || ''),
-    drift: driftBlock(raw.snapshots, raw.budget, month, events),
+    drift: driftBlock(raw.snapshots, raw.budget, month, events, raw.planNotes),
     pacing: categoryPacing(rows, month, now, raw.budgetLog?.[month] || []).slice(0, 8),
     tasks: tasksBlock(raw.tasks, raw.rules, raw.planner, all, today),
     portfolio: portfolioBlock(raw.state, raw.profile, raw.news, today),
