@@ -209,7 +209,10 @@ export function dailyAllowance(row, month, now = new Date(), { closedToday = fal
 const ONE_OFF_TYPES = new Set(['Stałe koszty', 'Inwestycje', 'Oszczędności']);
 // minDays – od którego dnia miesiąca liczyć (domyślnie 3: wykresy i Trener); kafelek „Na co dzień” podaje 1 –
 // w 1.–2. dniu prognoza wstępna (early: true), liczona z tempa dla kategorii codziennych
-export function spendingPace(row, month, now = new Date(), entries = [], { minDays = 3 } = {}) {
+// closedToday (zamknięcie dnia, budgetDayClose.js): true – dziś spisany, liczony jako pełny dzień; false – dzień
+// otwarty: tempo z dni zamkniętych (bez dzisiejszych wpisów), dziś co najmniej to tempo albo to, co już wydano;
+// undefined (brak zadania „Spisać wydatki”) – jak dotąd. todaySpent – wydane dziś (gdy wpisy nie mają czasu).
+export function spendingPace(row, month, now = new Date(), entries = [], { minDays = 3, closedToday, todaySpent } = {}) {
   if (!row || month !== monthKey(now)) return null;
   const [y, m] = month.split('-').map(Number);
   const daysInMonth = new Date(y, m, 0).getDate();
@@ -224,6 +227,12 @@ export function spendingPace(row, month, now = new Date(), entries = [], { minDa
   const result = (projected, mode) => ({ projected, planned, diff: projected - planned, over: planned > 0 && projected > planned + 0.004, elapsed, daysInMonth, mode, early });
   if (ONE_OFF_TYPES.has(row.type) || (own.length <= 1 && !early)) return result(Math.round(Math.max(spent, planned) * 100) / 100, 'oneoff');
   if (planned > 0 && spent >= planned - 0.004 && !todayMoved) return result(Math.round(spent * 100) / 100, 'closed');
+  if (closedToday === false && elapsed > 1) {
+    const today0 = todaySpent ?? own.filter((e) => e.at && new Date(e.at).toLocaleDateString('sv') === today).reduce((acc, e) => acc + num(e.amount), 0);
+    const done = Math.max(0, spent - today0);
+    const rate = done / (elapsed - 1);
+    return result(Math.round(done + Math.max(today0, rate) + rate * (daysInMonth - elapsed)), 'pace');
+  }
   return result(Math.round((spent / elapsed) * daysInMonth), 'pace');
 }
 

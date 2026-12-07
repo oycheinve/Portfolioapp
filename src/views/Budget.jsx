@@ -5,6 +5,7 @@ import TripsBudget from '../components/budget/TripsBudget.jsx';
 import { ReceiptScanner, ReceiptsHistory } from '../components/budget/Receipts.jsx';
 import MonthSummary from '../components/budget/MonthSummary.jsx';
 import SpendingCharts from '../components/budget/SpendingCharts.jsx';
+import { dayCloseFlag, useDayClose } from '../lib/budgetDayClose.js';
 import { learnProducts } from '../lib/productLearning.js';
 import { useApp } from '../state/AppContext.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
@@ -1170,7 +1171,6 @@ function DailyTile({ rows, month, savingsSpent = 0, entries = [] }) {
     }
   };
   const row = named.find((r) => r.name === pick) || defaultFoodRow(rows);
-  const pace = spendingPace(row, month, new Date(), entries, { minDays: 1 });
   // Wydane dzisiaj (bieżący miesiąc): wpisy z „Dodaj zakup” i paragonów z dzisiejszą datą – bez „Z oszczędności”
   // i kategorii-transferów; osobno kwota w wybranej kategorii
   const todayLocal = new Date().toLocaleDateString('sv');
@@ -1180,28 +1180,11 @@ function DailyTile({ rows, month, savingsSpent = 0, entries = [] }) {
   const todayRow = row ? Math.round(todayEntries.filter((e) => e.rowId === row.id).reduce((sum, e) => sum + (Number(e.amount) || 0), 0) * 100) / 100 : 0;
   const investRows = named.filter(isInvestRow);
   const result = Math.round((investRows.reduce((sum, r) => sum + toNum(r.spent), 0) - savingsSpent) * 100) / 100;
-  // Dzień zamknięty: dzisiejsze zadanie „Spisać wydatki” (tytuł z „wydatk…”) odhaczone w Zadaniach – średnia od jutra
+  // Dzień zamknięty: dzisiejsze zadanie „Spisać wydatki” (tytuł z „wydatk…”) odhaczone w Zadaniach – średnia od jutra,
+  // prognoza z dzisiejszym dniem jako pełnym (wspólny stan z wykresami wydatków)
   const { cloud } = useApp();
-  const [dayClose, setDayClose] = useState(null);
-  useEffect(() => {
-    if (month !== monthKey()) return undefined;
-    let alive = true;
-    const check = () =>
-      import('../lib/budgetDayClose.js')
-        .then((m) => m.expensesClosedToday(cloud?.enabled ? cloud.user?.id : null))
-        .then((r) => alive && setDayClose(r))
-        .catch(() => {});
-    check();
-    const onVis = () => document.visibilityState === 'visible' && check();
-    const onPrefs = (e) => String(e.detail?.key || '').includes('daily') && check();
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('wealth-app-prefs-changed', onPrefs);
-    return () => {
-      alive = false;
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('wealth-app-prefs-changed', onPrefs);
-    };
-  }, [month, cloud?.enabled, cloud?.user?.id]);
+  const dayClose = useDayClose(cloud?.enabled ? cloud.user?.id : null, month === monthKey());
+  const pace = spendingPace(row, month, new Date(), entries, { minDays: 1, closedToday: dayCloseFlag(dayClose) });
   if (!row) return null;
   const closedToday = !!dayClose?.closed;
   const d = dailyAllowance(row, month, new Date(), { closedToday });
@@ -1245,7 +1228,7 @@ function DailyTile({ rows, month, savingsSpent = 0, entries = [] }) {
       )}
       {closedToday && (
         <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" aria-label="Dzień zamknięty">
-          ✓ Dzień zamknięty – „{dayClose.title}” odhaczone, liczę od jutra
+          ✓ Dzień zamknięty – „{dayClose.title}” odhaczone: średnia od jutra, prognozy z dzisiejszym dniem
         </p>
       )}
       {month === monthKey() && (

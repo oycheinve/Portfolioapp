@@ -7,6 +7,7 @@ import { formatPLN } from '../../lib/format.js';
 import { defaultFoodRow, isTransferRow, spendingPace } from '../../lib/budget.js';
 import { readReceipts } from '../../lib/receipts.js';
 import { burnup, foodSplit, logEvents, monthsHistory, weekdayStats, weeklyMix } from '../../lib/spendingStats.js';
+import { dayCloseFlag, useDayClose } from '../../lib/budgetDayClose.js';
 import { Card, ChartTooltip, Segmented } from '../ui.jsx';
 
 const ALL = '__all';
@@ -32,13 +33,18 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
   const match = useMemo(() => (selName === ALL ? (e) => e.rowId !== '__savings' && (names.has(norm(e.name)) || !e.name) : (e) => norm(e.name) === norm(selName) || (row && e.rowId === row.id)), [selName, names, row]);
   const events = useMemo(() => logEvents(log, match), [log, match]);
   const planned = selName === ALL ? named.reduce((s, r) => s + (Number(String(r.planned).replace(',', '.')) || 0), 0) : Number(String(row?.planned ?? 0).replace(',', '.')) || 0;
+  // Zamknięcie dnia („Spisać wydatki” odhaczone) – prognoza i projekcja liczą dziś jako pełny dzień
+  const { cloud } = useApp();
+  const closedToday = dayCloseFlag(useDayClose(cloud?.enabled ? cloud.user?.id : null, month === new Date().toLocaleDateString('sv').slice(0, 7)));
   const pace = useMemo(() => {
     if (selName === ALL) {
       const spent = named.reduce((s, r) => s + (Number(String(r.spent).replace(',', '.')) || 0), 0);
-      return spendingPace({ id: ALL, planned, spent, type: 'Życie' }, month, new Date(), events.length > 1 ? [{ rowId: ALL }, { rowId: ALL }] : []);
+      const todayIso = new Date().toLocaleDateString('sv');
+      const todaySpent = events.filter((e) => e.date === todayIso).reduce((s, e) => s + e.amount, 0);
+      return spendingPace({ id: ALL, planned, spent, type: 'Życie' }, month, new Date(), events.length > 1 ? [{ rowId: ALL }, { rowId: ALL }] : [], { closedToday, todaySpent });
     }
-    return row ? spendingPace(row, month, new Date(), (log[month] || []).filter((e) => e.rowId === row.id)) : null;
-  }, [selName, row, month, log, events, planned, named]);
+    return row ? spendingPace(row, month, new Date(), (log[month] || []).filter((e) => e.rowId === row.id), { closedToday }) : null;
+  }, [selName, row, month, log, events, planned, named, closedToday]);
   const burn = useMemo(() => burnup(events, month, planned, pace), [events, month, planned, pace]);
   const weeks = useMemo(() => weeklyMix(events, month), [events, month]);
   const history = useMemo(() => monthsHistory(events, month, 6), [events, month]);
