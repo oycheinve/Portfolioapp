@@ -228,6 +228,8 @@ function MonthlyBudget() {
     return { total: done.total, moves: [...planMoves.map((m) => ({ from: m.from ? nameOf(m.from) : null, to: nameOf(m.to), amount: m.amount })), ...(planChange(base, next)?.moves || [])] };
   };
   const change = useMemo(() => (editing && !isTemplate ? describeChange(draft) : null), [editing, isTemplate, rows, draft, planMoves]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Zmiana kwot planowanych wymaga komentarza (min. 3 znaki) – bez niego „Zapisz” jest nieaktywne
+  const needComment = !!change && planComment.trim().length < 3;
   const startEdit = () => {
     setFresh(null);
     setResetLog(false);
@@ -241,6 +243,7 @@ function MonthlyBudget() {
   };
   // Zapis: puste wiersze (bez nazwy i kwot) pomijane; szablon zapisywany tylko przy faktycznej zmianie
   const save = () => {
+    if (needComment) return;
     const next = draft.filter((r) => String(r.name || '').trim() || toNum(r.planned) || toNum(r.spent));
     if (!isTemplate || JSON.stringify(next) !== JSON.stringify(rows)) setRows(next);
     if (resetLog) setEntries(() => []);
@@ -378,7 +381,9 @@ function MonthlyBudget() {
               type="button"
               onClick={editing ? save : startEdit}
               aria-pressed={editing}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold shadow-sm transition-colors ${
+              disabled={editing && needComment}
+              title={editing && needComment ? 'Dodaj komentarz do zmiany planu' : undefined}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                 editing ? 'bg-[#1f3864] text-white hover:bg-[#2a4a80] dark:bg-blue-500 dark:hover:bg-blue-400' : 'border border-stone-200 bg-white text-[#1f3864] hover:bg-stone-50 dark:border-white/10 dark:bg-neutral-800 dark:text-blue-200 dark:hover:bg-neutral-700'
               }`}
             >
@@ -569,10 +574,12 @@ function MonthlyBudget() {
                 value={planComment}
                 onChange={(e) => setPlanComment(e.target.value)}
                 maxLength={160}
-                placeholder="Komentarz do zmiany (opcjonalnie), np. premia, przesunięcie na prezent"
+                placeholder="Komentarz do zmiany (wymagany), np. premia, przesunięcie na prezent"
                 aria-label="Komentarz do zmiany planu"
-                className={`${editInput} mt-1.5 text-base sm:text-xs`}
+                aria-invalid={needComment}
+                className={`${editInput} mt-1.5 text-base sm:text-xs ${needComment ? 'ring-1 ring-amber-400 dark:ring-amber-500/60' : ''}`}
               />
+              {needComment && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Dodaj komentarz, by zapisać zmianę planu.</p>}
             </div>
           )}
           {monthNotes.length > 0 && (
