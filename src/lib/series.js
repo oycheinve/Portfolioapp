@@ -385,6 +385,22 @@ export function dividendsByMonth(events, year) {
   return rows;
 }
 
+// Ostatnie 12 miesięcy (do bieżącego włącznie): [{ key: 'RRRR-MM', label: 'RRRR/MM', amount }]
+export function dividendsLast12(events, today = new Date()) {
+  const rows = [];
+  for (let i = 11; i >= 0; i -= 1) {
+    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    rows.push({ key, label: key.replace('-', '/'), amount: 0 });
+  }
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  for (const e of events) {
+    const r = byKey.get(String(e.date).slice(0, 7));
+    if (r) r.amount += e.amount;
+  }
+  return rows;
+}
+
 export function dividendsByYear(events, today = new Date()) {
   const map = new Map();
   for (const e of events) {

@@ -6,30 +6,44 @@ import { ChartTooltip, EmptyState, Select, Toggle } from '../ui.jsx';
 import { Legend } from './chartUtils.jsx';
 import { Coins } from 'lucide-react';
 
-// 3. Dywidendy miesięczne: wybrany rok vs rok poprzedni
-export function DividendsMonthlyChart({ rows, year, years, onYearChange, compare, onCompareChange }) {
+// Zieleń słupków dywidend (jak „suma wypłaconych dywidend” w myfund)
+const divGreen = (isDark) => (isDark ? '#22c55e' : '#2e9e3a');
+
+// 3. Dywidendy miesięczne: ostatnie 12 miesięcy (domyślnie, oś RRRR/MM) albo rok kalendarzowy (opcjonalnie vs rok poprzedni)
+export function DividendsMonthlyChart({ rows, last12 = [], year, years, onYearChange, compare, onCompareChange }) {
   const { isDark } = useApp();
   const chrome = chartChrome(isDark);
+  const rolling = !year;
+  const cur = divGreen(isDark);
+  const prev = isDark ? '#5f5e5a' : '#c3c2b7';
   const current = rows.reduce((s, r) => s + r.current, 0);
   const previous = rows.reduce((s, r) => s + r.previous, 0);
   const yoy = previous > 0 ? current / previous - 1 : null;
-  const cur = seriesColor(4, isDark);
-  const prev = isDark ? '#5f5e5a' : '#c3c2b7';
   // Rok poprzedni bez dywidend – bez pustej kolumny obok (szersze słupki bieżącego roku)
-  const showPrev = compare && previous > 0;
-
+  const showPrev = !rolling && compare && previous > 0;
+  const sum12 = last12.reduce((s, r) => s + r.amount, 0);
+  const best = last12.reduce((m, r) => (r.amount > (m?.amount || 0) ? r : m), null);
+  const stat = (label, value, cls = '') => (
+    <div>
+      <div className="text-xs text-stone-500 dark:text-stone-400">{label}</div>
+      <div className={`font-semibold tabular ${cls}`}>{value}</div>
+    </div>
+  );
+  const axisTick = { fill: chrome.muted, fontSize: 10 };
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Legend
-          items={[
-            { key: 'c', label: `${year}`, color: cur, bar: true },
-            ...(compare ? [{ key: 'p', label: `${year - 1}`, color: prev, bar: true }] : []),
-          ]}
+          items={
+            rolling
+              ? [{ key: 'c', label: 'Suma wypłaconych dywidend', color: cur, bar: true }]
+              : [{ key: 'c', label: `${year}`, color: cur, bar: true }, ...(compare ? [{ key: 'p', label: `${year - 1}`, color: prev, bar: true }] : [])]
+          }
         />
         <div className="flex flex-wrap items-center gap-3">
-          <Toggle checked={compare} onChange={onCompareChange} label="Rok do roku" />
-          <Select value={year} onChange={(e) => onYearChange(Number(e.target.value))} className="w-auto" aria-label="Rok">
+          {!rolling && <Toggle checked={compare} onChange={onCompareChange} label="Rok do roku" />}
+          <Select value={year} onChange={(e) => onYearChange(Number(e.target.value))} className="w-auto" aria-label="Okres">
+            <option value={0}>Ostatnie 12 mies.</option>
             {years.map((y) => (
               <option key={y} value={y}>
                 {y}
@@ -39,32 +53,42 @@ export function DividendsMonthlyChart({ rows, year, years, onYearChange, compare
         </div>
       </div>
       <div className="mt-3 grid grid-cols-3 gap-3 text-sm">
-        <div>
-          <div className="text-xs text-stone-500 dark:text-stone-400">Suma {year}</div>
-          <div className="font-semibold tabular">{formatPLN(current)}</div>
-        </div>
-        <div>
-          <div className="text-xs text-stone-500 dark:text-stone-400">Suma {year - 1}</div>
-          <div className="font-semibold tabular">{formatPLN(previous)}</div>
-        </div>
-        <div>
-          <div className="text-xs text-stone-500 dark:text-stone-400">Zmiana r/r</div>
-          <div className={`font-semibold tabular ${yoy > 0 ? 'text-emerald-700 dark:text-emerald-400' : yoy < 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
-            {yoy === null ? '—' : formatPercent(yoy, { sign: true, digits: 1 })}
-          </div>
-        </div>
+        {rolling ? (
+          <>
+            {stat('Suma 12 mies.', formatPLN(sum12))}
+            {stat('Średnio / mies.', formatPLN(sum12 / 12))}
+            {stat('Najlepszy miesiąc', best ? `${best.label.slice(5)}/${best.label.slice(2, 4)}: ${formatPLN(best.amount)}` : '—')}
+          </>
+        ) : (
+          <>
+            {stat(`Suma ${year}`, formatPLN(current))}
+            {stat(`Suma ${year - 1}`, formatPLN(previous))}
+            {stat('Zmiana r/r', yoy === null ? '—' : formatPercent(yoy, { sign: true, digits: 1 }), yoy > 0 ? 'text-emerald-700 dark:text-emerald-400' : yoy < 0 ? 'text-red-600 dark:text-red-400' : '')}
+          </>
+        )}
       </div>
       <div className="mt-3 h-72">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows} margin={{ top: 6, right: 4, left: 0, bottom: 0 }} barGap={1} barCategoryGap={showPrev ? '8%' : '20%'}>
-            <CartesianGrid stroke={chrome.grid} vertical={false} />
-            {/* Oś: numery miesięcy (1–12 – mieszczą się wszystkie), nazwa miesiąca w dymku */}
-            <XAxis dataKey="month" tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={{ stroke: chrome.axis }} interval={0} tickFormatter={(_, i) => String(i + 1)} />
-            <YAxis tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={false} width={48} tickFormatter={formatAxisPLN} />
-            <Tooltip content={<ChartTooltip formatter={(v) => formatPLN(v)} />} cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' }} />
-            {showPrev && <Bar dataKey="previous" name={`${year - 1}`} fill={prev} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} />}
-            <Bar dataKey="current" name={`${year}`} fill={cur} radius={[4, 4, 0, 0]} maxBarSize={44} isAnimationActive={false} />
-          </BarChart>
+          {rolling ? (
+            <BarChart data={last12} margin={{ top: 6, right: 4, left: 0, bottom: 0 }} barCategoryGap="22%">
+              <CartesianGrid stroke={chrome.grid} />
+              {/* Oś RRRR/MM ukośnie – mieści się 12 miesięcy na telefonie */}
+              <XAxis dataKey="label" tick={axisTick} tickLine={false} axisLine={{ stroke: chrome.axis }} interval={0} angle={-45} textAnchor="end" height={48} />
+              <YAxis tick={axisTick} tickLine={false} axisLine={false} width={52} tickFormatter={formatAxisPLN} />
+              <Tooltip content={<ChartTooltip formatter={(v) => formatPLN(v)} />} cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' }} />
+              <Bar dataKey="amount" name="Suma wypłaconych dywidend" fill={cur} radius={[2, 2, 0, 0]} maxBarSize={44} isAnimationActive={false} />
+            </BarChart>
+          ) : (
+            <BarChart data={rows} margin={{ top: 6, right: 4, left: 0, bottom: 0 }} barGap={1} barCategoryGap={showPrev ? '8%' : '20%'}>
+              <CartesianGrid stroke={chrome.grid} />
+              {/* Oś: numery miesięcy (1–12 – mieszczą się wszystkie), nazwa miesiąca w dymku */}
+              <XAxis dataKey="month" tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={{ stroke: chrome.axis }} interval={0} tickFormatter={(_, i) => String(i + 1)} />
+              <YAxis tick={{ fill: chrome.muted, fontSize: 11 }} tickLine={false} axisLine={false} width={48} tickFormatter={formatAxisPLN} />
+              <Tooltip content={<ChartTooltip formatter={(v) => formatPLN(v)} />} cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' }} />
+              {showPrev && <Bar dataKey="previous" name={`${year - 1}`} fill={prev} radius={[2, 2, 0, 0]} maxBarSize={40} isAnimationActive={false} />}
+              <Bar dataKey="current" name={`${year}`} fill={cur} radius={[2, 2, 0, 0]} maxBarSize={44} isAnimationActive={false} />
+            </BarChart>
+          )}
         </ResponsiveContainer>
       </div>
     </>
@@ -76,7 +100,7 @@ export function DividendsYearlyChart({ rows }) {
   const { isDark } = useApp();
   const chrome = chartChrome(isDark);
   if (!rows.length) return <EmptyState icon={Coins} title="Brak dywidend dla wybranych filtrów" />;
-  const bar = seriesColor(4, isDark);
+  const bar = divGreen(isDark);
   const line = seriesColor(0, isDark);
   const best = rows.reduce((m, r) => (r.total > m.total ? r : m), rows[0]);
   return (

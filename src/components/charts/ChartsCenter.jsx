@@ -13,6 +13,7 @@ import {
   defaultSelection,
   dividendEvents,
   dividendsByMonth,
+  dividendsLast12,
   dividendsByYear,
   selectionAccountIds,
 } from '../../lib/series.js';
@@ -282,7 +283,7 @@ export default function ChartsCenter({ param }) {
   const benchmarks = useMemo(() => benchmarkIds.filter((id) => defs[id]), [benchmarkIds, defs]);
   const [profitMode, setProfitMode] = useViewPref('profitMode', 'PLN', (v) => typeof v === 'string');
   const [divNet, setDivNet] = useViewPref('divNet', true, (v) => typeof v === 'boolean');
-  const [divYear, setDivYear] = useState(new Date().getFullYear());
+  const [divYear, setDivYear] = useState(0); // 0 – ostatnie 12 miesięcy (domyślnie), inaczej rok kalendarzowy
   const [divCompare, setDivCompare] = useViewPref('divCompare', true, (v) => typeof v === 'boolean');
   const option = CHART_OPTIONS.find((c) => c.id === chart) || CHART_OPTIONS[0];
   // „Wartość vs wkład” bez 1D / 1T (wkład się nie zmienia w ciągu dnia) – wtedy 1M; zapisany wybór zostaje dla innych wykresów
@@ -336,6 +337,7 @@ export default function ChartsCenter({ param }) {
   );
   const divEvents = useMemo(() => dividendEvents(state, selection, { net: divNet }), [state, selection, divNet]);
   const divMonthly = useMemo(() => dividendsByMonth(divEvents, divYear), [divEvents, divYear]);
+  const divLast12 = useMemo(() => dividendsLast12(divEvents), [divEvents]);
   const divYearly = useMemo(() => dividendsByYear(divEvents), [divEvents]);
   const valuation = useMemo(
     () => (option.id === 'heatmap' ? valuePortfolio(state, { asOf: isoDay(new Date()), accountIds: null, priceLookup: livePriceLookup(state) }) : null),
@@ -599,7 +601,7 @@ export default function ChartsCenter({ param }) {
               />
             </div>
           )}
-          {chart === 'divMonthly' && <DividendsMonthlyChart rows={divMonthly} year={divYear} years={years} onYearChange={setDivYear} compare={divCompare} onCompareChange={setDivCompare} />}
+          {chart === 'divMonthly' && <DividendsMonthlyChart rows={divMonthly} last12={divLast12} year={divYear} years={years} onYearChange={setDivYear} compare={divCompare} onCompareChange={setDivCompare} />}
           {chart === 'divYearly' && <DividendsYearlyChart rows={divYearly} />}
 
           {(chart === 'value' || chart === 'profit') && compareIds.length === 0 && (
