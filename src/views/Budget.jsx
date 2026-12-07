@@ -191,6 +191,7 @@ function MonthlyBudget() {
   const monthNotes = planNotes[month] || [];
   const setMonthNotes = (fn) => setPlanNotes((n) => ({ ...n, [month]: fn(n[month] || []) }));
   const [planComment, setPlanComment] = useState('');
+  const [planMoves, setPlanMoves] = useState([]); // transfery / doładowania z panelu w tym „Edytuj”: { from, to, amount } (id)
 
   const setRows = (next) => setData((d) => ({ ...d, [month]: next }));
   const update = (id, patch) => setDraft((d) => d.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -218,11 +219,20 @@ function MonthlyBudget() {
   };
   const clear = () => setDraft([]);
   // Zmiana planu względem zapisanego miesiąca (przykładowy plan nowego miesiąca – bez opisu zmian)
-  const change = useMemo(() => (editing && !isTemplate ? planChange(rows, draft) : null), [editing, isTemplate, rows, draft]);
+  // Transfery / doładowania z panelu – dokładnie jak wpisane; pozostałe ręczne zmiany – z porównania kwot
+  const describeChange = (next) => {
+    const done = planChange(rows, next);
+    if (!done || !planMoves.length) return done;
+    const nameOf = (id) => String(rows.find((r) => r.id === id)?.name || next.find((r) => r.id === id)?.name || '').trim() || 'bez nazwy';
+    const base = planMoves.reduce((acc, m) => acc.map((r) => (r.id === m.from ? { ...r, planned: toNum(r.planned) - m.amount } : r.id === m.to ? { ...r, planned: toNum(r.planned) + m.amount } : r)), rows);
+    return { total: done.total, moves: [...planMoves.map((m) => ({ from: m.from ? nameOf(m.from) : null, to: nameOf(m.to), amount: m.amount })), ...(planChange(base, next)?.moves || [])] };
+  };
+  const change = useMemo(() => (editing && !isTemplate ? describeChange(draft) : null), [editing, isTemplate, rows, draft, planMoves]); // eslint-disable-line react-hooks/exhaustive-deps
   const startEdit = () => {
     setFresh(null);
     setResetLog(false);
     setPlanComment('');
+    setPlanMoves([]);
     setDraft(rows.map((r) => ({ ...r })));
   };
   const cancelEdit = () => {
@@ -234,11 +244,12 @@ function MonthlyBudget() {
     const next = draft.filter((r) => String(r.name || '').trim() || toNum(r.planned) || toNum(r.spent));
     if (!isTemplate || JSON.stringify(next) !== JSON.stringify(rows)) setRows(next);
     if (resetLog) setEntries(() => []);
-    const done = !isTemplate && planChange(rows, next);
+    const done = !isTemplate && describeChange(next);
     if (done) {
       const note = planComment.trim().slice(0, 160);
       setMonthNotes((list) => [{ id: newRowId(), at: new Date().toISOString(), total: done.total, moves: done.moves.slice(0, 12), ...(note ? { note } : {}) }, ...list].slice(0, PLAN_NOTES_LIMIT));
     }
+    setPlanMoves([]);
     setPlanComment('');
     setResetLog(false);
     setDraft(null);
@@ -302,14 +313,13 @@ function MonthlyBudget() {
   };
 
   const savingsSpent = Math.round(entries.filter((e) => e.rowId === SAVINGS_ID).reduce((sum, e) => sum + (Number(e.amount) || 0), 0) * 100) / 100;
-  // Transfer między kategoriami / doładowanie kategorii bez wchodzenia w „Edytuj” – kwoty planowane i wpis
-  // w „Zmianach planu” z komentarzem (wymaganym)
+  // Tryb „Edytuj”: transfer między kategoriami / doładowanie kategorii – zmienia kwoty planowane w edytowanej kopii
+  // (bez liczenia w głowie), a wymagany komentarz trafia do komentarza zmiany; „Zapisz” zapisuje wpis w „Zmianach planu”
   const applyPlanMove = ({ from, to, amount, note }) => {
     const r2 = (v) => Math.round(v * 100) / 100;
-    const next = rows.map((r) => (r.id === from ? { ...r, planned: r2(toNum(r.planned) - amount) } : r.id === to ? { ...r, planned: r2(toNum(r.planned) + amount) } : r));
-    const done = planChange(rows, next);
-    setRows(next);
-    if (done) setMonthNotes((list) => [{ id: newRowId(), at: new Date().toISOString(), total: done.total, moves: done.moves.slice(0, 12), note: note.slice(0, 160) }, ...list].slice(0, PLAN_NOTES_LIMIT));
+    setDraft((d) => d.map((r) => (r.id === from ? { ...r, planned: r2(toNum(r.planned) - amount) } : r.id === to ? { ...r, planned: r2(toNum(r.planned) + amount) } : r)));
+    setPlanMoves((m) => [...m, { from, to, amount }]);
+    setPlanComment((c) => (c.trim() ? `${c.trim()}; ${note}` : note).slice(0, 160));
   };
   const purchaseRows = savingsAcc ? [...rows, { id: SAVINGS_ID, name: SAVINGS_NAME }] : rows;
   const showSavingsRow = !!savingsAcc && !editing;
@@ -551,6 +561,7 @@ function MonthlyBudget() {
             </button>
           )}
           <span className="ml-auto text-[11px] text-stone-400">„Zapisz” w prawym górnym rogu zapisuje zmiany</span>
+          <PlanMovePanel rows={draft} onApply={applyPlanMove} />
           {change && (
             <div className="mt-1 w-full rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 dark:border-blue-500/30 dark:bg-blue-500/10">
               <ChangeSummary change={change} />
@@ -576,7 +587,6 @@ function MonthlyBudget() {
             </div>
           )}
           <PurchasePanel rows={purchaseRows} onAdd={addPurchase} log={log} />
-          <PlanMovePanel rows={rows} onApply={applyPlanMove} />
           {/* Paragony: skan → weryfikacja / zapis automatyczny → wydatek; historia z edycją (samouczenie kategorii) */}
           <div className="mt-3">
             <ReceiptsHistory key={receiptsVer} rows={rows} month={month} onAdjust={adjustSpent} />
@@ -595,7 +605,7 @@ function MonthlyBudget() {
   );
 }
 
-// Pod „Dodaj zakup”: transfer środków między kategoriami (z → do) albo doładowanie jednej kategorii dodatkowymi
+// Tryb „Edytuj” budżetu: transfer środków między kategoriami (z → do) albo doładowanie jednej kategorii dodatkowymi
 // środkami – zmienia kwoty planowane (jak ręczna zmiana w „Edytuj”, która zostaje) i zapisuje komentarz
 function PlanMovePanel({ rows, onApply }) {
   const options = rows.filter((r) => String(r.name || '').trim());
@@ -621,7 +631,7 @@ function PlanMovePanel({ rows, onApply }) {
     e.preventDefault();
     if (!ready) return;
     onApply({ from: mode === 'move' ? from : null, to, amount: value, note: note.trim() });
-    setMsg(mode === 'move' ? `Przesunięto ${zl(value)}: ${fromRow.name} → ${toRow.name}` : `Doładowano ${toRow.name} o ${zl(value)}`);
+    setMsg(`${mode === 'move' ? `Przesunięto ${zl(value)}: ${fromRow.name} → ${toRow.name}` : `Doładowano ${toRow.name} o ${zl(value)}`} – „Zapisz”, by zatwierdzić`);
     setAmount('');
     setNote('');
     setMode(null);
@@ -647,7 +657,7 @@ function PlanMovePanel({ rows, onApply }) {
     </select>
   );
   return (
-    <div className="mt-2">
+    <div className="mt-1 w-full">
       <div className="flex flex-wrap items-center gap-2">
         {pill('move', 'Transfer środków', ArrowRightLeft)}
         {pill('topup', 'Doładuj kategorię', Plus)}
