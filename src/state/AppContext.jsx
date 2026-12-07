@@ -7,7 +7,7 @@ import { createDemoState } from './demoData.js';
 import { autoFundingCashflows, buildSnapshot, isAutoFunding, isBondRedemption, isoDay, livePriceLookup } from '../lib/engine.js';
 import { refreshAllPrices } from '../lib/prices.js';
 import { fetchAllHistory } from '../lib/history.js';
-import { inflationStale, rowsToMap } from '../lib/inflation.js';
+import { inflationMissing, rowsToMap } from '../lib/inflation.js';
 import { pendingSavingsInterest } from '../lib/savings.js';
 import { computeLimitsForYear } from '../lib/tax.js';
 import { uid } from '../lib/format.js';
@@ -288,7 +288,7 @@ export function AppProvider({ children, cloud = null }) {
   // najnowszego opublikowanego odczytu GUS, zalogowana aplikacja raz dziennie po cichu uruchamia /api/inflation-sync
   // (jak „Pobierz z GUS teraz”) i wczytuje dane ponownie
   const autoSyncInflation = useCallback(async (rows) => {
-    if (!inflationStale(rows)) return;
+    if (!inflationMissing(rows)) return;
     const today = new Date().toLocaleDateString('sv');
     try {
       if (localStorage.getItem('fintrack-inflation-autosync') === today) return;

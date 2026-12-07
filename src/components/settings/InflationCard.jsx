@@ -90,7 +90,7 @@ export default function InflationCard() {
           </button>
         </div>
         <p className="mt-3 text-[11px] text-stone-500 dark:text-stone-400">
-          Od 15. dnia każdego miesiąca serwer codziennie (do 28.) pobiera odczyt za poprzedni miesiąc z GUS – a gdy GUS go jeszcze nie ma, z Eurostatu (HICP) i zapisuje je w tabeli inflation_rates. Benchmark „Inflacja CPI” w Wykresach to indeks cen z miesięcznych odczytów m/m – porównasz z nim realną stopę zwrotu portfela. Poniżej możesz poprawić pojedyncze odczyty (zapis w Twoich ustawieniach, pierwszeństwo przed bazą).
+          Serwer codziennie sprawdza odczyt za poprzedni miesiąc – pobiera go, gdy tylko się ukaże (GUS, a gdy GUS go nie ma – Eurostat HICP; zwykle do 15.–17. dnia) i zapisuje je w tabeli inflation_rates. Benchmark „Inflacja CPI” w Wykresach to indeks cen z miesięcznych odczytów m/m – porównasz z nim realną stopę zwrotu portfela. Poniżej możesz poprawić pojedyncze odczyty (zapis w Twoich ustawieniach, pierwszeństwo przed bazą).
         </p>
       </Card>
       <CpiCard />

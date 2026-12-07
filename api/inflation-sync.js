@@ -6,7 +6,7 @@
 // Zmienne: SUPABASE_URL (albo VITE_SUPABASE_URL), SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET; opcjonalnie GUS_CPI_CSV_URL.
 import { createClient } from '@supabase/supabase-js';
 import { env, missingSupabaseMessage, supabaseEnvReport, supabaseServiceKey, supabaseUrl } from './_env.js';
-import { expectedLatestMonth, mergeRows, monthKeyOf, parseEurostat, parseGusCsv } from '../src/lib/inflation.js';
+import { expectedLatestMonth, mergeRows, monthKeyOf, parseEurostat, parseGusCsv, saneRate } from '../src/lib/inflation.js';
 
 export const config = { maxDuration: 60 };
 
@@ -46,7 +46,6 @@ export async function fetchGus(log) {
 // Teraz wszystkie warianty naraz; pierwszeństwo ma ten z najnowszym miesiącem, pozostałe uzupełniają braki.
 const EUROSTAT_VARIANTS = [
   { label: 'coicop18=TOTAL', yoy: 'prc_hicp_manr', mom: 'prc_hicp_mmor', q: 'coicop18=TOTAL' },
-  { label: 'minr coicop18=TOTAL', yoy: 'prc_hicp_minr', mom: 'prc_hicp_mmor', q: 'coicop18=TOTAL' },
   { label: 'coicop=CP00', yoy: 'prc_hicp_manr', mom: 'prc_hicp_mmor', q: 'coicop=CP00' },
 ];
 export async function fetchEurostat(log, get = getText) {
@@ -108,12 +107,22 @@ export async function syncInflation({ sb, dry = false, fetchers = {}, now0 = new
   for (const r of fetched) {
     const prev = byKey.get(monthKeyOf(r.year, r.month));
     if (prev?.is_manual) continue;
-    if (fallbackKeys.has(monthKeyOf(r.year, r.month)) && prev) continue; // źródło zapasowe nie zastępuje istniejących odczytów
-    const yoy = r.yoy ?? (prev ? Number(prev.yoy) : null);
-    const mom = r.mom ?? (prev ? Number(prev.mom) : null);
+    // Błędny zapis w bazie (indeks ~100 zamiast stopy – wcześniejszy zbiór Eurostatu) – zastępowany jak brakujący
+    const broken = prev && !saneRate(Number(prev.yoy)) && prev.yoy !== null;
+    if (fallbackKeys.has(monthKeyOf(r.year, r.month)) && prev && !broken) continue; // źródło zapasowe nie zastępuje istniejących odczytów
+    const yoy = r.yoy ?? (prev && !broken ? Number(prev.yoy) : null);
+    const mom = r.mom ?? (prev && saneRate(Number(prev.mom), 'mom') ? Number(prev.mom) : null);
     const same = prev && Number(prev.yoy) === yoy && (prev.mom === null ? mom === null : Number(prev.mom) === mom) && prev.source === r.source;
     if (same) continue;
     upserts.push({ year: r.year, month: r.month, yoy: Number.isFinite(yoy) ? yoy : null, mom: Number.isFinite(mom) ? mom : null, source: r.source, updated_at: now });
+  }
+  // Błędne zapisy bez zastępstwa w pobranych danych – czyszczone (r/r = null; aplikacja użyje szacunku)
+  const fixed = new Set(upserts.map((u) => monthKeyOf(u.year, u.month)));
+  for (const [k, prev] of byKey) {
+    if (prev.is_manual || fixed.has(k)) continue;
+    const badYoy = prev.yoy !== null && !saneRate(Number(prev.yoy));
+    const badMom = prev.mom !== null && !saneRate(Number(prev.mom), 'mom');
+    if (badYoy || badMom) upserts.push({ year: prev.year, month: prev.month, yoy: badYoy ? null : Number(prev.yoy), mom: badMom ? null : Number(prev.mom), source: prev.source, updated_at: now });
   }
   if (!dry && upserts.length) {
     for (let i = 0; i < upserts.length; i += 500) {

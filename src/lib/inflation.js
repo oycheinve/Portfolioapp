@@ -84,6 +84,7 @@ export function parseEurostat(json, kind) {
     const m = period.match(/^(\d{4})-?M?(\d{2})$/); // „2025-09” albo „2025M09”
     const v = Array.isArray(json.value) ? json.value[pos] : json.value[String(pos)];
     if (!m || !Number.isFinite(v)) continue;
+    if (!saneRate(v, kind)) continue; // indeks cen zamiast stopy (inny zbiór / jednostka) – pominięty
     out.push({ year: Number(m[1]), month: Number(m[2]), [kind]: v, source: 'Eurostat HICP' });
   }
   return out;
@@ -182,12 +183,27 @@ export function inflationStale(map, now = new Date()) {
   return keys.sort().at(-1) < expectedLatestMonth(now);
 }
 
+// Wiarygodna stopa inflacji w % (r/r do ±50, m/m do ±20). Wartości ~100 to indeks cen (np. Eurostat 2025 = 100
+// albo zapis GUS „poprzedni rok = 100” bez odjęcia 100) – nie stopa; takie odczyty są odrzucane, inaczej wykresy
+// i obligacje liczyłyby ~100% inflacji
+export const saneRate = (v, kind = 'yoy') => Number.isFinite(v) && Math.abs(v) <= (kind === 'mom' ? 20 : 50);
+// Brakuje odczytu za poprzedni miesiąc – próba pobrania (GUS / Eurostat publikują go zwykle 1.–17. dnia; wcześniejsza
+// publikacja zostanie złapana od razu, bo sprawdzamy codziennie)
+export function inflationMissing(map, now = new Date()) {
+  const keys = Object.keys(map || {});
+  if (!keys.length) return false;
+  const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return keys.sort().at(-1) < monthKeyOf(d.getFullYear(), d.getMonth() + 1);
+}
+
 // Wiersze z bazy / API → mapa 'RRRR-MM' → { yoy, mom, source }
 export function rowsToMap(rows) {
   const out = {};
   for (const r of rows || []) {
-    const yoy = r.yoy === null || r.yoy === undefined ? null : Number(r.yoy);
-    const mom = r.mom === null || r.mom === undefined ? null : Number(r.mom);
+    const yoy0 = r.yoy === null || r.yoy === undefined ? null : Number(r.yoy);
+    const mom0 = r.mom === null || r.mom === undefined ? null : Number(r.mom);
+    const yoy = saneRate(yoy0) ? yoy0 : null;
+    const mom = saneRate(mom0, 'mom') ? mom0 : null;
     if (!Number.isFinite(yoy) && !Number.isFinite(mom)) continue;
     out[monthKeyOf(r.year, r.month)] = { yoy: Number.isFinite(yoy) ? yoy : null, mom: Number.isFinite(mom) ? mom : null, source: r.source || 'GUS' };
   }
