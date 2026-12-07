@@ -103,6 +103,53 @@ export function habitStreak(task, doneSet, day) {
   return habitStreakInfo(task, doneSet, day).n;
 }
 
+// Rekordy serii zadań dziennych (te same zasady co bieżąca seria: jeden pominięty zaplanowany dzień nie zeruje serii,
+// dwa z rzędu – koniec; dzisiejszy, jeszcze nieodhaczony dzień nie przerywa). Zadania zarchiwizowane – do dnia archiwizacji.
+//   tasks: [{ id, title, best, bestEnd, current, active }] (tylko cykliczne z serią ≥ 2, najdłuższe najpierw);
+//   perfect: najdłuższa / bieżąca seria dni ze wszystkimi zadaniami odhaczonymi (dni bez zadań pomijane, bez tolerancji)
+export function streakRecords(tasks, doneSet, today, rules = readRules()) {
+  const out = [];
+  for (const t of tasks || []) {
+    if (!t.isRecurring || !t.day) continue;
+    const rule = rules[t.id];
+    const end = t.archivedDay && t.archivedDay <= today ? shiftDay(t.archivedDay, -1) : today;
+    let n = 0;
+    let miss = 0;
+    let best = 0;
+    let bestEnd = '';
+    for (let d = t.day; d <= end; d = shiftDay(d, 1)) {
+      if (!isScheduled(rule, t.day, d)) continue;
+      if (doneSet.has(dayKey(t.id, d))) {
+        n += 1;
+        miss = 0;
+        if (n >= best) {
+          best = n;
+          bestEnd = d;
+        }
+      } else if (d !== today) {
+        miss += 1;
+        if (miss >= 2) {
+          n = 0;
+          miss = 0;
+        }
+      }
+    }
+    if (best >= 2) out.push({ id: t.id, title: t.title, best, bestEnd, current: n, active: !t.archivedDay || t.archivedDay > today });
+  }
+  out.sort((a, b) => b.best - a.best || b.current - a.current);
+  // Dni „na 100%”
+  const first = (tasks || []).reduce((m, t) => (t.day && t.day < m ? t.day : m), today);
+  let run = 0;
+  let bestRun = 0;
+  for (let d = first; d <= today; d = shiftDay(d, 1)) {
+    const p = dayProgress(tasks, doneSet, d, rules);
+    if (!p.total) continue;
+    if (p.done === p.total) bestRun = Math.max(bestRun, (run += 1));
+    else if (d !== today) run = 0;
+  }
+  return { tasks: out, perfect: { best: bestRun, current: run } };
+}
+
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
 
 export function makeDailyTask({ title, isRecurring, day, subtasks = [] }) {

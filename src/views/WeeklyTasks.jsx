@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, CalendarClock, Check, ChevronLeft, ChevronRight, Gauge, ListChecks, Plus, RefreshCw, Repeat, Target, Trash2 } from 'lucide-react';
+import { CalendarCheck2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Flame, Gauge, ListChecks, Plus, RefreshCw, Repeat, Target, Trash2 } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { MissingTablesError, hasSubtasks, mainEffect, subDoneSet, subKey, subProgress, archiveWeeks, cloudStore, localStore, logKey, makeTask, markCarryWeek, overdueOneOffs, readCarryWeek, shiftWeek, tasksForWeek, weekId, weekLabel, weekNumber, weekProgress, weekStart } from '../lib/weeklyTasks.js';
 import TaskAccordion from '../components/tasks/TaskAccordion.jsx';
@@ -7,7 +7,7 @@ import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList } from '../compone
 import { mergeSubtasks, withPeriodSubs } from '../lib/subtasks.js';
 import { GroupedTaskList, TaskGroupBar, useTaskCategories } from '../components/tasks/TaskGroups.jsx';
 import ScheduledCard, { PlanInput } from '../components/tasks/ScheduledCard.jsx';
-import { dayId } from '../lib/dailyTasks.js';
+import { dayId, dayKey, streakRecords } from '../lib/dailyTasks.js';
 import { Card, Segmented } from '../components/ui.jsx';
 import DailyTasksPanel from '../components/tasks/DailyTasksPanel.jsx';
 import MonthlyTasksPanel from '../components/tasks/MonthlyTasksPanel.jsx';
@@ -157,6 +157,49 @@ function ScoreRing({ value, loading }) {
 
 // Wskaźnik konsekwencji (kompaktowy pasek): wykonane / wymagane do tej pory w bieżących okresach (dziś, ten tydzień,
 // ten miesiąc) oraz skuteczność w okresach zakończonych w ostatnich 30 dniach
+// Rekordy serii zadań dziennych: najdłuższa seria (zadanie) w jednej linii, po rozwinięciu – lista zadań
+// (rekord, bieżąca seria) i najdłuższa seria dni ze wszystkimi zadaniami odhaczonymi
+const plDni = (n) => (n === 1 ? 'dzień' : 'dni');
+function StreakRecords({ daily }) {
+  const [open, setOpen] = useState(false);
+  const rec = useMemo(() => {
+    if (!daily?.tasks?.length) return null;
+    const done = new Set((daily.logs || []).map((l) => dayKey(l.taskId, l.day)));
+    return streakRecords(daily.tasks, done, dayId(new Date()));
+  }, [daily]);
+  if (!rec || (!rec.tasks.length && rec.perfect.best < 2)) return null;
+  const top = rec.tasks[0];
+  return (
+    <div className="mt-1 text-[11px]">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full min-w-0 items-center gap-1 text-left text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white">
+        <Flame size={12} className="shrink-0 text-orange-500" />
+        <span className="min-w-0 flex-1 truncate">
+          Rekord serii: {top ? <><strong className="tabular">{top.best} {plDni(top.best)}</strong> · {top.title}</> : <strong className="tabular">{rec.perfect.best} dni na 100%</strong>}
+        </span>
+        <ChevronDown size={14} className={`shrink-0 text-stone-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul className="mt-1 space-y-0.5 border-t border-stone-100 pt-1 dark:border-white/5" aria-label="Rekordy serii zadań dziennych">
+          {rec.perfect.best >= 2 && (
+            <li className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 truncate font-medium" title="Dni ze wszystkimi zadaniami dziennymi odhaczonymi">Dni na 100%</span>
+              <span className="shrink-0 tabular text-stone-500 dark:text-stone-400">teraz {rec.perfect.current}</span>
+              <span className="w-14 shrink-0 text-right font-semibold tabular">{rec.perfect.best} {plDni(rec.perfect.best)}</span>
+            </li>
+          )}
+          {rec.tasks.slice(0, 8).map((t) => (
+            <li key={t.id} className={`flex items-baseline gap-2 ${t.active ? '' : 'text-stone-400 dark:text-stone-500'}`} title={`Rekord ${t.best} ${plDni(t.best)} – zakończony ${t.bestEnd.split('-').reverse().join('.')}${t.active ? '' : ' · zadanie zarchiwizowane'}`}>
+              <span className="min-w-0 flex-1 truncate">{t.title}</span>
+              {t.active && <span className={`shrink-0 tabular ${t.current > 0 && t.current === t.best ? 'font-semibold text-orange-600 dark:text-orange-400' : 'text-stone-500 dark:text-stone-400'}`}>teraz {t.current}</span>}
+              <span className="w-14 shrink-0 text-right font-semibold tabular">{t.best} {plDni(t.best)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ConsistencyCard({ data }) {
   const score = useMemo(() => (data ? consistencyScore(data) : null), [data]);
   const main = score?.current.pct ?? null;
@@ -175,6 +218,7 @@ function ConsistencyCard({ data }) {
             </span>
           )}
         </div>
+        <StreakRecords daily={data?.daily} />
         <div className="mt-1.5 grid grid-cols-3 gap-2">
           {KINDS.map((k) => {
             const v = score?.current.byKind[k.key];
