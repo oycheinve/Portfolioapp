@@ -575,6 +575,11 @@ function MonthlyBudget() {
               />
             </div>
           )}
+          {monthNotes.length > 0 && (
+            <div className="w-full">
+              <PlanChanges notes={monthNotes} onEdit={(id, note) => setMonthNotes((list) => list.map((n) => (n.id === id ? { ...n, note } : n)))} onRemove={(id) => setMonthNotes((list) => list.filter((n) => n.id !== id))} />
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -592,7 +597,6 @@ function MonthlyBudget() {
             <ReceiptsHistory key={receiptsVer} rows={rows} month={month} onAdjust={adjustSpent} />
           </div>
           <RecentEntries entries={entries} rows={rows} onUndo={undoPurchase} />
-          {monthNotes.length > 0 && <PlanChanges notes={monthNotes} onEdit={(id, note) => setMonthNotes((list) => list.map((n) => (n.id === id ? { ...n, note } : n)))} onRemove={(id) => setMonthNotes((list) => list.filter((n) => n.id !== id))} />}
           <DailyTile rows={rows} month={month} savingsSpent={savingsSpent} entries={entries} />
           {/* Wykresy wydatków (lokalnie, 0 tokenów AI) – zwinięte; u właściciela nad nimi komentarz Trenera z raportu tygodnia */}
           {!isTemplate && <SpendingCharts rows={rows} month={month} log={log} insight={foodInsight} />}
