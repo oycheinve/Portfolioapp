@@ -365,7 +365,18 @@ async function startJob(res, { id, userId, mode }) {
       job.saved = (async () => {
         try {
           await sb.from('ai_jobs').update({ status: status < 300 ? 'done' : 'error', http_status: status, result, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', userId);
-          if (gone && status < 300) await jobPush(sb, userId, mode, result);
+          if (status >= 300) return;
+          // Push, gdy aplikacja wyniku nie odebrała: rozłączenie wykryte od razu albo brak potwierdzenia odbioru
+          // (job-ack usuwa wpis) w ciągu ~5 s – na Vercelu zdarzenie 'close' przy zamkniętej / uśpionej aplikacji
+          // nie zawsze dociera, a otwarta aplikacja potwierdza odbiór w 1–2 s
+          if (!gone) {
+            for (let i = 0; i < 5 && !gone; i += 1) {
+              await new Promise((r) => setTimeout(r, 1000));
+              const { data } = await sb.from('ai_jobs').select('id').eq('id', id).eq('user_id', userId).maybeSingle();
+              if (!data) return; // odebrane w aplikacji
+            }
+          }
+          await jobPush(sb, userId, mode, result);
         } catch {
           // zapis nieudany – aplikacja po ponownym otwarciu zgłosi brak wyniku
         }
@@ -1023,13 +1034,13 @@ async function handle(req, res, ctx) {
       const intro = `Dozwolone kategorie sklepowe: ${SHOPPING_CATEGORIES.join('; ')}.${budget.length ? `\nKategorie budżetu użytkownika (pole „budget” – wyłącznie jedna z nich, dokładnie tak zapisana): ${budget.map((b) => `„${b}”`).join('; ')}.` : ''}${owner ? `\n<lista_zakupow>\n${shoppingList.length ? shoppingList.map((n) => `- ${n}`).join('\n') : '(pusta)'}\n</lista_zakupow>` : ''}${listHints.length ? `\n<poprawki_dopasowan>\n${listHints.map((n) => `- ${n}`).join('\n')}\n</poprawki_dopasowan>` : ''} Odczytaj paragon ze zdjęcia.`;
       const spec = owner ? ownerReceiptSpec(receiptSpec(budget), shoppingList) : receiptSpec(budget);
       const started = Date.now();
-      let r = await summarize([{ text: intro }, { inlineData: { mimeType: mime, data: image } }], spec);
+      let r = await summarize([{ text: intro }, { inlineData: { mimeType: mime, data: image } }], { ...spec, budgetMs: 47000 });
       // Suma się nie zgadza (pozycje + kaucja ≠ zapłacone) – jedno ponowne przejrzenie: dwie sumy (bez / z kaucją),
       // wiersze kaucji i ceny; zostaje odczyt z mniejszą rozbieżnością
       const gap = (rc) => (rc.total > 0 ? Math.abs(rc.items.reduce((acc, it) => acc + it.price + (it.aiDeposit || 0), 0) - rc.total) : 0);
       // Tylko gdy zostało dość czasu: funkcja ma limit 60 s – przekroczenie ubija ją bez odpowiedzi i bez zapisu wyniku
       // zadania w tle (aplikacja czekała wtedy minutami na paragon, którego nie było)
-      const left = 52000 - (Date.now() - started);
+      const left = 47000 - (Date.now() - started); // zapas na zapis wyniku i czekanie na potwierdzenie odbioru (push)
       if (gap(r.receipt) >= 0.02 && r.receipt.items.length && left >= 15000) {
         const first = r.receipt;
         const itemsSum = Math.round(first.items.reduce((acc, it) => acc + it.price, 0) * 100) / 100;
