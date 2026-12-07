@@ -113,11 +113,13 @@ export async function syncInflation({ sb, dry = false, fetchers = {}, now0 = new
     const prev = byKey.get(monthKeyOf(r.year, r.month));
     if (prev?.is_manual) continue;
     // Błędny zapis w bazie (indeks ~100 zamiast stopy – wcześniejszy zbiór Eurostatu) – zastępowany jak brakujący
-    const broken = prev && !saneRate(Number(prev.yoy)) && prev.yoy !== null;
+    // Uwaga: Number(null) = 0 – puste pola sprawdzane jawnie (wcześniej puste m/m zapisywało się jako 0)
+    const broken = prev && prev.yoy !== null && !saneRate(Number(prev.yoy));
     const prevYoy = prev && !broken && prev.yoy !== null ? Number(prev.yoy) : null;
     const prevMom = prev && prev.mom !== null && saneRate(Number(prev.mom), 'mom') ? Number(prev.mom) : null;
     // Źródło zapasowe nie zastępuje istniejących odczytów – tylko uzupełnia puste pola (r/r albo m/m)
-    const fb = fallbackKeys.has(monthKeyOf(r.year, r.month)) && prev;
+    // Wiersz z tego samego źródła (Eurostat → Eurostat) – aktualizowany w całości (naprawa wcześniejszych zer m/m)
+    const fb = fallbackKeys.has(monthKeyOf(r.year, r.month)) && prev && prev.source !== r.source;
     if (fb && !(prevYoy === null && r.yoy != null) && !(prevMom === null && r.mom != null)) continue;
     const yoy = fb ? (prevYoy ?? r.yoy) : (r.yoy ?? prevYoy);
     const mom = fb ? (prevMom ?? r.mom) : (r.mom ?? prevMom);
@@ -132,7 +134,7 @@ export async function syncInflation({ sb, dry = false, fetchers = {}, now0 = new
     if (prev.is_manual || fixed.has(k)) continue;
     const badYoy = prev.yoy !== null && !saneRate(Number(prev.yoy));
     const badMom = prev.mom !== null && !saneRate(Number(prev.mom), 'mom');
-    if (badYoy || badMom) upserts.push({ year: prev.year, month: prev.month, yoy: badYoy ? null : Number(prev.yoy), mom: badMom ? null : Number(prev.mom), source: prev.source, updated_at: now });
+    if (badYoy || badMom) upserts.push({ year: prev.year, month: prev.month, yoy: badYoy || prev.yoy === null ? null : Number(prev.yoy), mom: badMom || prev.mom === null ? null : Number(prev.mom), source: prev.source, updated_at: now });
   }
   if (!dry && upserts.length) {
     for (let i = 0; i < upserts.length; i += 500) {
