@@ -6,7 +6,7 @@
 // Zmienne: SUPABASE_URL (albo VITE_SUPABASE_URL), SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET; opcjonalnie GUS_CPI_CSV_URL.
 import { createClient } from '@supabase/supabase-js';
 import { env, missingSupabaseMessage, supabaseEnvReport, supabaseServiceKey, supabaseUrl } from './_env.js';
-import { expectedLatestMonth, mergeRows, monthKeyOf, parseEurostat, parseGusCsv, saneRate } from '../src/lib/inflation.js';
+import { expectedLatestMonth, mergeRows, monthKeyOf, parseEurostat, parseGusCsv, ratesFromIndex, saneRate } from '../src/lib/inflation.js';
 
 export const config = { maxDuration: 60 };
 
@@ -44,16 +44,21 @@ export async function fetchGus(log) {
 // Od 2026 r. Eurostat publikuje HICP w klasyfikacji COICOP 2018 (wymiar coicop18), a stara seria (coicop=CP00)
 // kończy się na 2025-12 – wcześniej brany był pierwszy niepusty wariant, więc nowsze miesiące nie docierały.
 // Teraz wszystkie warianty naraz; pierwszeństwo ma ten z najnowszym miesiącem, pozostałe uzupełniają braki.
+// index – zbiór indeksu cen (stopy r/r i m/m liczone z niego, ratesFromIndex); pozostałe – gotowe stopy
 const EUROSTAT_VARIANTS = [
-  { label: 'coicop18=TOTAL', yoy: 'prc_hicp_manr', mom: 'prc_hicp_mmor', q: 'coicop18=TOTAL' },
+  { label: 'indeks coicop18=TOTAL', index: 'prc_hicp_minr', q: 'coicop18=TOTAL' },
   { label: 'coicop=CP00', yoy: 'prc_hicp_manr', mom: 'prc_hicp_mmor', q: 'coicop=CP00' },
 ];
 export async function fetchEurostat(log, get = getText) {
   const results = await Promise.all(
     EUROSTAT_VARIANTS.map(async (v) => {
       try {
-        const [yoy, mom] = await Promise.all([get(EUROSTAT(v.yoy, v.q)), get(EUROSTAT(v.mom, v.q)).catch(() => 'null')]);
-        const rows = mergeRows(parseEurostat(JSON.parse(yoy), 'yoy'), parseEurostat(JSON.parse(mom) || {}, 'mom')).filter((r) => r.yoy !== null);
+        let rows;
+        if (v.index) rows = ratesFromIndex(JSON.parse(await get(EUROSTAT(v.index, v.q)))).filter((r) => r.yoy !== null);
+        else {
+          const [yoy, mom] = await Promise.all([get(EUROSTAT(v.yoy, v.q)), get(EUROSTAT(v.mom, v.q)).catch(() => 'null')]);
+          rows = mergeRows(parseEurostat(JSON.parse(yoy), 'yoy'), parseEurostat(JSON.parse(mom) || {}, 'mom')).filter((r) => r.yoy !== null);
+        }
         const last = rows.at(-1);
         log.push(`Eurostat HICP (${v.label}): ${rows.length} miesięcy${last ? `, do ${monthKeyOf(last.year, last.month)}` : ''}`);
         return { rows, last: last ? monthKeyOf(last.year, last.month) : '' };
@@ -109,12 +114,17 @@ export async function syncInflation({ sb, dry = false, fetchers = {}, now0 = new
     if (prev?.is_manual) continue;
     // Błędny zapis w bazie (indeks ~100 zamiast stopy – wcześniejszy zbiór Eurostatu) – zastępowany jak brakujący
     const broken = prev && !saneRate(Number(prev.yoy)) && prev.yoy !== null;
-    if (fallbackKeys.has(monthKeyOf(r.year, r.month)) && prev && !broken) continue; // źródło zapasowe nie zastępuje istniejących odczytów
-    const yoy = r.yoy ?? (prev && !broken ? Number(prev.yoy) : null);
-    const mom = r.mom ?? (prev && saneRate(Number(prev.mom), 'mom') ? Number(prev.mom) : null);
-    const same = prev && Number(prev.yoy) === yoy && (prev.mom === null ? mom === null : Number(prev.mom) === mom) && prev.source === r.source;
+    const prevYoy = prev && !broken && prev.yoy !== null ? Number(prev.yoy) : null;
+    const prevMom = prev && prev.mom !== null && saneRate(Number(prev.mom), 'mom') ? Number(prev.mom) : null;
+    // Źródło zapasowe nie zastępuje istniejących odczytów – tylko uzupełnia puste pola (r/r albo m/m)
+    const fb = fallbackKeys.has(monthKeyOf(r.year, r.month)) && prev;
+    if (fb && !(prevYoy === null && r.yoy != null) && !(prevMom === null && r.mom != null)) continue;
+    const yoy = fb ? (prevYoy ?? r.yoy) : (r.yoy ?? prevYoy);
+    const mom = fb ? (prevMom ?? r.mom) : (r.mom ?? prevMom);
+    const src = fb && prevYoy !== null ? prev.source : r.source;
+    const same = prev && (prev.yoy === null ? yoy == null : Number(prev.yoy) === yoy) && (prev.mom === null ? mom == null : Number(prev.mom) === mom) && prev.source === src;
     if (same) continue;
-    upserts.push({ year: r.year, month: r.month, yoy: Number.isFinite(yoy) ? yoy : null, mom: Number.isFinite(mom) ? mom : null, source: r.source, updated_at: now });
+    upserts.push({ year: r.year, month: r.month, yoy: Number.isFinite(yoy) ? yoy : null, mom: Number.isFinite(mom) ? mom : null, source: src, updated_at: now });
   }
   // Błędne zapisy bez zastępstwa w pobranych danych – czyszczone (r/r = null; aplikacja użyje szacunku)
   const fixed = new Set(upserts.map((u) => monthKeyOf(u.year, u.month)));

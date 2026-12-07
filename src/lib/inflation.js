@@ -90,6 +90,52 @@ export function parseEurostat(json, kind) {
   return out;
 }
 
+// Eurostat – indeks cen HICP (prc_hicp_minr, od 2026 r. jedyne aktualne dane dla PL w klasyfikacji COICOP 2018;
+// stare zbiory stóp kończą się na 2025-12). Stopy liczone jak w GUS: r/r = indeks / indeks sprzed 12 miesięcy,
+// m/m = indeks / indeks poprzedniego miesiąca (zaokrąglenie do 0,1 – jak publikacje)
+export function ratesFromIndex(json) {
+  const idx = json?.dimension?.time?.category?.index;
+  if (!idx || !json.value) return [];
+  // Kilka serii w odpowiedzi (np. wymiar unit: I15 / I25) – pozycja w JSON-stat z kroków wszystkich wymiarów;
+  // wybierana najnowsza baza (I25 przed I15), w pozostałych wymiarach pierwsza pozycja
+  const ids = Array.isArray(json.id) ? json.id : ['time'];
+  const sizes = Array.isArray(json.size) ? json.size : [Object.keys(idx).length];
+  const strides = ids.map((_, i) => sizes.slice(i + 1).reduce((a, b) => a * b, 1));
+  const pick = (dim) => {
+    const cat = json.dimension?.[dim]?.category?.index || {};
+    if (dim !== 'unit') return 0;
+    const best = Object.keys(cat).sort((a, b) => b.localeCompare(a)).find((k) => /^I\d\d$/.test(k));
+    return best ? cat[best] : 0;
+  };
+  const base = ids.reduce((acc, dim, i) => (dim === 'time' ? acc : acc + pick(dim) * strides[i]), 0);
+  const tStride = strides[ids.indexOf('time')] ?? 1;
+  const level = new Map();
+  for (const [period, t] of Object.entries(idx)) {
+    const pos = base + t * tStride;
+    const m = period.match(/^(\d{4})-?M?(\d{2})$/);
+    const v = Array.isArray(json.value) ? json.value[pos] : json.value[String(pos)];
+    if (m && Number.isFinite(v) && v > 0) level.set(monthKeyOf(Number(m[1]), Number(m[2])), v);
+  }
+  const shift = (key, n) => {
+    const [y, mo] = key.split('-').map(Number);
+    const d = new Date(y, mo - 1 - n, 1);
+    return monthKeyOf(d.getFullYear(), d.getMonth() + 1);
+  };
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const out = [];
+  for (const key of [...level.keys()].sort()) {
+    const v = level.get(key);
+    const y12 = level.get(shift(key, 12));
+    const m1 = level.get(shift(key, 1));
+    const yoy = y12 ? r1((v / y12 - 1) * 100) : null;
+    const mom = m1 ? r1((v / m1 - 1) * 100) : null;
+    if (!saneRate(yoy) && !saneRate(mom, 'mom')) continue;
+    const [y, mo] = key.split('-').map(Number);
+    out.push({ year: y, month: mo, yoy: saneRate(yoy) ? yoy : null, mom: saneRate(mom, 'mom') ? mom : null, source: 'Eurostat HICP' });
+  }
+  return out;
+}
+
 // Połączenie list wierszy: wcześniejsza lista ma pierwszeństwo, późniejsze uzupełniają tylko brakujące pola
 export function mergeRows(...lists) {
   const map = new Map();
