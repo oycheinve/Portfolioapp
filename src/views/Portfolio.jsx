@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronUp, CircleDollarSign, Coins, History, Info, LineChart, MinusSquare, Pencil, PlusSquare, ShoppingBasket, SlidersHorizontal, Table2, TrendingDown } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronUp, Coins, History, Info, LineChart, MinusSquare, PlusSquare, SlidersHorizontal, Table2, TrendingDown } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { PORTFOLIO_CATEGORIES, buildPortfolioRows, groupRows } from '../lib/portfolioTable.js';
 import { ACCOUNT_TYPES } from '../lib/constants.js';
 import { formatDate, formatMoney, formatNumber, formatPLN, formatPercent, signClass } from '../lib/format.js';
 import { Card, Dropdown, EmptyState, Modal, Segmented } from '../components/ui.jsx';
-import OperationFormModal, { emptyOperation } from '../components/cash/OperationFormModal.jsx';
 import { DividendsModal, InstrumentEditModal, PriceChartModal, ShortsModal } from '../components/portfolio/RowModals.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import WeeklyReviewCard from '../components/dashboard/WeeklyReviewCard.jsx';
@@ -131,7 +130,7 @@ function sectionTitle(g) {
 }
 
 export default function PortfolioView({ onNavigate }) {
-  const { state, actions } = useApp();
+  const { state } = useApp();
   const rows = useMemo(() => buildPortfolioRows(state), [state]);
   const saved = useMemo(readPrefs, []);
   const allCats = PORTFOLIO_CATEGORIES.map((c) => c.id);
@@ -140,7 +139,6 @@ export default function PortfolioView({ onNavigate }) {
   const [hiddenAccounts, setHiddenAccounts] = useState(() => saved?.hiddenAccounts || []);
   const [collapsed, setCollapsed] = useState(() => saved?.collapsed || {});
   const [opsFor, setOpsFor] = useState(null);
-  const [opForm, setOpForm] = useState(null);
   // Telefon: tabela przewijana w poziomie (przypięta kolumna „Walor”) albo karty
   const [mobileView, setMobileViewState] = useState(readMobileView);
   const setMobileView = (v) => {
@@ -211,13 +209,8 @@ export default function PortfolioView({ onNavigate }) {
   const toggleSection = (id) => setCollapsedAll({ ...collapsed, [id]: !collapsed[id] });
   const allCollapsed = data.groups.length > 0 && data.groups.every((g) => collapsed[g.id]);
 
-  const trade = (r, mode) => setOpForm({ ...emptyOperation(r.accountId), mode, instrumentId: r.instrumentId });
-  const saveOperation = ({ writes, instruments }) => {
-    if (instruments.length) actions.addMany('instruments', instruments);
-    for (const w of writes) actions.upsert(w.collection, w.item);
-    actions.notify('Zapisano transakcję', 'success');
-    setOpForm(null);
-  };
+  // Edycja po kliknięciu nazwy (bez ikony ołówka): walor → okno edycji, wolne środki → ustawienia kont
+  const onEditRow = (r) => (r.instrumentId ? () => setEditInst(r.instrumentId) : r.account && onNavigate ? () => onNavigate('settings/accounts') : null);
 
   return (
     <div className="space-y-3">
@@ -380,7 +373,11 @@ export default function PortfolioView({ onNavigate }) {
                             <td className={`sticky left-0 z-10 max-w-[10.5rem] py-1.5 pr-2 pl-0 text-left shadow-[2px_0_0_rgba(0,0,0,0.06)] sm:max-w-[17rem] ${stripe} group-hover:bg-blue-50 dark:group-hover:bg-neutral-800`}>
                               <div className="flex items-center gap-2">
                                 <span className="h-5 w-[3px] shrink-0" style={{ background: r.account ? ACCOUNT_TYPES[r.account.type]?.color : '#a3a29b' }} />
-                                <div className="min-w-0 truncate text-[13px] md:text-[14px]" title={`${r.sub || ''}${r.account ? ` · ${r.account.name}` : ''}`}>
+                                <div
+                                  className={`min-w-0 truncate text-[13px] md:text-[14px] ${onEditRow(r) ? 'cursor-pointer hover:text-blue-700 dark:hover:text-blue-300' : ''}`}
+                                  title={`${r.sub || ''}${r.account ? ` · ${r.account.name}` : ''}${onEditRow(r) ? ` – kliknij, by ${isSecurity ? 'edytować walor' : 'przejść do ustawień konta'}` : ''}`}
+                                  onClick={onEditRow(r) || undefined}
+                                >
                                   {isSecurity && r.sub && r.sub.toUpperCase() !== r.name.toUpperCase() ? `${r.sub} (${r.name})` : r.name}
                                   {isSecurity && multiAccount[r.instrumentId] > 1 && <span className="ml-1.5 text-[11px] text-stone-500">· {r.account?.name.split(' – ')[0]}</span>}
                                 </div>
@@ -389,14 +386,11 @@ export default function PortfolioView({ onNavigate }) {
                             <td className="border-l border-stone-200 px-1.5 py-1 dark:border-white/10">
                               <RowActions
                                 row={r}
-                                onBuy={isSecurity ? () => trade(r, 'BUY') : null}
-                                onSell={isSecurity ? () => trade(r, 'SELL') : null}
                                 onHistory={r.ops?.length ? () => setOpsFor(r) : null}
                                 onDividends={isSecurity ? () => setDivFor(r) : null}
                                 onShorts={isSecurity && gpwStock[r.instrumentId] ? () => setShortsFor(r) : null}
                                 shorts={shorts[r.instrumentId]}
                                 onChart={isSecurity ? () => setChartFor(r) : null}
-                                onEdit={isSecurity ? () => setEditInst(r.instrumentId) : r.account && onNavigate ? () => onNavigate('settings/accounts') : null}
                               />
                             </td>
                             <td className={cell}>
@@ -512,7 +506,7 @@ export default function PortfolioView({ onNavigate }) {
         <summary className="cursor-pointer select-none hover:text-stone-700 dark:hover:text-stone-300">Objaśnienia kolumn i ikon</summary>
         <p className="mt-1">
         * Zmiana dzienna względem poprzedniego zamknięcia; dla obligacji i oszczędności – odsetki za 1 dzień. Ceny w PLN po bieżącym kursie walut; śr. cena zakupu zawiera prowizje i przewalutowanie. Okres inwestycji w dniach od
-        pierwszego zakupu lub wpłaty. Operacje: kup, sprzedaj, historia operacji, notowania; ikony monet i strzałek oznaczają wypłacony dochód i przewalutowanie.
+        pierwszego zakupu lub wpłaty. Operacje: historia operacji, dywidendy, krótkie pozycje (KNF), notowania; kliknięcie nazwy waloru – edycja; strzałki oznaczają przewalutowanie. Kupno i sprzedaż – w Rejestrze operacji.
         </p>
       </details>
 
@@ -545,7 +539,6 @@ export default function PortfolioView({ onNavigate }) {
         )}
       </Modal>
 
-      <OperationFormModal form={opForm} setForm={setOpForm} onSave={saveOperation} />
       <DividendsModal row={divFor} onClose={() => setDivFor(null)} />
       <ShortsModal row={shortsFor} info={shortsFor ? shorts[shortsFor.instrumentId] : null} onClose={() => setShortsFor(null)} />
       <PriceChartModal row={chartFor} onClose={() => setChartFor(null)} />
@@ -559,24 +552,14 @@ function Slot({ show, children }) {
   return show ? children : <span className="inline-block w-[21px]" />;
 }
 
-// Pasek ikon operacji przy walorze (jak we wzorcu): kup, sprzedaj, historia, dywidendy, notowania, edycja + wskaźnik przewalutowania
-function RowActions({ row, onBuy, onSell, onHistory, onDividends, onShorts, shorts, onChart, onEdit }) {
+// Pasek ikon przy walorze: historia, dywidendy, krótkie pozycje (KNF), notowania + wskaźnik przewalutowania (edycja – kliknięcie nazwy)
+function RowActions({ row, onHistory, onDividends, onShorts, shorts, onChart }) {
   const ops = row.ops || [];
   const hasIncome = ops.some((o) => /Dywidenda|Kupon|Odsetki/.test(o.type));
   const fx = (row.fxFees || 0) > 0;
   const btn = 'relative rounded p-[3px] text-stone-700 hover:bg-stone-200 hover:text-blue-700 dark:text-stone-300 dark:hover:bg-white/10 dark:hover:text-blue-300';
   return (
     <div className="flex items-center gap-px">
-      <Slot show={!!onBuy}>
-        <button type="button" className={btn} onClick={onBuy} title="Kup" aria-label={`Kup ${row.name}`}>
-          <ShoppingBasket size={15} />
-        </button>
-      </Slot>
-      <Slot show={!!onSell}>
-        <button type="button" className={btn} onClick={onSell} title="Sprzedaj" aria-label={`Sprzedaj ${row.name}`}>
-          <CircleDollarSign size={15} />
-        </button>
-      </Slot>
       <Slot show={!!onHistory}>
         <button type="button" className={btn} onClick={onHistory} title={`Historia transakcji (${ops.length})`} aria-label={`Historia transakcji ${row.name}`}>
           <History size={15} />
@@ -597,11 +580,6 @@ function RowActions({ row, onBuy, onSell, onHistory, onDividends, onShorts, shor
       <Slot show={!!onChart}>
         <button type="button" className={btn} onClick={onChart} title="Wykres notowań" aria-label={`Wykres ${row.name}`}>
           <LineChart size={15} />
-        </button>
-      </Slot>
-      <Slot show={!!onEdit}>
-        <button type="button" className={btn} onClick={onEdit} title="Edytuj walor" aria-label={`Edytuj ${row.name}`}>
-          <Pencil size={14} />
         </button>
       </Slot>
       {fx && <ArrowLeftRight size={12} className="ml-1 text-stone-400" aria-label={`Przewalutowanie ${fmt2(row.fxFees)} zł`} />}
