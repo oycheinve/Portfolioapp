@@ -302,6 +302,15 @@ function MonthlyBudget() {
   };
 
   const savingsSpent = Math.round(entries.filter((e) => e.rowId === SAVINGS_ID).reduce((sum, e) => sum + (Number(e.amount) || 0), 0) * 100) / 100;
+  // Transfer między kategoriami / doładowanie kategorii bez wchodzenia w „Edytuj” – kwoty planowane i wpis
+  // w „Zmianach planu” z komentarzem (wymaganym)
+  const applyPlanMove = ({ from, to, amount, note }) => {
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const next = rows.map((r) => (r.id === from ? { ...r, planned: r2(toNum(r.planned) - amount) } : r.id === to ? { ...r, planned: r2(toNum(r.planned) + amount) } : r));
+    const done = planChange(rows, next);
+    setRows(next);
+    if (done) setMonthNotes((list) => [{ id: newRowId(), at: new Date().toISOString(), total: done.total, moves: done.moves.slice(0, 12), note: note.slice(0, 160) }, ...list].slice(0, PLAN_NOTES_LIMIT));
+  };
   const purchaseRows = savingsAcc ? [...rows, { id: SAVINGS_ID, name: SAVINGS_NAME }] : rows;
   const showSavingsRow = !!savingsAcc && !editing;
 
@@ -567,6 +576,7 @@ function MonthlyBudget() {
             </div>
           )}
           <PurchasePanel rows={purchaseRows} onAdd={addPurchase} log={log} />
+          <PlanMovePanel rows={rows} onApply={applyPlanMove} />
           {/* Paragony: skan → weryfikacja / zapis automatyczny → wydatek; historia z edycją (samouczenie kategorii) */}
           <div className="mt-3">
             <ReceiptsHistory key={receiptsVer} rows={rows} month={month} onAdjust={adjustSpent} />
@@ -582,6 +592,93 @@ function MonthlyBudget() {
         </>
       )}
     </section>
+  );
+}
+
+// Pod „Dodaj zakup”: transfer środków między kategoriami (z → do) albo doładowanie jednej kategorii dodatkowymi
+// środkami – zmienia kwoty planowane (jak ręczna zmiana w „Edytuj”, która zostaje) i zapisuje komentarz
+function PlanMovePanel({ rows, onApply }) {
+  const options = rows.filter((r) => String(r.name || '').trim());
+  const [mode, setMode] = useState(null); // null | 'move' | 'topup'
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [msg, setMsg] = useState(null);
+  if (options.length === 0) return null;
+  const fromRow = options.find((r) => r.id === from);
+  const toRow = options.find((r) => r.id === to);
+  const value = Math.round(toNum(amount) * 100) / 100;
+  const avail = fromRow ? toNum(fromRow.planned) : 0;
+  const error =
+    mode === 'move' && from && to && from === to ? 'Wybierz dwie różne kategorie' : mode === 'move' && fromRow && value > avail + 0.004 ? `W „${fromRow.name}” zaplanowano tylko ${zl(avail)}` : '';
+  const ready = (mode === 'topup' || fromRow) && toRow && value > 0 && note.trim().length >= 3 && !error;
+  const pick = (m) => {
+    setMode((cur) => (cur === m ? null : m));
+    setMsg(null);
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    if (!ready) return;
+    onApply({ from: mode === 'move' ? from : null, to, amount: value, note: note.trim() });
+    setMsg(mode === 'move' ? `Przesunięto ${zl(value)}: ${fromRow.name} → ${toRow.name}` : `Doładowano ${toRow.name} o ${zl(value)}`);
+    setAmount('');
+    setNote('');
+    setMode(null);
+  };
+  const pill = (m, label, Icon) => (
+    <button
+      type="button"
+      onClick={() => pick(m)}
+      aria-pressed={mode === m}
+      className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${mode === m ? 'border-[#1f3864] bg-[#1f3864] text-white dark:border-blue-400 dark:bg-blue-500 dark:text-neutral-950' : 'border-stone-200 text-[#1f3864] hover:bg-stone-50 dark:border-white/10 dark:text-blue-300 dark:hover:bg-white/5'}`}
+    >
+      <Icon size={14} /> {label}
+    </button>
+  );
+  const select = (val, set, label, exclude) => (
+    <select value={val} onChange={(e) => set(e.target.value)} aria-label={label} className={`${fieldCls} w-full`}>
+      <option value="">{label}…</option>
+      {options.filter((r) => r.id !== exclude).map((r) => (
+        <option key={r.id} value={r.id}>
+          {r.name}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div className="mt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {pill('move', 'Transfer środków', ArrowRightLeft)}
+        {pill('topup', 'Doładuj kategorię', Plus)}
+        {msg && !mode && <span className="text-xs text-emerald-700 dark:text-emerald-400" role="status">{msg}</span>}
+      </div>
+      {mode && (
+        <form onSubmit={submit} className="mt-2 grid grid-cols-2 gap-2 rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-white/10 dark:bg-white/[0.03]" aria-label={mode === 'move' ? 'Transfer środków między kategoriami' : 'Doładowanie kategorii'}>
+          {mode === 'move' ? (
+            <>
+              {select(from, setFrom, 'Z kategorii', to)}
+              {select(to, setTo, 'Do kategorii', from)}
+            </>
+          ) : (
+            <div className="col-span-2">{select(to, setTo, 'Kategoria')}</div>
+          )}
+          <input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d,.]/g, ''))} inputMode="decimal" placeholder="Kwota" aria-label={mode === 'move' ? 'Kwota transferu' : 'Kwota doładowania'} className={`${fieldCls} col-span-2 text-base sm:col-span-1 sm:text-sm`} />
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={160}
+            placeholder={mode === 'move' ? 'Komentarz (wymagany), np. prezent dla mamy' : 'Komentarz (wymagany), np. premia, zwrot'}
+            aria-label="Komentarz do zmiany planu (wymagany)"
+            className={`${fieldCls} col-span-2 text-base sm:col-span-1 sm:text-sm`}
+          />
+          {error && <p className="col-span-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
+          <button type="submit" disabled={!ready} className="col-span-2 inline-flex h-10 items-center justify-center gap-1.5 rounded-md bg-[#1f3864] px-4 text-sm font-semibold text-white hover:bg-[#2a4a80] disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950 dark:hover:bg-blue-400">
+            <Check size={16} /> {mode === 'move' ? 'Przesuń' : 'Doładuj'}
+          </button>
+        </form>
+      )}
+    </div>
   );
 }
 
