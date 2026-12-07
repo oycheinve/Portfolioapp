@@ -215,7 +215,7 @@ export async function fetchAiJob(id) {
   const res = await fetch(`/api/news-summary?job=${encodeURIComponent(id)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   const body = await res.json().catch(() => ({}));
   // 404 – serwer nie zna zadania; inne błędy (500, 504, 429…) – chwilowe, sprawdzimy ponownie (zadanie zostaje)
-  return res.ok ? body : { status: res.status === 401 ? 'auth' : res.status === 404 ? 'unknown' : 'retry' };
+  return res.ok ? body : { status: res.status === 401 ? 'auth' : res.status === 404 ? 'unknown' : 'retry', ...(body?.reason ? { reason: body.reason } : {}) };
 }
 export async function ackAiJob(id) {
   try {

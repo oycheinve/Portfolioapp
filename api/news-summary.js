@@ -407,9 +407,13 @@ async function jobStatus(req, res, id) {
   const auth = await authorize(req);
   if (!auth.ok || !auth.userId) return send(res, 401, { error: auth.error || 'Zaloguj się' });
   const sb = jobsClient();
-  if (!sb || !JOB_ID.test(id)) return send(res, 404, { status: 'unknown' });
+  // reason – dlaczego zadanie nieznane: brak klucza service_role / tabeli ai_jobs (zadania w tle wyłączone) albo
+  // zadanie nie dotarło na serwer (not-found); aplikacja pokazuje wtedy właściwą wskazówkę
+  if (!sb) return send(res, 404, { status: 'unknown', reason: 'no-key' });
+  if (!JOB_ID.test(id)) return send(res, 404, { status: 'unknown', reason: 'not-found' });
   const { data, error } = await sb.from('ai_jobs').select('id, mode, status, http_status, result, created_at, updated_at').eq('id', id).eq('user_id', auth.userId).maybeSingle();
-  if (error || !data) return send(res, 404, { status: 'unknown' });
+  if (error) return send(res, /ai_jobs|relation|schema cache|does not exist/i.test(error.message || '') ? 404 : 503, { status: /ai_jobs|relation|schema cache|does not exist/i.test(error.message || '') ? 'unknown' : 'retry', reason: 'no-table' });
+  if (!data) return send(res, 404, { status: 'unknown', reason: 'not-found' });
   return send(res, 200, data);
 }
 
