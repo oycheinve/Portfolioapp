@@ -7,7 +7,7 @@ import { createDemoState } from './demoData.js';
 import { autoFundingCashflows, buildSnapshot, isAutoFunding, isBondRedemption, isoDay, livePriceLookup } from '../lib/engine.js';
 import { refreshAllPrices } from '../lib/prices.js';
 import { fetchAllHistory } from '../lib/history.js';
-import { rowsToMap } from '../lib/inflation.js';
+import { inflationStale, rowsToMap } from '../lib/inflation.js';
 import { pendingSavingsInterest } from '../lib/savings.js';
 import { computeLimitsForYear } from '../lib/tax.js';
 import { uid } from '../lib/format.js';
@@ -284,6 +284,32 @@ export function AppProvider({ children, cloud = null }) {
     [notify],
   );
 
+  // Zapas za harmonogram serwera (Vercel Cron bez CRON_SECRET kończy się 401 bez śladu): gdy w tabeli brakuje
+  // najnowszego opublikowanego odczytu GUS, zalogowana aplikacja raz dziennie po cichu uruchamia /api/inflation-sync
+  // (jak „Pobierz z GUS teraz”) i wczytuje dane ponownie
+  const autoSyncInflation = useCallback(async (rows) => {
+    if (!inflationStale(rows)) return;
+    const today = new Date().toLocaleDateString('sv');
+    try {
+      if (localStorage.getItem('fintrack-inflation-autosync') === today) return;
+      localStorage.setItem('fintrack-inflation-autosync', today);
+    } catch {
+      return;
+    }
+    try {
+      const { getClient } = await import('../lib/cloud.js');
+      const sb = await getClient();
+      const token = (await sb.auth.getSession()).data?.session?.access_token || '';
+      if (!token) return;
+      const res = await fetch('/api/inflation-sync', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.ok && body.written > 0) refreshInflationRef.current?.({ force: true });
+    } catch {
+      // brak chmury / sieci – spróbujemy jutro
+    }
+  }, []);
+  const refreshInflationRef = useRef(null);
+
   // Inflacja CPI (GUS) z tabeli Supabase inflation_rates przez /api/inflation – przy starcie, najwyżej co 12 godzin;
   // bez serwera / tabeli aplikacja korzysta z tabeli wbudowanej (i ręcznych korekt), bez komunikatu
   const refreshInflation = useCallback(async ({ force = false } = {}) => {
@@ -296,12 +322,14 @@ export function AppProvider({ children, cloud = null }) {
       if (!res.ok || !Array.isArray(body.rows)) throw new Error(body.error || `HTTP ${res.status}`);
       const payload = { rows: rowsToMap(body.rows), updatedAt: body.updatedAt || null, fetchedAt: new Date().toISOString(), status: 'ok', error: null };
       dispatch({ type: 'SET_INFLATION', payload });
+      if (!force) autoSyncInflation(payload.rows);
       return payload;
     } catch (e) {
       dispatch({ type: 'SET_INFLATION', payload: { status: 'offline', error: e.message, fetchedAt: new Date().toISOString() } });
       return null;
     }
   }, []);
+  refreshInflationRef.current = refreshInflation;
   useEffect(() => {
     const t = setTimeout(() => refreshInflation(), 2500);
     return () => clearTimeout(t);
