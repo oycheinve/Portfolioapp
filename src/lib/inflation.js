@@ -171,9 +171,9 @@ export function cpiIndexFn(table) {
 }
 
 // Odczyt za miesiąc M GUS publikuje ok. 15. dnia M+1 (szybki szacunek – koniec M). Najnowszy oczekiwany miesiąc:
-// od 16. dnia – poprzedni, wcześniej – dwa miesiące wstecz. Tabela starsza → dane nieaktualne (cron nie zadziałał)
+// od 15. dnia – poprzedni, wcześniej – dwa miesiące wstecz. Tabela starsza → dane nieaktualne (cron nie zadziałał)
 export function expectedLatestMonth(now = new Date()) {
-  const d = new Date(now.getFullYear(), now.getMonth() - (now.getDate() >= 16 ? 1 : 2), 1);
+  const d = new Date(now.getFullYear(), now.getMonth() - (now.getDate() >= 15 ? 1 : 2), 1);
   return monthKeyOf(d.getFullYear(), d.getMonth() + 1);
 }
 export function inflationStale(map, now = new Date()) {

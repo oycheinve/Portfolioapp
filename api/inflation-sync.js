@@ -41,18 +41,31 @@ export async function fetchGus(log) {
   return [];
 }
 
-export async function fetchEurostat(log) {
-  for (const coicop of ['coicop=CP00', 'coicop18=TOTAL']) {
-    try {
-      const [yoy, mom] = await Promise.all([getText(EUROSTAT('prc_hicp_manr', coicop)), getText(EUROSTAT('prc_hicp_mmor', coicop))]);
-      const rows = mergeRows(parseEurostat(JSON.parse(yoy), 'yoy'), parseEurostat(JSON.parse(mom), 'mom'));
-      log.push(`Eurostat HICP (${coicop}): ${rows.length} miesięcy`);
-      if (rows.length) return rows;
-    } catch (e) {
-      log.push(`Eurostat HICP (${coicop}): ${e.message}`);
-    }
-  }
-  return [];
+// Od 2026 r. Eurostat publikuje HICP w klasyfikacji COICOP 2018 (wymiar coicop18), a stara seria (coicop=CP00)
+// kończy się na 2025-12 – wcześniej brany był pierwszy niepusty wariant, więc nowsze miesiące nie docierały.
+// Teraz wszystkie warianty naraz; pierwszeństwo ma ten z najnowszym miesiącem, pozostałe uzupełniają braki.
+const EUROSTAT_VARIANTS = [
+  { label: 'coicop18=TOTAL', yoy: 'prc_hicp_manr', mom: 'prc_hicp_mmor', q: 'coicop18=TOTAL' },
+  { label: 'minr coicop18=TOTAL', yoy: 'prc_hicp_minr', mom: 'prc_hicp_mmor', q: 'coicop18=TOTAL' },
+  { label: 'coicop=CP00', yoy: 'prc_hicp_manr', mom: 'prc_hicp_mmor', q: 'coicop=CP00' },
+];
+export async function fetchEurostat(log, get = getText) {
+  const results = await Promise.all(
+    EUROSTAT_VARIANTS.map(async (v) => {
+      try {
+        const [yoy, mom] = await Promise.all([get(EUROSTAT(v.yoy, v.q)), get(EUROSTAT(v.mom, v.q)).catch(() => 'null')]);
+        const rows = mergeRows(parseEurostat(JSON.parse(yoy), 'yoy'), parseEurostat(JSON.parse(mom) || {}, 'mom')).filter((r) => r.yoy !== null);
+        const last = rows.at(-1);
+        log.push(`Eurostat HICP (${v.label}): ${rows.length} miesięcy${last ? `, do ${monthKeyOf(last.year, last.month)}` : ''}`);
+        return { rows, last: last ? monthKeyOf(last.year, last.month) : '' };
+      } catch (e) {
+        log.push(`Eurostat HICP (${v.label}): ${e.message}`);
+        return { rows: [], last: '' };
+      }
+    }),
+  );
+  const ok = results.filter((r) => r.rows.length).sort((a, b) => b.last.localeCompare(a.last));
+  return ok.length ? mergeRows(...ok.map((r) => r.rows)) : [];
 }
 
 async function authorized(req, url, key) {

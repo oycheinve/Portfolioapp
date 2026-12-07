@@ -3,6 +3,7 @@ import { CloudDownload, LineChart, RefreshCw } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { getCpiTable } from '../../lib/bonds.js';
 import { getClient } from '../../lib/cloud.js';
+import { expectedLatestMonth } from '../../lib/inflation.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Card } from '../ui.jsx';
 import { CpiCard } from '../bonds/SavingsSection.jsx';
@@ -43,7 +44,9 @@ export default function InflationCard() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.ok) throw new Error(body.error || `HTTP ${res.status}`);
       await actions.refreshInflation({ force: true });
-      actions.notify(`${body.source}: ostatni odczyt ${body.latest} (${pct(body.latestYoy)} r/r) · zapisano ${body.written} zmian`, 'success');
+      // Nadal brak oczekiwanego miesiąca – diagnoza źródeł (do którego miesiąca sięga każde)
+      const stale = body.latest < expectedLatestMonth();
+      actions.notify(`${body.source}: ostatni odczyt ${body.latest} (${pct(body.latestYoy)} r/r) · zapisano ${body.written} zmian${stale ? ` · brak odczytu za ${expectedLatestMonth()}: ${(body.log || []).join('; ')}` : ''}`, stale ? 'warn' : 'success');
     } catch (e) {
       actions.notify(`Pobieranie inflacji: ${e.message}`, 'warn');
     } finally {
@@ -87,7 +90,7 @@ export default function InflationCard() {
           </button>
         </div>
         <p className="mt-3 text-[11px] text-stone-500 dark:text-stone-400">
-          Serwer codziennie sprawdza nowe dane GUS (publikacja: szybki szacunek pod koniec miesiąca, pełne dane w połowie następnego) i zapisuje je w tabeli inflation_rates. Benchmark „Inflacja CPI” w Wykresach to indeks cen z miesięcznych odczytów m/m – porównasz z nim realną stopę zwrotu portfela. Poniżej możesz poprawić pojedyncze odczyty (zapis w Twoich ustawieniach, pierwszeństwo przed bazą).
+          Od 15. dnia każdego miesiąca serwer codziennie (do 28.) pobiera odczyt za poprzedni miesiąc z GUS – a gdy GUS go jeszcze nie ma, z Eurostatu (HICP) i zapisuje je w tabeli inflation_rates. Benchmark „Inflacja CPI” w Wykresach to indeks cen z miesięcznych odczytów m/m – porównasz z nim realną stopę zwrotu portfela. Poniżej możesz poprawić pojedyncze odczyty (zapis w Twoich ustawieniach, pierwszeństwo przed bazą).
         </p>
       </Card>
       <CpiCard />

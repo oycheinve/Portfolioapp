@@ -1,5 +1,5 @@
 {
-  "crons": [{ "path": "/api/inflation-sync", "schedule": "20 9 * * *" }],
+  "crons": [{ "path": "/api/inflation-sync", "schedule": "20 9 15-28 * *" }],
   "rewrites": [
     { "source": "/api/owner-check", "destination": "/api/owner?op=check" },
     { "source": "/api/owner-profile", "destination": "/api/owner?op=profile" }
