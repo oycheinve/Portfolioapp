@@ -251,6 +251,16 @@ export function Layout({ view, onNavigate, children }) {
       window.removeEventListener('fintrack-ai-jobs-changed', onChanged);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Krótkie pozycje (rejestr KNF) na spółkach z portfela – alert raz dziennie (src/lib/shortsClient.js), bez AI
+  useEffect(() => {
+    if (!state.instruments?.length) return undefined;
+    const t = setTimeout(() => {
+      import('../lib/shortsClient.js')
+        .then((m) => m.checkShortsAlert(state, actions.notify))
+        .catch(() => {});
+    }, 20000);
+    return () => clearTimeout(t);
+  }, [state.instruments?.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // Brak sieci (np. aplikacja na telefonie offline) – widoczny znaczek; dane działają z pamięci urządzenia
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
   useEffect(() => {

@@ -462,6 +462,13 @@ W zakładce „Zadania” w nowym tygodniu, gdy w poprzednim zostały niewykonan
 
 Endpointy: `api/push-cron.js` (przegląd subskrypcji w strefie czasowej użytkownika, zadania z `daily_tasks` / `daily_task_logs`, wiadomości przez `api/news.js` + klasyfikację podmiotu, wysyłka `web-push`, usuwanie wygasłych subskrypcji 404/410, `?dry=1` – podgląd planu), `api/push-test.js` (POST z tokenem sesji – test na urządzenia użytkownika), wspólna logika `api/_push.js`. Service worker: zdarzenia `push` (JSON `{ title, body, url, tag }` → `showNotification`), `pushsubscriptionchange`, `notificationclick` (otwiera aplikację w danym widoku). Ten sam `tag` powiadomień lokalnych i z serwera – system zastępuje je zamiast dublować. Bez konfiguracji wszystko działa w trybie lokalnym.
 
+## Krótkie pozycje – alert z rejestru KNF (bez AI)
+
+- **Źródło**: publiczny rejestr krótkich pozycji netto KNF (`rss.knf.gov.pl`, bieżące pozycje ≥ 0,5% kapitału) – `api/_lib/knf.js` (POST `rss_pub/JSON`; serwis stoi na kilku węzłach, z których część odpowiada 503 „prace serwisowe”, więc do 7 szybkich prób, każda na nowym połączeniu, łącznie do 20 s). `GET /api/shorts` zwraca rozpoznane pozycje (CDN: 1 h, odświeżanie w tle do 12 h).
+- **Dopasowanie** (`src/lib/shorts.js`): emitent z rejestru (skrót GPW, np. `KETY`, `DINOPL`, `CYFRPLSAT`) ↔ walor z portfela po tickerze, słowniku skrótów GPW (`KNF_NAMES`) albo nazwie; tylko spółki z GPW (symbole Yahoo z innym sufiksem niż `.WA` pomijane).
+- **Alert**: nowa pozycja albo wzrost o ≥ 0,1 pkt proc. – np. „⚠️ Nowa krótka pozycja na KTY: Arrowstreet Capital 0,61%”, „⚠️ Większa krótka pozycja na KTY: … 0,95% (było 0,78%)”. Web Push z `push-cron` raz dziennie od 17:00 (rodzaj `shorts`, stan w `last_sent.shortsSeen`, przy niedostępnym KNF – kolejna próba w następnym przebiegu) oraz komunikat w aplikacji raz dziennie przy otwarciu (`checkShortsAlert`). Włącznik: Powiadomienia → „Krótkie pozycje (rejestr KNF)” (domyślnie włączony), tam też bieżąca lista pozycji na Twoich spółkach.
+- **Portfel**: przy walorze plakietka „short X%” (suma ujawnionych pozycji; szczegóły w podpowiedzi). Pełne tabele (historia, insiderzy) – w myfund / na stronie KNF.
+
 ## Cash Flow Forecast i Poduszka – źródła, wpłaty IKE, wagi i limit do celu (BETA)
 
 - **Źródła:** pigułki na górze Cash Flow Forecast (Dywidendy / Obligacje skarbowe / Konto oszczędnościowe) przeliczają wykres, tabele, średnią, pokrycie budżetu i symulator wieloletni tylko dla zaznaczonych źródeł (`settings.cashflow.sources`).

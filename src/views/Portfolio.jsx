@@ -9,6 +9,8 @@ import OperationFormModal, { emptyOperation } from '../components/cash/Operation
 import { DividendsModal, InstrumentEditModal, PriceChartModal } from '../components/portfolio/RowModals.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import WeeklyReviewCard from '../components/dashboard/WeeklyReviewCard.jsx';
+import { useHeldShorts } from '../lib/shortsClient.js';
+import { shortHolder, shortPct } from '../lib/shorts.js';
 
 const PREFS_KEY = 'wealth-app-portfolio-filters';
 const VIEW_KEY = 'wealth-app-portfolio-mobile-view';
@@ -167,6 +169,7 @@ export default function PortfolioView({ onNavigate }) {
   const fundReturn = data.gainPct;
   const unitPrice = 100 * (1 + fundReturn);
   const fundUnits = unitPrice > 0 ? data.total / unitPrice : null;
+  const shorts = useHeldShorts(state); // krótkie pozycje KNF ≥ 0,5% na spółkach z portfela (plakietka przy walorze)
   const multiAccount = useMemo(() => {
     const seen = {};
     for (const r of rows) if (r.instrumentId) seen[r.instrumentId] = (seen[r.instrumentId] || 0) + 1;
@@ -371,6 +374,14 @@ export default function PortfolioView({ onNavigate }) {
                                   {isSecurity && r.sub && r.sub.toUpperCase() !== r.name.toUpperCase() ? `${r.sub} (${r.name})` : r.name}
                                   {isSecurity && multiAccount[r.instrumentId] > 1 && <span className="ml-1.5 text-[11px] text-stone-500">· {r.account?.name.split(' – ')[0]}</span>}
                                 </div>
+                                {isSecurity && shorts[r.instrumentId] && (
+                                  <span
+                                    className="-ml-1 shrink-0 rounded bg-amber-100 px-1 py-px text-[10px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                                    title={`Krótkie pozycje netto ≥ 0,5% (rejestr KNF): ${shorts[r.instrumentId].positions.map((p) => `${shortHolder(p.holder)} ${shortPct(p.pct)} (${p.date})`).join(', ')}`}
+                                  >
+                                    short {shorts[r.instrumentId].total.toLocaleString('pl-PL', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td className="border-l border-stone-200 px-1.5 py-1 dark:border-white/10">

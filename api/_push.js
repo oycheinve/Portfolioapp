@@ -10,15 +10,18 @@ import { fetchNews } from './news.js';
 import { proxyYahoo } from './yahoo.js';
 import { parseYahooChart } from '../src/lib/prices.js';
 import { quoteDayChangePct } from '../src/lib/engine.js';
-import { articlesMessage, dueKinds, monthlySummaryMessage, weeklySummaryMessage, freshArticles, localClock, quietHour, newsDigest, newsDigestMessage, normalizePrefs, previousDay, priceAlertMessage, priceAlerts, tasksReminderMessage, unfinishedDailyTasks } from '../src/lib/notifyPlan.js';
+import { NOTIFY_TITLE, articlesMessage, dueKinds, monthlySummaryMessage, weeklySummaryMessage, freshArticles, localClock, quietHour, newsDigest, newsDigestMessage, normalizePrefs, previousDay, priceAlertMessage, priceAlerts, tasksReminderMessage, unfinishedDailyTasks } from '../src/lib/notifyPlan.js';
 
 import { deadlinesMessage, dueDeadlines } from '../src/lib/deadlines.js';
 import { coachAlarms, computeCoachPill } from '../src/lib/coachAnalytics.js';
 import { weekId } from '../src/lib/weeklyTasks.js';
+import { freshShorts, matchShorts, shortsMessage } from '../src/lib/shorts.js';
+import { fetchKnfShorts } from './_lib/knf.js';
 import { loadCoachRaw } from './_lib/coach.js';
 import { OBSERVATION_DAYS, learningDue, observationDay, reportDue, warsawClock, warsawDay } from './_lib/coachPhase.js';
 
 const MAX_TOPICS = 30; // spółki z portfela (do 15) + Twoje frazy z Newsów
+const SHORTS_HOUR = 17; // rejestr KNF aktualizowany w ciągu dnia – sprawdzenie od 17:00 (do 21:59), raz dziennie
 
 export function pushConfig() {
   const cfg = {
@@ -147,6 +150,9 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
   const send = loaders.send || ((sub, msg) => sendPush(cfg, sub, msg));
   const quoteCache = new Map();
   const loadChangesFn = loaders.loadChanges || ((watch) => loadChanges(watch, now, quoteCache));
+  // Rejestr krótkich pozycji KNF – jedno pobranie na przebieg (wspólne dla wszystkich subskrypcji)
+  let shortsP = null;
+  const loadShortsFn = () => (shortsP ||= (loaders.loadShorts || fetchKnfShorts)().then((r) => r.positions));
   const { data: subs, error } = await sb.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth, prefs, watch, tz, last_sent');
   if (error) throw new Error(error.message);
   const report = [];
@@ -160,6 +166,7 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
     const kinds = dueKinds(prefs, clock, sub.last_sent || {});
     if (prefs.prices.on && (loaders.anyTime || marketWindow(now, sub.tz || 'Europe/Warsaw'))) kinds.push('prices'); // zmiany notowań – co godzinę w czasie sesji
     if (prefs.articles.on && (loaders.anyTime || !quietHour(clock.hour))) kinds.push('articles'); // nowe artykuły – co godzinę, poza nocą
+    if (prefs.shorts.on && (loaders.anyTime || (clock.hour >= SHORTS_HOUR && clock.hour < 22)) && (sub.last_sent || {}).shorts !== clock.day) kinds.push('shorts'); // rejestr KNF – raz dziennie
     // Ślad przebiegu harmonogramu (diagnostyka w aplikacji: „serwer ostatnio sprawdzał …”)
     const lastSent = { ...(sub.last_sent || {}), checked: now.toISOString() };
     if (!kinds.length) {
@@ -191,6 +198,19 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
         lastSent.articles = state;
         msg = articlesMessage(fresh);
         if (!msg) continue; // brak nowych – bez wpisu w raporcie
+      } else if (kind === 'shorts') {
+        // Krótkie pozycje ≥ 0,5% na spółkach z portfela: nowa pozycja albo wzrost o ≥ 0,1 pkt proc. (stan w last_sent.shortsSeen)
+        const held = (sub.watch || []).filter((t) => t && !String(t.id).startsWith('custom:')).map((t) => ({ key: t.id, ticker: t.label, name: t.title, symbol: t.symbol }));
+        let positions;
+        try {
+          positions = await loadShortsFn();
+        } catch (e) {
+          report.push({ sub: sub.id, user: sub.user_id, kind, error: e.message });
+          continue; // KNF niedostępny – kolejna próba w następnym przebiegu
+        }
+        const { fresh, state } = freshShorts(matchShorts(positions, held), lastSent.shortsSeen || {});
+        lastSent.shortsSeen = state;
+        msg = shortsMessage(fresh, NOTIFY_TITLE);
       } else if (kind === 'prices') {
         const { alerts, state } = priceAlerts(await loadChangesFn(sub.watch), prefs.prices.threshold, lastSent.prices, clock.day);
         msg = priceAlertMessage(alerts);

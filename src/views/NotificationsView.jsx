@@ -22,6 +22,8 @@ import {
 import { fetchNewsMany, notifyTopics } from '../lib/news.js';
 import { Card } from '../components/ui.jsx';
 import { ownerApi, useOwner } from '../lib/owner.js';
+import { useHeldShorts } from '../lib/shortsClient.js';
+import { shortHolder, shortPct } from '../lib/shorts.js';
 
 const EVENING_HOURS = Array.from({ length: 12 }, (_, i) => i + 12); // 12:00 – 23:00 (zapisana inna godzina też na liście)
 const MAX_TOPICS = 15;
@@ -49,6 +51,25 @@ function CoachInterventionsCard({ ready }) {
           label="Proaktywne interwencje Trenera AI"
           disabled={!ready}
         />
+      </div>
+    </Card>
+  );
+}
+
+// Krótkie pozycje netto ≥ 0,5% z rejestru KNF na spółkach z portfela (bez AI) – alert raz dziennie + plakietka w Portfelu
+function ShortsCard({ prefs, save, ready, state }) {
+  const held = useHeldShorts(state);
+  const list = Object.values(held);
+  return (
+    <Card title="Krótkie pozycje (rejestr KNF)" subtitle="Nowa lub większa pozycja ≥ 0,5% na spółce z portfela – raz dziennie od 17:00" icon={Activity}>
+      <div className="space-y-2 text-sm">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-stone-700 dark:text-stone-200">Alerty krótkich pozycji</span>
+          <Switch on={prefs.shorts?.on !== false} onChange={(v) => save({ shorts: { on: v } })} label="Alerty krótkich pozycji" disabled={!ready} />
+        </div>
+        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+          {list.length ? `Teraz: ${list.map((h) => `${h.label} – ${h.positions.map((p) => `${shortHolder(p.holder)} ${shortPct(p.pct)}`).join(', ')}`).join('; ')}.` : 'Brak krótkich pozycji ≥ 0,5% na spółkach z Twojego portfela.'} Np. „⚠️ Nowa krótka pozycja na KTY: Arrowstreet Capital 0,61%”. Tylko spółki z GPW; w Portfelu przy walorze plakietka „short X%”.
+        </p>
       </div>
     </Card>
   );
@@ -96,7 +117,7 @@ export default function NotificationsView() {
   }, []);
 
   const save = (patch) => {
-    const next = { ...prefs, ...patch, tasks: { ...prefs.tasks, ...(patch.tasks || {}) }, news: { ...prefs.news, ...(patch.news || {}) }, prices: { ...prefs.prices, ...(patch.prices || {}) }, articles: { ...(prefs.articles || {}), ...(patch.articles || {}) }, weekly: { ...(prefs.weekly || {}), ...(patch.weekly || {}) }, monthly: { ...(prefs.monthly || {}), ...(patch.monthly || {}) }, deadlines: { ...(prefs.deadlines || {}), ...(patch.deadlines || {}) } };
+    const next = { ...prefs, ...patch, tasks: { ...prefs.tasks, ...(patch.tasks || {}) }, news: { ...prefs.news, ...(patch.news || {}) }, prices: { ...prefs.prices, ...(patch.prices || {}) }, articles: { ...(prefs.articles || {}), ...(patch.articles || {}) }, weekly: { ...(prefs.weekly || {}), ...(patch.weekly || {}) }, monthly: { ...(prefs.monthly || {}), ...(patch.monthly || {}) }, deadlines: { ...(prefs.deadlines || {}), ...(patch.deadlines || {}) }, shorts: { ...(prefs.shorts || {}), ...(patch.shorts || {}) } };
     setPrefs(next);
     writeNotifySettings(next);
     if (pushSub && userId) syncPushSubscription(userId, next, watch).catch((e) => actions.notify(`Powiadomienia z serwera: ${e.message}`, 'warn'));
@@ -277,6 +298,8 @@ export default function NotificationsView() {
           <p className="text-[11px] text-stone-500 dark:text-stone-400">Daty z Twoich danych: koniec promocji – w ustawieniach konta oszczędnościowego; wykup – z daty zakupu i serii obligacji; limity IKE / IKZE – z wpłat w bieżącym roku.</p>
         </div>
       </Card>
+
+      <ShortsCard prefs={prefs} save={save} ready={ready} state={state} />
 
       <CoachInterventionsCard ready={ready} />
 
@@ -483,6 +506,7 @@ function PushDiagnostics({ diag, permission }) {
             <li>{prefs.news?.on ? `Podsumowanie wiadomości – ${prefs.news.slot === 'NOON' ? 'w południe' : 'rano'}, gdy jest co najmniej ${prefs.news.min || 3} newsów o Twoich spółkach` : 'Podsumowanie wiadomości – wyłączone'}</li>
             <li>{`Przegląd tygodnia – ${prefs.weekly?.on === false ? 'wyłączony' : `w niedzielę od ${SUMMARY_HOUR}:00`}; podsumowanie miesiąca – ${prefs.monthly?.on === false ? 'wyłączone' : `ostatniego dnia miesiąca od ${SUMMARY_HOUR}:00`}`}</li>
             <li>{prefs.prices?.on ? `Zmiany notowań – w czasie sesji, przy ruchu ≥ ${prefs.prices.threshold || 4}%` : 'Zmiany notowań – wyłączone'}</li>
+            <li>{prefs.shorts?.on === false ? 'Krótkie pozycje (KNF) – wyłączone' : `Krótkie pozycje (KNF) – raz dziennie od 17:00, tylko nowe lub większe${dev.lastSent?.shorts ? ` (ostatnio sprawdzone: ${dev.lastSent.shorts})` : ''}`}</li>
           </ul>
           <p className="mt-1 text-stone-500 dark:text-stone-400">Serwer wysyła tylko w tych porach i tylko gdy jest o czym przypomnieć – poza tym telefon milczy.</p>
         </div>
