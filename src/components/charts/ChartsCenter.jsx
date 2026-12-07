@@ -31,7 +31,7 @@ import Summaries from '../reports/Summaries.jsx';
 // Lista wykresów (wybór z rozwijanej listy zamiast poziomych zakładek)
 export const CHART_OPTIONS = [
   { id: 'worth', label: 'Wartość', group: 'Portfel', kind: 'series' },
-  { id: 'value', label: 'Wartość vs wkład', group: 'Portfel', kind: 'series' },
+  { id: 'value', label: 'Wartość, wkład i dywidendy', group: 'Portfel', kind: 'series' },
   { id: 'flows', label: 'Wartość z wpłatami i wypłatami', group: 'Portfel', kind: 'series' },
   { id: 'profit', label: 'Zysk w czasie', group: 'Portfel', kind: 'series' },
   { id: 'drawdown', label: 'Drawdown (obsunięcie)', group: 'Portfel', kind: 'series' },

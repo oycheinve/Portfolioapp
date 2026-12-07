@@ -189,9 +189,15 @@ export function ValueChart({ data, span, benchmarks, compareIds, prevClose = nul
 
   // 1D (sesja): bez linii wkładu (spłaszczała ruch dnia), poziom poprzedniego zamknięcia jak w notowaniach
   const session = Number.isFinite(prevClose);
+  // Ostatnie wartości przy legendzie (wartość, wkład, dywidendy/odsetki) – jak etykiety na końcu linii
+  const last = data?.at(-1) || {};
+  const val = (v) => (Number.isFinite(v) ? formatPLN(v) : null);
+  const incomeColor = seriesColor(PROFIT_COLORS.dividends, isDark);
+  const showIncome = !session && (data || []).some((p) => p.income > 0.005);
   const legend = [
-    { key: 'v', label: 'Wartość portfela', color: valueColor },
-    session ? { key: 'pc', label: `Poprz. zamkn. ${formatPLN(prevClose)}`, color: chrome.muted, dashed: true } : { key: 'c', label: 'Wkład własny netto', color: chrome.muted, dashed: true },
+    { key: 'v', label: 'Wartość portfela', color: valueColor, value: val(last.value) },
+    session ? { key: 'pc', label: `Poprz. zamkn. ${formatPLN(prevClose)}`, color: chrome.muted, dashed: true } : { key: 'c', label: 'Wkład własny netto', color: chrome.muted, dashed: true, value: val(last.contrib) },
+    ...(showIncome ? [{ key: 'inc', label: 'Dywidendy/odsetki', color: incomeColor, value: val(last.income) }] : []),
     ...benchmarks.map((id) => ({ key: id, label: benchmarkLabel(state.settings, id), color: benchmarkColor(id, isDark), dashed: id === 'CPI' || isCustomBenchmark(id) })),
   ];
   return (
@@ -216,6 +222,7 @@ export function ValueChart({ data, span, benchmarks, compareIds, prevClose = nul
             ) : (
               <Line type="monotone" dataKey="contrib" name="Wkład netto" stroke={chrome.muted} strokeDasharray="4 4" strokeWidth={2} dot={false} isAnimationActive={false} />
             )}
+            {showIncome && <Line type="monotone" dataKey="income" name="Dywidendy/odsetki" stroke={incomeColor} strokeWidth={1.5} dot={false} isAnimationActive={false} />}
             {benchmarks.map((id) => (
               <Line type="monotone"
                 key={id}

@@ -289,6 +289,7 @@ export function buildPortfolioSeries(state, { range, selection, benchmarks = [],
       date: p.date,
       value: p.value,
       contrib: p.contrib,
+      income: p.dividends + p.interest, // skumulowane dywidendy i odsetki (od początku)
       profitTotal: p.profit,
       profit: p.profit - base.profit,
       profitPrice: p.price - base.price,

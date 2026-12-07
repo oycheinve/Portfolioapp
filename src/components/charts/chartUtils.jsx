@@ -63,6 +63,7 @@ export function Legend({ items }) {
             <span className="h-0.5 w-4 rounded" style={{ background: it.color }} />
           )}
           {it.label}
+          {it.value != null && <span className="font-semibold tabular text-stone-800 dark:text-stone-100">{it.value}</span>}
         </span>
       ))}
     </div>
