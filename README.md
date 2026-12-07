@@ -193,6 +193,7 @@ Ustawienia zapisywane są w `settings.allocation` (`src/state/schema.js`), logik
 ## Skład portfela (Wykresy)
 
 - Nowy wykres „Skład portfela” (grupa Portfel): wykres kołowy z udziałem procentowym walorów – spółki i ETF-y zsumowane ze wszystkich kont, obligacje per seria, konta gotówkowe/oszczędnościowe per konto, nieruchomości (jeśli widoczne w Portfelu). Nad wykresem panel filtrów z checkboxami: grupy (spółki, ETF-y, obligacje, konta, nieruchomości) i pojedyncze pozycje, „Zaznacz / Odznacz wszystko”; udziały i suma przeliczają się dynamicznie, wybór jest zapamiętywany.
+- Przełącznik widoku **Kołowy / Słupkowy** (zapamiętany, `wealth-app-composition-view`): widok słupkowy „Udział walorów w portfelu” – poziome słupki od największego udziału, nazwa i wartość w zł (na telefonie nad słupkiem, na szerszym ekranie obok), udział w % na końcu słupka, oś 0–max co 5 / 10 p.p.; ten sam filtr aktywów.
 
 ## Pobieranie kursów z Yahoo – trasy zapasowe i diagnostyka
 
