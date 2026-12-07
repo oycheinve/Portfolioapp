@@ -12,7 +12,7 @@ export { runningTasks, subscribeTasks } from './bgTasks.js';
 const JOBS_KEY = 'fintrack-ai-jobs';
 export const PENDING_RECEIPTS_KEY = 'fintrack-pending-receipts';
 export const PENDING_RECEIPT_EVENT = 'fintrack-pending-receipt';
-const STALE_MS = 4 * 60 * 1000; // dłużej „w toku” – funkcja serwera już nie żyje (limit 60 s)
+const STALE_MS = 2 * 60 * 1000; // dłużej „w toku” – funkcja serwera już nie żyje (limit 60 s)
 const active = new Set(); // zadania, na które ta sesja aplikacji jeszcze czeka
 export const JOBS_CHANGED_EVENT = 'fintrack-ai-jobs-changed';
 
@@ -143,8 +143,11 @@ export async function resumeAiJobs(handlers = {}) {
       } else if (r.status === 'pending') {
         handlers.notify?.(`${JOB_LABEL[job.mode] || 'Zadanie AI'} – w tle nie udało się dokończyć, spróbuj ponownie`, 'warn');
         ackAiJob(job.id);
+      } else if (job.mode === 'receipt' && age < 86400000) {
+        // 'unknown': zdjęcie nie dotarło na serwer (aplikację zamknięto w trakcie wysyłania) albo brak tabeli ai_jobs
+        handlers.notify?.('🧾 Paragon nie zdążył się wysłać przed zamknięciem aplikacji – zeskanuj go ponownie', 'warn');
       }
-      // 'unknown' (brak tabeli ai_jobs / zadanie nie dotarło do serwera) – po cichu usunięte
+      // pozostałe 'unknown' – po cichu usunięte
     }
   } finally {
     resuming = false;

@@ -702,6 +702,7 @@ const TASKS_SPEC = {
 
 // ── Paragon (OCR): stały wzorzec struktury, wymuszony czysty JSON (schemat odpowiedzi) ──
 const RECEIPT_SPEC = {
+  maxTokens: 8192, // długie paragony (60+ pozycji z polami product / deposit / budget) mieściły się na styk w 4096
   system: `Odczytujesz zdjęcie polskiego paragonu fiskalnego (albo faktury uproszczonej) i zwracasz wyłącznie dane w zadanym formacie JSON.
 Struktura paragonu: nagłówek (nazwa sklepu / sieci, adres, NIP), lista pozycji (nazwa towaru, ilość × cena jednostkowa, wartość pozycji, litera stawki PTU), rabaty (wiersze „Rabat”, „Upust”, ujemne kwoty – odejmij je od pozycji, której dotyczą), podsumowanie (SUMA PLN / Razem), forma płatności, data i godzina sprzedaży (zwykle przy numerze paragonu).
 Zasady:
@@ -758,6 +759,7 @@ function receiptSpec(budget) {
   if (!budget.length) return RECEIPT_SPEC;
   const item = RECEIPT_SPEC.schema.properties.items.items;
   return {
+    maxTokens: RECEIPT_SPEC.maxTokens,
     system: `${RECEIPT_SPEC.system}
 - budget: dla każdej pozycji jedna kategoria budżetu użytkownika z podanej listy, najlepiej pasująca do rodzaju wydatku (np. żywność → kategoria jedzeniowa; pasta do zębów, szampon, płyn do naczyń → kosmetyki / chemia). Nigdy nie wymyślaj nowych kategorii ani podgrup.`,
     schema: {
@@ -790,6 +792,7 @@ export function ownerReceiptSpec(base, list) {
   const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
   const byNorm = new Map(names.map((n) => [norm(n), n]));
   return {
+    maxTokens: base.maxTokens,
     system: `${base.system}
 - shortNote: krótka notatka do paragonu (do 60 znaków): sklep + ogólny opis zakupów, np. „Biedronka – zakupy spożywcze na tydzień”, „Rossmann – kosmetyki”, „Apteka – leki”.
 - isImpulse (dla KAŻDEJ pozycji osobno): true wyłącznie dla tej konkretnej pozycji, jeśli to słodycze, słone przekąski (chipsy), lody, słodkie lub energetyczne napoje, dania gotowe albo jedzenie z dostawy / na wynos – zwłaszcza gdy nie ma jej na liście zakupów; zwykłe produkty spożywcze, chemia, leki, kosmetyki → false. Nigdy nie oznaczaj całego paragonu – tylko konkretne pozycje.
@@ -1019,18 +1022,22 @@ async function handle(req, res, ctx) {
       if (cache.has(rkey)) return send(res, 200, { ...cache.get(rkey), cached: true });
       const intro = `Dozwolone kategorie sklepowe: ${SHOPPING_CATEGORIES.join('; ')}.${budget.length ? `\nKategorie budżetu użytkownika (pole „budget” – wyłącznie jedna z nich, dokładnie tak zapisana): ${budget.map((b) => `„${b}”`).join('; ')}.` : ''}${owner ? `\n<lista_zakupow>\n${shoppingList.length ? shoppingList.map((n) => `- ${n}`).join('\n') : '(pusta)'}\n</lista_zakupow>` : ''}${listHints.length ? `\n<poprawki_dopasowan>\n${listHints.map((n) => `- ${n}`).join('\n')}\n</poprawki_dopasowan>` : ''} Odczytaj paragon ze zdjęcia.`;
       const spec = owner ? ownerReceiptSpec(receiptSpec(budget), shoppingList) : receiptSpec(budget);
+      const started = Date.now();
       let r = await summarize([{ text: intro }, { inlineData: { mimeType: mime, data: image } }], spec);
       // Suma się nie zgadza (pozycje + kaucja ≠ zapłacone) – jedno ponowne przejrzenie: dwie sumy (bez / z kaucją),
       // wiersze kaucji i ceny; zostaje odczyt z mniejszą rozbieżnością
       const gap = (rc) => (rc.total > 0 ? Math.abs(rc.items.reduce((acc, it) => acc + it.price + (it.aiDeposit || 0), 0) - rc.total) : 0);
-      if (gap(r.receipt) >= 0.02 && r.receipt.items.length) {
+      // Tylko gdy zostało dość czasu: funkcja ma limit 60 s – przekroczenie ubija ją bez odpowiedzi i bez zapisu wyniku
+      // zadania w tle (aplikacja czekała wtedy minutami na paragon, którego nie było)
+      const left = 52000 - (Date.now() - started);
+      if (gap(r.receipt) >= 0.02 && r.receipt.items.length && left >= 15000) {
         const first = r.receipt;
         const itemsSum = Math.round(first.items.reduce((acc, it) => acc + it.price, 0) * 100) / 100;
         const deps = Math.round(first.items.reduce((acc, it) => acc + (it.aiDeposit || 0), 0) * 100) / 100;
         const prev = JSON.stringify({ total: first.total, depositTotal: first.depositTotal ?? 0, items: first.items.map((it) => ({ name: it.name, price: it.price, deposit: it.aiDeposit || 0 })) }).replace(/[<>]/g, ' ').slice(0, 12000);
         const recheck = `${intro}\n<poprzedni_odczyt>\n${prev}\n</poprzedni_odczyt>\nSuma pozycji ${itemsSum} zł + kaucje ${deps} zł = ${Math.round((itemsSum + deps) * 100) / 100} zł, a total = ${first.total} zł – nie zgadza się. Przejrzyj paragon jeszcze raz: czy są dwie sumy (bez kaucji i z kaucją – total ma być Z kaucją), które napoje mają wiersze kaucji (deposit przy właściwych pozycjach, depositTotal = suma kaucji), czy nie pominięto lub nie zdublowano pozycji i rabatów. Zwróć pełny poprawiony odczyt.`;
         try {
-          const r2 = await summarize([{ text: recheck }, { inlineData: { mimeType: mime, data: image } }], spec);
+          const r2 = await summarize([{ text: recheck }, { inlineData: { mimeType: mime, data: image } }], { ...spec, budgetMs: left - 3000, perTryMs: left - 4000 });
           if (r2.receipt.items.length && gap(r2.receipt) < gap(first)) r = r2;
         } catch {
           // ponowne sprawdzenie nieudane – pierwszy odczyt (aplikacja pokaże różnicę do poprawy)
