@@ -6,6 +6,49 @@ import { createPriceResolver } from '../../lib/history.js';
 import { chartChrome, seriesColor } from '../../lib/colors.js';
 import { formatDate, formatPLN, formatPercent } from '../../lib/format.js';
 import { Button, Field, Input, Modal, Segmented, Select } from '../ui.jsx';
+import { KNF_REGISTER_URL, shortHolder, shortPct } from '../../lib/shorts.js';
+
+// Krótkie pozycje netto ≥ 0,5% z rejestru KNF na spółce z portfela (dane: src/lib/shortsClient.js, bez AI)
+export function ShortsModal({ row, info, onClose }) {
+  const list = info?.positions || [];
+  return (
+    <Modal open={!!row} onClose={onClose} title={`Krótkie pozycje: ${row?.name || ''}`}>
+      {row && (
+        <div className="space-y-3 text-sm">
+          {list.length ? (
+            <>
+              <div className="flex items-baseline justify-between">
+                <span className="text-stone-600 dark:text-stone-300">Suma ujawnionych pozycji</span>
+                <span className="text-base font-semibold text-red-600 dark:text-red-400">{shortPct(info.total)}</span>
+              </div>
+              <ul className="divide-y divide-stone-100 dark:divide-white/5">
+                {list.map((p) => (
+                  <li key={p.holder} className="flex items-center justify-between gap-3 py-1.5">
+                    <span className="min-w-0">
+                      <span className="block truncate text-stone-800 dark:text-stone-100" title={p.holder}>
+                        {shortHolder(p.holder)}
+                      </span>
+                      <span className="text-[11px] text-stone-500">pozycja z {formatDate(p.date)}</span>
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums">{shortPct(p.pct)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="text-stone-600 dark:text-stone-300">Brak krótkich pozycji ≥ 0,5% w rejestrze KNF.</p>
+          )}
+          <p className="text-[11px] text-stone-500 dark:text-stone-400">
+            Rejestr KNF pokazuje pozycje netto od 0,5% kapitału (mniejsze nie są publikowane). Nowa lub większa pozycja – alert w Powiadomieniach.{' '}
+            <a href={KNF_REGISTER_URL} target="_blank" rel="noreferrer" className="text-blue-700 underline dark:text-blue-300">
+              Rejestr KNF
+            </a>
+          </p>
+        </div>
+      )}
+    </Modal>
+  );
+}
 
 // Dywidendy waloru na danym koncie: suma wszystkich otrzymanych (all-time), stopa od kosztu zakupu (koszt pozycji
 // w portfelu – nie bieżący kurs) i lista wypłat (brutto, podatek, netto). Bez prognoz.

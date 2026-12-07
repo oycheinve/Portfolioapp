@@ -68,7 +68,7 @@ function ShortsCard({ prefs, save, ready, state }) {
           <Switch on={prefs.shorts?.on !== false} onChange={(v) => save({ shorts: { on: v } })} label="Alerty krótkich pozycji" disabled={!ready} />
         </div>
         <p className="text-[11px] text-stone-500 dark:text-stone-400">
-          {list.length ? `Teraz: ${list.map((h) => `${h.label} – ${h.positions.map((p) => `${shortHolder(p.holder)} ${shortPct(p.pct)}`).join(', ')}`).join('; ')}.` : 'Brak krótkich pozycji ≥ 0,5% na spółkach z Twojego portfela.'} Np. „⚠️ Nowa krótka pozycja na KTY: Arrowstreet Capital 0,61%”. Tylko spółki z GPW; w Portfelu przy walorze plakietka „short X%”.
+          {list.length ? `Teraz: ${list.map((h) => `${h.label} – ${h.positions.map((p) => `${shortHolder(p.holder)} ${shortPct(p.pct)}`).join(', ')}`).join('; ')}.` : 'Brak krótkich pozycji ≥ 0,5% na spółkach z Twojego portfela.'} Np. „⚠️ Nowa krótka pozycja na KTY: Arrowstreet Capital 0,61%”. Tylko spółki z GPW; w Portfelu przy walorze ikona krótkich pozycji (czerwona kropka, gdy jest short).
         </p>
       </div>
     </Card>

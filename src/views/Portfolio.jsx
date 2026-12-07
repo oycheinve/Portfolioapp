@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronUp, CircleDollarSign, Coins, History, Info, LineChart, MinusSquare, Pencil, PlusSquare, ShoppingBasket, SlidersHorizontal, Table2 } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronUp, CircleDollarSign, Coins, History, Info, LineChart, MinusSquare, Pencil, PlusSquare, ShoppingBasket, SlidersHorizontal, Table2, TrendingDown } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { PORTFOLIO_CATEGORIES, buildPortfolioRows, groupRows } from '../lib/portfolioTable.js';
 import { ACCOUNT_TYPES } from '../lib/constants.js';
 import { formatDate, formatMoney, formatNumber, formatPLN, formatPercent, signClass } from '../lib/format.js';
 import { Card, Dropdown, EmptyState, Modal, Segmented } from '../components/ui.jsx';
 import OperationFormModal, { emptyOperation } from '../components/cash/OperationFormModal.jsx';
-import { DividendsModal, InstrumentEditModal, PriceChartModal } from '../components/portfolio/RowModals.jsx';
+import { DividendsModal, InstrumentEditModal, PriceChartModal, ShortsModal } from '../components/portfolio/RowModals.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import WeeklyReviewCard from '../components/dashboard/WeeklyReviewCard.jsx';
 import { useHeldShorts } from '../lib/shortsClient.js';
-import { shortHolder, shortPct } from '../lib/shorts.js';
+import { shortPct } from '../lib/shorts.js';
 
 const PREFS_KEY = 'wealth-app-portfolio-filters';
 const VIEW_KEY = 'wealth-app-portfolio-mobile-view';
@@ -153,6 +153,7 @@ export default function PortfolioView({ onNavigate }) {
     }
   };
   const [divFor, setDivFor] = useState(null);
+  const [shortsFor, setShortsFor] = useState(null);
   const [chartFor, setChartFor] = useState(null);
   const [editInst, setEditInst] = useState(null);
 
@@ -169,7 +170,16 @@ export default function PortfolioView({ onNavigate }) {
   const fundReturn = data.gainPct;
   const unitPrice = 100 * (1 + fundReturn);
   const fundUnits = unitPrice > 0 ? data.total / unitPrice : null;
-  const shorts = useHeldShorts(state); // krótkie pozycje KNF ≥ 0,5% na spółkach z portfela (plakietka przy walorze)
+  const shorts = useHeldShorts(state); // krótkie pozycje KNF ≥ 0,5% na spółkach z portfela (ikona z czerwoną kropką)
+  // Rejestr KNF obejmuje tylko akcje z GPW – ikona przy spółkach notowanych w Warszawie
+  const gpwStock = useMemo(() => {
+    const out = {};
+    for (const i of state.instruments || []) {
+      const sym = String(i.yahooSymbol || '').toUpperCase();
+      if (i.kind !== 'ETF' && !/^ETF/i.test(i.ticker || '') && (sym ? sym.endsWith('.WA') : String(i.currency || 'PLN') === 'PLN')) out[i.id] = true;
+    }
+    return out;
+  }, [state.instruments]);
   const multiAccount = useMemo(() => {
     const seen = {};
     for (const r of rows) if (r.instrumentId) seen[r.instrumentId] = (seen[r.instrumentId] || 0) + 1;
@@ -374,14 +384,6 @@ export default function PortfolioView({ onNavigate }) {
                                   {isSecurity && r.sub && r.sub.toUpperCase() !== r.name.toUpperCase() ? `${r.sub} (${r.name})` : r.name}
                                   {isSecurity && multiAccount[r.instrumentId] > 1 && <span className="ml-1.5 text-[11px] text-stone-500">· {r.account?.name.split(' – ')[0]}</span>}
                                 </div>
-                                {isSecurity && shorts[r.instrumentId] && (
-                                  <span
-                                    className="-ml-1 shrink-0 rounded bg-amber-100 px-1 py-px text-[10px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
-                                    title={`Krótkie pozycje netto ≥ 0,5% (rejestr KNF): ${shorts[r.instrumentId].positions.map((p) => `${shortHolder(p.holder)} ${shortPct(p.pct)} (${p.date})`).join(', ')}`}
-                                  >
-                                    short {shorts[r.instrumentId].total.toLocaleString('pl-PL', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%
-                                  </span>
-                                )}
                               </div>
                             </td>
                             <td className="border-l border-stone-200 px-1.5 py-1 dark:border-white/10">
@@ -391,6 +393,8 @@ export default function PortfolioView({ onNavigate }) {
                                 onSell={isSecurity ? () => trade(r, 'SELL') : null}
                                 onHistory={r.ops?.length ? () => setOpsFor(r) : null}
                                 onDividends={isSecurity ? () => setDivFor(r) : null}
+                                onShorts={isSecurity && gpwStock[r.instrumentId] ? () => setShortsFor(r) : null}
+                                shorts={shorts[r.instrumentId]}
                                 onChart={isSecurity ? () => setChartFor(r) : null}
                                 onEdit={isSecurity ? () => setEditInst(r.instrumentId) : r.account && onNavigate ? () => onNavigate('settings/accounts') : null}
                               />
@@ -543,6 +547,7 @@ export default function PortfolioView({ onNavigate }) {
 
       <OperationFormModal form={opForm} setForm={setOpForm} onSave={saveOperation} />
       <DividendsModal row={divFor} onClose={() => setDivFor(null)} />
+      <ShortsModal row={shortsFor} info={shortsFor ? shorts[shortsFor.instrumentId] : null} onClose={() => setShortsFor(null)} />
       <PriceChartModal row={chartFor} onClose={() => setChartFor(null)} />
       <InstrumentEditModal key={editInst || 'none'} instrumentId={editInst} onClose={() => setEditInst(null)} />
     </div>
@@ -555,7 +560,7 @@ function Slot({ show, children }) {
 }
 
 // Pasek ikon operacji przy walorze (jak we wzorcu): kup, sprzedaj, historia, dywidendy, notowania, edycja + wskaźnik przewalutowania
-function RowActions({ row, onBuy, onSell, onHistory, onDividends, onChart, onEdit }) {
+function RowActions({ row, onBuy, onSell, onHistory, onDividends, onShorts, shorts, onChart, onEdit }) {
   const ops = row.ops || [];
   const hasIncome = ops.some((o) => /Dywidenda|Kupon|Odsetki/.test(o.type));
   const fx = (row.fxFees || 0) > 0;
@@ -581,6 +586,12 @@ function RowActions({ row, onBuy, onSell, onHistory, onDividends, onChart, onEdi
         <button type="button" className={btn} onClick={onDividends} title={hasIncome ? 'Dywidendy – otrzymane i stopa od kosztu' : 'Dywidendy (brak wypłat)'} aria-label={`Dywidendy ${row.name}`}>
           <Coins size={15} className={hasIncome ? '' : 'opacity-40'} />
           {hasIncome && <span className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-red-600" />}
+        </button>
+      </Slot>
+      <Slot show={!!onShorts}>
+        <button type="button" className={btn} onClick={onShorts} title={shorts ? `Krótkie pozycje (KNF): ${shortPct(shorts.total)}` : 'Krótkie pozycje (KNF) – brak'} aria-label={`Krótkie pozycje ${row.name}`}>
+          <TrendingDown size={15} className={shorts ? '' : 'opacity-40'} />
+          {shorts && <span className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-red-600" />}
         </button>
       </Slot>
       <Slot show={!!onChart}>
