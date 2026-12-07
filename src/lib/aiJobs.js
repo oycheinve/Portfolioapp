@@ -15,6 +15,28 @@ export const PENDING_RECEIPT_EVENT = 'fintrack-pending-receipt';
 const STALE_MS = 2 * 60 * 1000; // dłużej „w toku” – funkcja serwera już nie żyje (limit 60 s)
 const active = new Set(); // zadania, na które ta sesja aplikacji jeszcze czeka
 export const JOBS_CHANGED_EVENT = 'fintrack-ai-jobs-changed';
+// Zdjęcie paragonu w drodze (skompresowane, zwykle 100–300 kB) – do czasu odpowiedzi; gdy aplikację zamknięto, zanim
+// dotarło na serwer (albo serwer nie dokończył), przy następnym otwarciu odczyt ponawiany jest automatycznie (raz)
+const UPLOADS_KEY = 'fintrack-receipt-uploads';
+const readUploads = () => {
+  const v = read(UPLOADS_KEY, {});
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+};
+function saveUpload(id, data) {
+  const all = readUploads();
+  const keep = Object.fromEntries(Object.entries(all).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 2)); // najwyżej 3 zdjęcia
+  try {
+    localStorage.setItem(UPLOADS_KEY, JSON.stringify({ ...keep, [id]: { ...data, at: Date.now() } }));
+  } catch {
+    // brak miejsca – bez automatycznego ponowienia
+  }
+}
+function dropUpload(id) {
+  const all = readUploads();
+  if (!(id in all)) return;
+  delete all[id];
+  write(UPLOADS_KEY, all);
+}
 
 
 const read = (k, d) => {
@@ -77,17 +99,21 @@ function enqueueReceipt(receipt, hash) {
 // Odczyt paragonu przez AI niezależny od ekranu: wynik trafia do kolejki paragonów (Budżet otwiera weryfikację od razu
 // albo przy następnym wejściu), więc zmiana zakładki nic nie przerywa; zamknięcie aplikacji – zadanie ai_jobs na serwerze.
 // Zwraca { viewed } – czy skaner był otwarty w chwili odczytu. Błąd – wyjątek.
-export async function scanReceiptInBackground({ base64, mime, hash, budget, extras }) {
+export async function scanReceiptInBackground({ base64, mime, hash, budget, extras, retry = false }) {
   const done = trackTask('receipt', 'Odczyt paragonu');
-  const jobId = beginJob('receipt', { hash });
+  const jobId = beginJob('receipt', { hash, ...(retry ? { retry: true } : {}) });
+  if (!retry) saveUpload(jobId, { base64, mime, hash, budget, extras });
   try {
     const { receipt } = await requestReceipt(base64, mime, budget, jobId, extras);
     endJob(jobId);
+    dropUpload(jobId);
     if (!receipt?.items?.length) throw new Error('Nie rozpoznano pozycji – zrób wyraźniejsze zdjęcie całego paragonu');
     enqueueReceipt(receipt, hash);
     return { viewed: receiptViewers > 0, receipt };
   } catch (e) {
-    if (active.has(jobId)) endJob(jobId, { keep: isNetworkDrop(e) });
+    const drop = isNetworkDrop(e);
+    if (active.has(jobId)) endJob(jobId, { keep: drop });
+    if (!drop) dropUpload(jobId);
     throw e;
   } finally {
     done();
@@ -124,8 +150,22 @@ export async function resumeAiJobs(handlers = {}) {
         continue; // brak sieci – spróbujemy przy następnym otwarciu
       }
       if (r.status === 'pending' && age < STALE_MS) continue; // serwer jeszcze pracuje
-      if (r.status === 'auth' || (r.status === 'unknown' && age < 30000)) continue;
+      if (r.status === 'auth' || r.status === 'retry' || (r.status === 'unknown' && age < 30000)) continue;
       write(JOBS_KEY, readJobs().filter((j) => j.id !== job.id));
+      const upload = readUploads()[job.id];
+      dropUpload(job.id);
+      // Zdjęcie nie dotarło na serwer albo serwer nie dokończył – ponowny odczyt z zapisanego zdjęcia (raz)
+      if (job.mode === 'receipt' && upload?.base64 && !job.meta?.retry && (r.status === 'unknown' || r.status === 'pending') && age < 86400000) {
+        if (r.status === 'pending') ackAiJob(job.id);
+        handlers.notify?.('🧾 Paragon wysłany przed zamknięciem aplikacji – ponawiam odczyt…', 'info');
+        scanReceiptInBackground({ ...upload, retry: true })
+          .then(({ receipt }) => {
+            handlers.notify?.(`🧾 Paragon${receipt.shop ? ` ${receipt.shop}` : ''} odczytany – sprawdź i zatwierdź w Budżecie`, 'success');
+            handlers.openBudget?.();
+          })
+          .catch((e) => handlers.notify?.(`Odczyt paragonu: ${e?.message || 'nie udało się'} – zeskanuj go ponownie`, 'warn'));
+        continue;
+      }
       if (r.result && (r.status === 'done' || r.status === 'error')) recordAiUsage(job.mode, r.result, r.status === 'done'); // zużycie AI zadania dokończonego w tle
       if (r.status === 'done' && r.result) {
         if (job.mode === 'receipt' && r.result.receipt?.items?.length) {

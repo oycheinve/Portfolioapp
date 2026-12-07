@@ -195,10 +195,12 @@ export const requestWeeklyReview = (data, { background = false } = {}) => callAi
 // Wspólne wywołanie trybów pomocniczych (paragon, podsumowanie budżetu): kolejka, cicha ponowna próba przy przeciążeniu
 async function callAi(payload) {
   const token = await sessionToken();
-  let { res, body } = await slot(() => post(payload, token));
+  // Paragon (akcja użytkownika) bez kolejki – czekając za zadaniami w tle, mógł nie wyjść przed zamknięciem aplikacji
+  const run = payload.mode === 'receipt' ? (fn) => fn() : slot;
+  let { res, body } = await run(() => post(payload, token));
   if (busyAnswer(res, body)) {
     await new Promise((r) => setTimeout(r, 3000));
-    ({ res, body } = await slot(() => post(payload, token)));
+    ({ res, body } = await run(() => post(payload, token)));
   }
   if (payload.mode !== 'job-ack') recordAiUsage(payload.mode, body, res.ok); // licznik zużycia AI (Ustawienia)
   if (!res.ok) throw new Error(body.error || (res.status === 404 ? 'AI dostępne po wdrożeniu na serwerze (Vercel)' : `HTTP ${res.status}`));
@@ -212,7 +214,8 @@ export async function fetchAiJob(id) {
   const token = await sessionToken();
   const res = await fetch(`/api/news-summary?job=${encodeURIComponent(id)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   const body = await res.json().catch(() => ({}));
-  return res.ok ? body : { status: res.status === 401 ? 'auth' : 'unknown' };
+  // 404 – serwer nie zna zadania; inne błędy (500, 504, 429…) – chwilowe, sprawdzimy ponownie (zadanie zostaje)
+  return res.ok ? body : { status: res.status === 401 ? 'auth' : res.status === 404 ? 'unknown' : 'retry' };
 }
 export async function ackAiJob(id) {
   try {
