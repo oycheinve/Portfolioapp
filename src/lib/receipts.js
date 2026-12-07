@@ -129,15 +129,34 @@ export function applyMemory(receipt, mem = readCats()) {
 // soki / mleko w kartonie). Wiersze „KAUCJA” z paragonu są pomijane – zamiast nich kaucja trafia do napoju
 // (bez podwójnego liczenia); it.deposit = doliczona kwota (podgląd i pamięć cen bez kaucji).
 export const DEPOSIT = 0.5;
-const NOT_DEPOSIT = /kaw|herbat|kakao|syrop|w proszku|rozpuszcz|karton|tetra|saszet|kapsuł|kapsul|instant/i;
+// Bez kaucji także olej / oliwa, mleko i napoje mleczne oraz szkło (słoiki, butelki szklane) – w miarę możliwości
+const NOT_DEPOSIT = /kaw|herbat|kakao|syrop|w proszku|rozpuszcz|karton|tetra|saszet|kapsuł|kapsul|instant|olej|oliw|mlek|mlecz|kefir|maślank|maslank|jogurt|szkl|szkło|szklo|słoik|sloik/i;
 export const isDepositName = (name) => /kaucj|opak(\.|owanie)? zwrotn/i.test(String(name || ''));
 export const isDepositDrink = (it) => it?.category === 'Napoje' && !NOT_DEPOSIT.test(String(it.name || '')) && !isDepositName(it.name);
 export const depositUnits = (q) => {
   const n = Number(q);
   return n >= 1 && Number.isInteger(n) ? Math.min(n, 99) : 1;
 };
+// Odczyt AI z kaucją (depositRead): kaucja z paragonu przy pozycjach (aiDeposit); kaucja bez przypisania (depositTotal
+// większe niż suma przy pozycjach) – po 0,50 zł do napojów bez kaucji. Starsze odczyty – reguła napojów jak dotąd.
 export function applyDeposits(receipt, on = true) {
   if (!on || !receipt?.items?.length) return receipt;
+  if (receipt.depositRead) {
+    const round = (v) => Math.round(v * 100) / 100;
+    let left = round((Number(receipt.depositTotal) || 0) - receipt.items.reduce((acc, it) => acc + (Number(it.aiDeposit) || 0), 0));
+    const items = receipt.items
+      .filter((it) => !isDepositName(it.name))
+      .map((it) => {
+        if (it.deposit) return it;
+        let dep = Number(it.aiDeposit) || 0;
+        if (!dep && left >= DEPOSIT - 0.001 && isDepositDrink(it)) {
+          dep = round(Math.min(left, DEPOSIT * depositUnits(it.quantity)));
+          left = round(left - dep);
+        }
+        return dep > 0 ? { ...it, price: round((Number(it.price) || 0) + dep), deposit: dep } : it;
+      });
+    return { ...receipt, items };
+  }
   const items = receipt.items
     .filter((it) => !isDepositName(it.name))
     .map((it) => {
