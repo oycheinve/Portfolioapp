@@ -302,7 +302,17 @@ function MonthlyBudget() {
   };
   // Korekta kwoty wydanej kategorii (edycja zapisanego paragonu z tego miesiąca)
   const [receiptsVer, setReceiptsVer] = useState(0);
-  const adjustSpent = (rowId, delta) => setData((d) => ({ ...d, [month]: (d[month] || []).map((r) => (r.id === rowId ? { ...r, spent: Math.max(0, Math.round((toNum(r.spent) + delta) * 100) / 100) } : r)) }));
+  // Zmiana zapisywana też w dzienniku jako „Korekta paragonu” (data paragonu) – wykresy wydatków liczą z dziennika,
+  // więc bez tego po edycji paragonu pokazywały starą kwotę; korektę można cofnąć w „Ostatnich wpisach”
+  const adjustSpent = (rowId, delta, info = {}) => {
+    setData((d) => ({ ...d, [month]: (d[month] || []).map((r) => (r.id === rowId ? { ...r, spent: Math.max(0, Math.round((toNum(r.spent) + delta) * 100) / 100) } : r)) }));
+    const row = rows.find((r) => r.id === rowId);
+    if (!row) return;
+    const day = String(info.date || '');
+    const at = day.slice(0, 7) === month ? new Date(`${day}T12:00:00`).toISOString() : new Date().toISOString();
+    const shop = String(info.shop || '').trim();
+    setEntries((list) => [{ id: newRowId(), rowId, name: row.name, amount: Math.round(delta * 100) / 100, note: `Korekta paragonu${shop ? `: ${shop}` : ''}`.slice(0, 80), at, correction: true }, ...list].slice(0, LOG_LIMIT));
+  };
   // Cofnięcie wpisu: kwota odjęta z „Kwoty Wydanej” kategorii (nie poniżej zera), wpis usunięty z dziennika
   const undoPurchase = (entryId) => {
     const entry = entries.find((e) => e.id === entryId);

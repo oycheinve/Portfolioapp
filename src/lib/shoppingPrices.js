@@ -115,7 +115,7 @@ function logPurchases(log = readBudgetLog()) {
   for (const list of Object.values(log || {})) {
     for (const e of Array.isArray(list) ? list : []) {
       const note = String(e?.note || '').trim();
-      if (!note || note.length > 60 || /^paragon\b/i.test(note) || e.deposit || !(Number(e.amount) > 0)) continue;
+      if (!note || note.length > 60 || /^(paragon|korekta paragonu)\b/i.test(note) || e.deposit || e.correction || !(Number(e.amount) > 0)) continue;
       const id = `log:${e.at || ''}|${noteKey(note)}`;
       const g = by.get(id) || { id, note, amount: 0, date: String(e.at || '').slice(0, 10) };
       g.amount += Number(e.amount);

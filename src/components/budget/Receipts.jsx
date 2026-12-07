@@ -837,7 +837,7 @@ export function ReceiptsHistory({ rows, onAdjust, month }) {
               const after = Object.fromEntries(receiptParts(r).map((p) => [p.id, p.amount]));
               for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
                 const delta = Math.round(((after[id] || 0) - (before[id] || 0)) * 100) / 100;
-                if (delta && rows.some((row) => row.id === id)) onAdjust?.(id, delta);
+                if (delta && rows.some((row) => row.id === id)) onAdjust?.(id, delta, { shop: r.shop || old.shop, date: old.date });
               }
             }
             const next = all.map((x) => (x.id === edit.id ? { ...x, shop: r.shop, date: r.date, items: r.items.map(toStored(rows)), total: t.share, fullTotal: t.sum, halved: t.halved, rowId: receiptParts(r)[0]?.id || x.rowId } : x));

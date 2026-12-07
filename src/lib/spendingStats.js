@@ -25,25 +25,28 @@ export const isWeekendDay = (date) => dow(date) >= 4; // Pt–Nd (spotkania / wy
 // a w podziale „Jedzenia” – grupę „Słodycze i napoje” (kaucja doliczana jest do napojów z paragonów)
 export const isDepositRefund = (e) => Number(e?.amount) < 0 && (e.deposit === true || /^zwrot kaucji/i.test(String(e.note || '').trim()));
 
+// Korekta (kwota ujemna bez „Zwrotu kaucji”, np. „Korekta paragonu” po edycji zapisanego paragonu) – pomniejsza
+// wydatki tak jak w tabeli Budżetu; bez zachcianek i statystyki listy
 // ── Zdarzenia z dziennika Budżetu (wszystkie miesiące) dla wybranych kategorii ──
 // match(entry) → true dla wpisów kategorii (np. po nazwie – id wierszy zmieniają się między miesiącami)
 export function logEvents(log, match) {
   const out = [];
   for (const list of Object.values(log || {})) {
     for (const e of Array.isArray(list) ? list : []) {
-      if (!e || !e.at || !(Number(e.amount) > 0 || isDepositRefund(e)) || !match(e)) continue;
+      if (!e || !e.at || !Number(e.amount) || !match(e)) continue;
       const amount = r2(e.amount);
-      const deposit = amount < 0;
+      const deposit = isDepositRefund(e);
+      const minus = amount < 0;
       out.push({
-        ...(deposit ? { deposit: true } : {}),
+        ...(deposit ? { deposit: true } : minus ? { correction: true } : {}),
         date: localDate(e.at),
         amount,
-        impulse: deposit ? 0 : r2(e.impulseAmount ?? (e.impulse ? amount : 0)),
-        list: e.listAmount !== undefined ? r2(e.listAmount) : null,
-        offList: e.offListAmount !== undefined ? r2(e.offListAmount) : null,
+        impulse: minus ? 0 : r2(e.impulseAmount ?? (e.impulse ? amount : 0)),
+        list: !minus && e.listAmount !== undefined ? r2(e.listAmount) : null,
+        offList: !minus && e.offListAmount !== undefined ? r2(e.offListAmount) : null,
         note: String(e.note || ''),
         impulseNote: String(e.impulseNote || ''),
-        receipt: /^Paragon/i.test(String(e.note || '')),
+        receipt: /^(Paragon|Korekta paragonu)/i.test(String(e.note || '')), // podział „Jedzenia” bierze paragony wprost (już po edycji)
       });
     }
   }
@@ -59,7 +62,9 @@ export function expenseEvents(rows) {
 }
 
 // ── Burn-up: narastające wydatki dzień po dniu vs linia planu + projekcja (spendingPace) ──
-export function burnup(events, month, planned, pace = null, now = new Date()) {
+// target – kwota wydana z tabeli Budżetu: gdy dziennik się z nią nie zgadza (ręczna zmiana „Wydano” w Edytuj, edycje
+// paragonów sprzed zapisu korekt w dzienniku), linia „Wydane” jest proporcjonalnie dopasowana do tabeli
+export function burnup(events, month, planned, pace = null, now = new Date(), target = null) {
   const n = daysIn(month);
   const byDay = new Array(n + 1).fill(0);
   for (const e of events) if (e.date.slice(0, 7) === month) byDay[Number(e.date.slice(8))] += e.amount;
@@ -72,6 +77,12 @@ export function burnup(events, month, planned, pace = null, now = new Date()) {
     const row = { day: d, ideal: r2((planned * d) / n) };
     if (d <= lastDay) row.actual = r2(sum);
     rows.push(row);
+  }
+  const last = rows[lastDay - 1];
+  if (last && Number.isFinite(target) && Math.abs(target - last.actual) >= 0.01) {
+    const end = last.actual;
+    for (let d = 1; d <= lastDay; d += 1) rows[d - 1].actual = r2(end > 0 ? (rows[d - 1].actual * target) / end : d === lastDay ? target : rows[d - 1].actual);
+    rows.adjusted = r2(target - end);
   }
   // Projekcja: od dzisiejszej sumy do prognozy na koniec miesiąca (istniejący algorytm tempa – spendingPace)
   if (current && pace?.projected > 0 && lastDay < n) {

@@ -45,7 +45,9 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
     }
     return row ? spendingPace(row, month, new Date(), (log[month] || []).filter((e) => e.rowId === row.id), { closedToday }) : null;
   }, [selName, row, month, log, events, planned, named, closedToday]);
-  const burn = useMemo(() => burnup(events, month, planned, pace), [events, month, planned, pace]);
+  // Kwota wydana z tabeli (źródło prawdy) – wykres i nagłówek zgodne z tabelą
+  const tableSpent = selName === ALL ? named.reduce((s, r) => s + (Number(String(r.spent).replace(',', '.')) || 0), 0) : Number(String(row?.spent ?? 0).replace(',', '.')) || 0;
+  const burn = useMemo(() => burnup(events, month, planned, pace, new Date(), tableSpent), [events, month, planned, pace, tableSpent]);
   const weeks = useMemo(() => weeklyMix(events, month), [events, month]);
   const history = useMemo(() => monthsHistory(events, month, 6), [events, month]);
   const hasImpulse = events.some((e) => e.impulse > 0);
@@ -57,7 +59,7 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
 
   const axis = { tick: { fill: chrome.muted, fontSize: 10 }, tickLine: false, axisLine: false };
   const mixData = range === 'weeks' ? weeks : history;
-  const total = events.filter((e) => e.date.slice(0, 7) === month).reduce((s, e) => s + e.amount, 0);
+  const total = tableSpent;
 
   return (
     <>
@@ -110,6 +112,12 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
               Plan {formatPLN(planned)}
               {pace?.projected ? ` · przy obecnym tempie wydasz ok. ${formatPLN(pace.projected)}${pace.over ? ` (+${formatPLN(pace.diff)} ponad plan)` : ''}` : ' · prognoza od 3. dnia miesiąca'}
             </p>
+            {burn.adjusted ? (
+              <p className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
+                Linia dopasowana do tabeli ({burn.adjusted > 0 ? '+' : '−'}
+                {formatPLN(Math.abs(burn.adjusted))} bez wpisu w dzienniku – ręczna zmiana „Wydano” lub wcześniejsza edycja paragonu)
+              </p>
+            ) : null}
           </div>
         )}
 
