@@ -6,7 +6,7 @@
 // Zmienne: SUPABASE_URL (albo VITE_SUPABASE_URL), SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET; opcjonalnie GUS_CPI_CSV_URL.
 import { createClient } from '@supabase/supabase-js';
 import { env, missingSupabaseMessage, supabaseEnvReport, supabaseServiceKey, supabaseUrl } from './_env.js';
-import { mergeRows, monthKeyOf, parseEurostat, parseGusCsv } from '../src/lib/inflation.js';
+import { expectedLatestMonth, mergeRows, monthKeyOf, parseEurostat, parseGusCsv } from '../src/lib/inflation.js';
 
 export const config = { maxDuration: 60 };
 
@@ -74,11 +74,18 @@ function send(res, status, body) {
 }
 
 // Zapis: dane GUS nadpisują wiersze nieoznaczone jako ręczne; dane zapasowe (Eurostat) tylko uzupełniają brakujące
-export async function syncInflation({ sb, dry = false, fetchers = {} }) {
+export async function syncInflation({ sb, dry = false, fetchers = {}, now0 = new Date() }) {
   const log = [];
   const gus = await (fetchers.gus || fetchGus)(log);
-  const fallback = gus.length ? [] : await (fetchers.eurostat || fetchEurostat)(log);
-  const fetched = gus.length ? gus : fallback;
+  // Plik GUS bywa nieaktualny (przestał być uzupełniany / przeniesiony) – wtedy Eurostat uzupełnia miesiące po
+  // ostatnim odczycie GUS (wcześniej zapas włączał się tylko przy zupełnym braku danych GUS i tabela stała w miejscu)
+  const gusLast = gus.reduce((mx, r) => (monthKeyOf(r.year, r.month) > mx ? monthKeyOf(r.year, r.month) : mx), '');
+  const expected = (fetchers.expected || expectedLatestMonth)(now0);
+  const fallbackAll = !gus.length || gusLast < expected ? await (fetchers.eurostat || fetchEurostat)(log) : [];
+  if (gus.length && gusLast < expected) log.push(`GUS: ostatni odczyt ${gusLast}, oczekiwany ${expected} – uzupełnienie z Eurostatu`);
+  const fallback = fallbackAll.filter((r) => monthKeyOf(r.year, r.month) > gusLast);
+  const fallbackKeys = new Set(fallback.map((r) => monthKeyOf(r.year, r.month)));
+  const fetched = [...gus, ...fallback];
   if (!fetched.length) return { ok: false, error: 'Nie udało się pobrać danych o inflacji z GUS ani ze źródła zapasowego', log };
   const { data: existing, error } = await sb.from('inflation_rates').select('year, month, yoy, mom, source, is_manual');
   if (error) throw new Error(/inflation_rates/.test(error.message || '') ? 'brak tabeli inflation_rates – uruchom supabase/inflation_rates.sql' : error.message);
@@ -88,7 +95,7 @@ export async function syncInflation({ sb, dry = false, fetchers = {} }) {
   for (const r of fetched) {
     const prev = byKey.get(monthKeyOf(r.year, r.month));
     if (prev?.is_manual) continue;
-    if (!gus.length && prev) continue; // źródło zapasowe nie zastępuje istniejących odczytów
+    if (fallbackKeys.has(monthKeyOf(r.year, r.month)) && prev) continue; // źródło zapasowe nie zastępuje istniejących odczytów
     const yoy = r.yoy ?? (prev ? Number(prev.yoy) : null);
     const mom = r.mom ?? (prev ? Number(prev.mom) : null);
     const same = prev && Number(prev.yoy) === yoy && (prev.mom === null ? mom === null : Number(prev.mom) === mom) && prev.source === r.source;
@@ -101,8 +108,8 @@ export async function syncInflation({ sb, dry = false, fetchers = {} }) {
       if (e2) throw new Error(e2.message);
     }
   }
-  const last = fetched.at(-1);
-  return { ok: true, source: fetched[0].source, months: fetched.length, latest: monthKeyOf(last.year, last.month), latestYoy: last.yoy, written: dry ? 0 : upserts.length, pending: upserts.length, dry, log };
+  const last = [...fetched].sort((a, b) => a.year - b.year || a.month - b.month).at(-1);
+  return { ok: true, source: gus.length ? (fallback.length ? `GUS + Eurostat HICP (od ${monthKeyOf(fallback[0].year, fallback[0].month)})` : 'GUS') : fetched[0].source, months: fetched.length, latest: monthKeyOf(last.year, last.month), latestYoy: last.yoy, written: dry ? 0 : upserts.length, pending: upserts.length, dry, log };
 }
 
 async function checkConfig(res) {
