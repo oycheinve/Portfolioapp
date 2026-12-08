@@ -145,9 +145,12 @@ export function foodGroup({ name = '', category = '', shop = '' }) {
 }
 // receipts – paragony z pozycjami ({ shop, date, month?, items: [{ name, category, price, rowId|rowName }] });
 // itemMatch(item) – pozycja należy do wybranych kategorii budżetu. Wydatki ręczne – po notatce.
+// Sklep nierozpoznany przez skaner (puste pole albo ogólnik zamiast nazwy)
+const unknownShop = (s) => /^(|paragon(\s+fiskalny)?|sklep|nieznany|brak|inny|inne|unknown|n\/a|-+|\?+)$/i.test(String(s || '').trim());
 export function foodSplit(events, receipts, month, itemMatch) {
   const out = Object.fromEntries(FOOD_GROUPS.map((g) => [g, 0]));
   const shops = {};
+  let other = 0; // paragony bez rozpoznanego sklepu – „Inne”, poza rankingiem (na dole listy)
   const addShop = (name, v) => {
     const k = String(name || '').trim();
     if (k) shops[k] = r2((shops[k] || 0) + v);
@@ -178,7 +181,8 @@ export function foodSplit(events, receipts, month, itemMatch) {
       if (!itemMatch(it)) continue;
       const v = (Number(it.price) || 0) / (it.half ? 2 : 1);
       out[foodGroup({ name: it.name, category: it.category, shop: rc.shop })] += v;
-      addShop(rc.shop || 'Paragon', v);
+      if (unknownShop(rc.shop)) other = r2(other + v);
+      else addShop(rc.shop, v);
     }
   }
   const groups = FOOD_GROUPS.map((g) => ({ group: g, amount: Math.max(0, r2(out[g])) }));
@@ -186,7 +190,7 @@ export function foodSplit(events, receipts, month, itemMatch) {
     .map(([shop, amount]) => ({ shop, amount }))
     .sort((a, b) => b.amount - a.amount)
     .slice(0, 5);
-  return { groups, topShops, total: r2(groups.reduce((s, g) => s + g.amount, 0)) };
+  return { groups, topShops, otherShops: other > 0.004 ? other : 0, total: r2(groups.reduce((s, g) => s + g.amount, 0)) };
 }
 
 // ── Średni wydatek wg dnia tygodnia (ostatnie `days` dni do `today`) + Pn–Cz vs Pt–Nd ──

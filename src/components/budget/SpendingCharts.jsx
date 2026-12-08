@@ -175,7 +175,7 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
             </div>
             <div>
               <div className="mb-1 text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">Top sklepy</div>
-              {split.topShops.length ? (
+              {split.topShops.length || split.otherShops ? (
                 <ul className="space-y-1 text-xs">
                   {split.topShops.map((s) => (
                     <li key={s.shop} className="flex justify-between gap-2">
@@ -183,6 +183,12 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
                       <span className="shrink-0 tabular">{formatPLN(s.amount)}</span>
                     </li>
                   ))}
+                  {split.otherShops > 0 && (
+                    <li className="flex justify-between gap-2 border-t border-stone-100 pt-1 text-stone-500 dark:border-white/5 dark:text-stone-400" title="Paragony, na których nie rozpoznano sklepu">
+                      <span>Inne</span>
+                      <span className="shrink-0 tabular">{formatPLN(split.otherShops)}</span>
+                    </li>
+                  )}
                 </ul>
               ) : (
                 <p className="text-[11px] text-stone-500">Pojawią się z paragonów i notatek.</p>
