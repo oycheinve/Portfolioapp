@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronUp, Coins, History, Info, LineChart, MinusSquare, PlusSquare, SlidersHorizontal, Table2, TrendingDown } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronUp, Coins, History, Info, LineChart, MinusSquare, Pencil, PlusSquare, SlidersHorizontal, Table2, TrendingDown } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { PORTFOLIO_CATEGORIES, buildPortfolioRows, groupRows } from '../lib/portfolioTable.js';
 import { ACCOUNT_TYPES } from '../lib/constants.js';
@@ -138,6 +138,9 @@ export default function PortfolioView({ onNavigate }) {
   const [categories, setCategories] = useState(() => (saved?.categories || allCats).filter((c) => allCats.includes(c)));
   const [hiddenAccounts, setHiddenAccounts] = useState(() => saved?.hiddenAccounts || []);
   const [collapsed, setCollapsed] = useState(() => saved?.collapsed || {});
+  // Uproszczona tabela (Filtruj portfel → „Uproszczona wersja”): 4 kolumny mieszczące się na ekranie telefonu
+  const [simple, setSimple] = useState(() => !!saved?.simple);
+  const [menuFor, setMenuFor] = useState(null);
   const [opsFor, setOpsFor] = useState(null);
   // Telefon: tabela przewijana w poziomie (przypięta kolumna „Walor”) albo karty
   const [mobileView, setMobileViewState] = useState(readMobileView);
@@ -186,7 +189,7 @@ export default function PortfolioView({ onNavigate }) {
 
   const persist = (patch) => {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ categories, hiddenAccounts, collapsed, freeCashV2: true, altV1: true, ...patch }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ categories, hiddenAccounts, collapsed, simple, freeCashV2: true, altV1: true, ...patch }));
       // Zgłoszenie zmiany do synchronizacji z chmurą – bez tego przy kolejnym uruchomieniu wracało stare ustawienie z chmury
       window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: PREFS_KEY } }));
     } catch {
@@ -247,6 +250,16 @@ export default function PortfolioView({ onNavigate }) {
                 <CheckRow key={a.id} checked={!hiddenAccounts.includes(a.id)} onChange={(v) => toggleAcc(a.id, v)} label={a.name} color={ACCOUNT_TYPES[a.type]?.color} />
               ))}
             </div>
+            <div className="border-t border-stone-100 pt-2 dark:border-white/5">
+              <CheckRow
+                checked={simple}
+                onChange={(v) => {
+                  setSimple(v);
+                  persist({ simple: v });
+                }}
+                label="Uproszczona wersja (bez przewijania)"
+              />
+            </div>
             {!allOn && (
               <button type="button" onClick={() => apply(allCats, [])} className="w-full rounded-lg bg-stone-100 py-2 text-xs font-medium hover:bg-stone-200 dark:bg-white/5 dark:hover:bg-white/10">
                 Pokaż wszystko
@@ -283,7 +296,12 @@ export default function PortfolioView({ onNavigate }) {
       ) : (
         <section className="min-w-0 overflow-hidden rounded-xl border border-stone-300 bg-white shadow-sm dark:border-white/10 dark:bg-neutral-900">
           {/* Tabela – desktop (układ wzorowany na profesjonalnym widoku portfela) */}
-          <div className={`${mobileView === 'table' ? 'block' : 'hidden'} overflow-x-auto overscroll-x-contain md:block`}>
+          {simple && (
+            <div className={mobileView === 'table' ? 'block' : 'hidden md:block'}>
+              <SimpleTable data={data} collapsed={collapsed} toggleSection={toggleSection} shorts={shorts} onRow={setMenuFor} />
+            </div>
+          )}
+          <div className={`${simple ? 'hidden' : mobileView === 'table' ? 'block md:block' : 'hidden md:block'} overflow-x-auto overscroll-x-contain`}>
             <table className="w-full min-w-[1040px] border-collapse text-[12px] tabular md:min-w-[1120px] md:text-[13px]">
               <thead>
                 <tr className="bg-[#0d1b2e] text-white">
@@ -540,6 +558,9 @@ export default function PortfolioView({ onNavigate }) {
       </Modal>
 
       <DividendsModal row={divFor} onClose={() => setDivFor(null)} />
+      <Modal open={!!menuFor} onClose={() => setMenuFor(null)} title={menuFor ? (menuFor.sub && menuFor.instrumentId ? `${menuFor.name} · ${menuFor.sub}` : menuFor.name) : ''}>
+        {menuFor && <RowMenu row={menuFor} shorts={shorts[menuFor.instrumentId]} gpw={!!gpwStock[menuFor.instrumentId]} close={() => setMenuFor(null)} open={{ ops: setOpsFor, div: setDivFor, shorts: setShortsFor, chart: setChartFor, edit: (r) => onEditRow(r)?.() }} />}
+      </Modal>
       <ShortsModal row={shortsFor} info={shortsFor ? shorts[shortsFor.instrumentId] : null} onClose={() => setShortsFor(null)} />
       <PriceChartModal row={chartFor} onClose={() => setChartFor(null)} />
       <InstrumentEditModal key={editInst || 'none'} instrumentId={editInst} onClose={() => setEditInst(null)} />
@@ -583,6 +604,116 @@ function RowActions({ row, onHistory, onDividends, onShorts, shorts, onChart }) 
         </button>
       </Slot>
       {fx && <ArrowLeftRight size={12} className="ml-1 text-stone-400" aria-label={`Przewalutowanie ${fmt2(row.fxFees)} zł`} />}
+    </div>
+  );
+}
+
+// ── Uproszczona wersja tabeli (Filtruj portfel → „Uproszczona wersja”): 4 kolumny na szerokość telefonu, bez
+// przewijania w poziomie. Walor · Wartość · Zysk (stopa + zł) · Dziś; dotknięcie pozycji – menu akcji.
+const SIMPLE_GRID = 'grid grid-cols-[minmax(0,1fr)_4.9rem_4.5rem_3.4rem] items-center gap-x-1.5';
+const fmtVal = (v) => (Number.isFinite(v) ? (Math.abs(v) >= 10000 ? fmt2(Math.round(v)).replace(/\.00$/, '') : fmt2(v)) : '—');
+const pctSigned = (v) => (Number.isFinite(v) ? `${v > 0 ? '+' : ''}${pct2(v)}%` : '—');
+
+function SimpleTable({ data, collapsed, toggleSection, shorts, onRow }) {
+  return (
+    <div className="text-[12px] tabular" aria-label="Portfel – wersja uproszczona">
+      <div className={`${SIMPLE_GRID} bg-[#0d1b2e] px-3 py-2 text-[11px] font-bold text-white`}>
+        <span>Walor</span>
+        <span className="text-right">Wartość [zł]</span>
+        <span className="text-right">Zysk</span>
+        <span className="text-right">Dziś</span>
+      </div>
+      <div className={`${SIMPLE_GRID} border-b-2 border-stone-300 bg-stone-200 px-3 py-2 font-semibold dark:border-white/15 dark:bg-neutral-800`}>
+        <span className="truncate text-[13px]">Cały Portfel</span>
+        <span className="text-right">{fmtVal(data.total)}</span>
+        <span className="text-right leading-tight">
+          <span className={`block ${signClass(data.gainPct)}`}>{pctSigned(data.gainPct)}</span>
+          <span className={`block text-[10px] font-normal ${signClass(data.gain)}`}>{fmtVal(data.gain)}</span>
+        </span>
+        <span className={`text-right ${signClass(data.dayPct)}`}>{pctSigned(data.dayPct)}</span>
+      </div>
+      {data.groups.map((g) => {
+        const isOpen = !collapsed[g.id];
+        const Toggle = isOpen ? MinusSquare : PlusSquare;
+        return (
+          <div key={g.id}>
+            <button type="button" onClick={() => toggleSection(g.id)} title={sectionTitle(g)} className={`${SIMPLE_GRID} w-full border-b border-stone-300 bg-stone-100 px-3 py-1.5 text-left font-semibold dark:border-white/15 dark:bg-[#232323]`}>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Toggle size={13} className="shrink-0 text-stone-500" aria-hidden />
+                <span className="truncate">
+                  {g.label} ({g.rows.length})
+                </span>
+              </span>
+              <span className="text-right">{fmtVal(g.value)}</span>
+              <span className={`text-right ${signClass(g.gainPct ?? 0)}`}>{g.gainPct !== null && g.gainPct !== undefined ? pctSigned(g.gainPct) : '—'}</span>
+              <span className={`text-right ${signClass(g.dayPct)}`}>{pctSigned(g.dayPct)}</span>
+            </button>
+            {isOpen &&
+              g.rows.map((r, idx) => {
+                const sec = !!r.instrumentId;
+                const hasGain = r.gain !== null && r.gain !== undefined;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => onRow(r)}
+                    className={`${SIMPLE_GRID} w-full border-b border-stone-200 px-3 py-1.5 text-left hover:bg-blue-50/60 dark:border-white/5 dark:hover:bg-white/[0.05] ${idx % 2 ? 'bg-stone-50 dark:bg-[#1c1c1c]' : 'bg-white dark:bg-neutral-900'}`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="h-7 w-[3px] shrink-0" style={{ background: r.account ? ACCOUNT_TYPES[r.account.type]?.color : '#a3a29b' }} />
+                      <span className="min-w-0 leading-tight">
+                        <span className="flex items-center gap-1 font-semibold">
+                          <span className="truncate">{r.name}</span>
+                          {sec && shorts[r.instrumentId] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-600" title={`Krótkie pozycje (KNF): ${shortPct(shorts[r.instrumentId].total)}`} />}
+                        </span>
+                        <span className="block truncate text-[10px] text-stone-500 dark:text-stone-400">{sec ? (r.sub && r.sub.toUpperCase() !== r.name.toUpperCase() ? r.sub : `udział ${pct2(r.share)}%`) : r.account?.name || ''}</span>
+                      </span>
+                    </span>
+                    <span className="text-right">{fmtVal(r.value)}</span>
+                    <span className="text-right leading-tight">
+                      <span className={`block ${hasGain ? signClass(r.gainPct ?? 0) : 'text-stone-400'}`}>{r.gainPct !== null && r.gainPct !== undefined ? pctSigned(r.gainPct) : '—'}</span>
+                      {hasGain && <span className={`block text-[10px] ${signClass(r.gain)}`}>{fmtVal(r.gain)}</span>}
+                    </span>
+                    <span className={`text-right ${sec ? signClass(r.dayPct ?? 0) : 'text-stone-400'}`}>{sec && Number.isFinite(r.dayPct) ? pctSigned(r.dayPct) : '—'}</span>
+                  </button>
+                );
+              })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Menu akcji pozycji w wersji uproszczonej (te same okna co ikony w pełnej tabeli)
+function RowMenu({ row, shorts, gpw, close, open }) {
+  const sec = !!row.instrumentId;
+  const items = [
+    row.ops?.length && { label: `Historia transakcji (${row.ops.length})`, icon: History, run: () => open.ops(row) },
+    sec && { label: 'Dywidendy', icon: Coins, run: () => open.div(row) },
+    sec && gpw && { label: shorts ? `Krótkie pozycje (KNF): ${shortPct(shorts.total)}` : 'Krótkie pozycje (KNF) – brak', icon: TrendingDown, run: () => open.shorts(row), dot: !!shorts },
+    sec && { label: 'Wykres notowań', icon: LineChart, run: () => open.chart(row) },
+    { label: sec ? 'Edytuj walor' : 'Ustawienia konta', icon: Pencil, run: () => open.edit(row) },
+  ].filter(Boolean);
+  return (
+    <div className="space-y-1">
+      {items.map((it) => (
+        <button
+          key={it.label}
+          type="button"
+          onClick={() => {
+            close();
+            it.run();
+          }}
+          className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-stone-100 dark:hover:bg-white/5"
+        >
+          <span className="relative">
+            <it.icon size={17} className="text-stone-600 dark:text-stone-300" />
+            {it.dot && <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-red-600" />}
+          </span>
+          {it.label}
+        </button>
+      ))}
     </div>
   );
 }

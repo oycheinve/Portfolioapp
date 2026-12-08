@@ -462,6 +462,10 @@ W zakładce „Zadania” w nowym tygodniu, gdy w poprzednim zostały niewykonan
 
 Endpointy: `api/push-cron.js` (przegląd subskrypcji w strefie czasowej użytkownika, zadania z `daily_tasks` / `daily_task_logs`, wiadomości przez `api/news.js` + klasyfikację podmiotu, wysyłka `web-push`, usuwanie wygasłych subskrypcji 404/410, `?dry=1` – podgląd planu), `api/push-test.js` (POST z tokenem sesji – test na urządzenia użytkownika), wspólna logika `api/_push.js`. Service worker: zdarzenia `push` (JSON `{ title, body, url, tag }` → `showNotification`), `pushsubscriptionchange`, `notificationclick` (otwiera aplikację w danym widoku). Ten sam `tag` powiadomień lokalnych i z serwera – system zastępuje je zamiast dublować. Bez konfiguracji wszystko działa w trybie lokalnym.
 
+## Portfel – wersja uproszczona
+
+Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamiętywane razem z filtrem, `simple` w `wealth-app-portfolio-filters`): zamiast szerokiej tabeli 4 kolumny mieszczące się na ekranie telefonu (np. Samsung S24 FE, 412 px) – Walor (ticker + nazwa, czerwona kropka przy krótkiej pozycji KNF), Wartość [zł], Zysk (stopa zwrotu i kwota), Dziś. Sekcje zwijane jak w pełnej tabeli; dotknięcie pozycji otwiera menu: historia transakcji, dywidendy, krótkie pozycje, wykres notowań, edycja. Odznaczenie – powrót do pełnej tabeli bez zmian; widok „Karty” działa jak dotąd.
+
 ## Krótkie pozycje – alert z rejestru KNF (bez AI)
 
 - **Źródło**: publiczny rejestr krótkich pozycji netto KNF (`rss.knf.gov.pl`, bieżące pozycje ≥ 0,5% kapitału) – `api/_lib/knf.js` (POST `rss_pub/JSON`; serwis stoi na kilku węzłach, z których część odpowiada 503 „prace serwisowe”, więc do 7 szybkich prób, każda na nowym połączeniu, łącznie do 20 s). `GET /api/shorts` zwraca rozpoznane pozycje (CDN: 1 h, odświeżanie w tle do 12 h).
