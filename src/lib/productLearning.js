@@ -5,9 +5,27 @@ import { aiOn } from './aiFeatures.js';
 import { requestNoteProducts, requestProductNames } from './newsAi.js';
 import { unclassifiedNames, unclassifiedNotes, writeNoteProducts, writeProductNames } from './shoppingPrices.js';
 
+// Po nieudanym zapytaniu (np. wyczerpany limit modelu) przerwa 6 h – bez ponawiania przy każdym otwarciu Budżetu / Zakupów
+const BACKOFF_KEY = 'fintrack-learn-products-fail';
+const BACKOFF_MS = 6 * 3600 * 1000;
+const backoff = () => {
+  try {
+    return Date.now() - Number(localStorage.getItem(BACKOFF_KEY) || 0) < BACKOFF_MS;
+  } catch {
+    return false;
+  }
+};
+const failed = () => {
+  try {
+    localStorage.setItem(BACKOFF_KEY, String(Date.now()));
+  } catch {
+    // brak localStorage
+  }
+};
+
 let running = false;
 export async function learnProducts(settings, listNames = []) {
-  if (running) return false;
+  if (running || backoff()) return false;
   running = true;
   let changed = false;
   try {
@@ -15,6 +33,7 @@ export async function learnProducts(settings, listNames = []) {
       const names = unclassifiedNames(undefined, 60, listNames);
       if (names.length) {
         const res = await requestProductNames(names).catch(() => null);
+        if (!res) failed();
         if (res) {
           writeProductNames(names, res.products || {});
           changed = true;
@@ -24,7 +43,7 @@ export async function learnProducts(settings, listNames = []) {
     if (aiOn(settings, 'shoppingPrices')) {
       const notes = unclassifiedNotes();
       if (notes.length) {
-        const res = await requestNoteProducts(notes).catch(() => null);
+        const res = backoff() ? null : await requestNoteProducts(notes).catch(() => (failed(), null));
         if (res) {
           writeNoteProducts(notes, res.products || {});
           changed = true;

@@ -50,7 +50,8 @@ function writeUsage(u) {
 }
 
 // Zapis jednej odpowiedzi serwera AI: mode – tryb zapytania, body – odpowiedź (aiUsage, cached), ok – czy udana
-export function recordAiUsage(mode, body = {}, ok = true, now = new Date()) {
+// quiet – zapytanie w tle (bez kliknięcia): licznik tak, komunikat o limicie nie (pokaże się przy pierwszej Twojej akcji z AI)
+export function recordAiUsage(mode, body = {}, ok = true, now = new Date(), { quiet = false } = {}) {
   try {
     const u = readUsage();
     const m = usageMonthKey(now);
@@ -96,7 +97,7 @@ export function recordAiUsage(mode, body = {}, ok = true, now = new Date()) {
     for (const st of modelStatus(u, now)) {
       const level = st.hit ? 'hit' : st.ratio >= 0.95 ? '95' : st.ratio >= 0.8 ? '80' : '';
       const wk = `${dayKey(now)}|${st.key}|${level}`;
-      if (!level || u.warned[wk]) continue;
+      if (!level || u.warned[wk] || quiet) continue;
       u.warned[wk] = 1;
       notifier?.(st.hit ? `⚠️ AI: wyczerpany dzienny limit ${st.label} – aplikacja przełącza się na kolejne modele (limit odnawia się ok. 9:00 czasu polskiego)` : `⚠️ AI: ${st.label} – wykorzystano ${Math.round(st.ratio * 100)}% dziennego limitu (${st.used} z ${st.rpd})`, 'warn');
     }

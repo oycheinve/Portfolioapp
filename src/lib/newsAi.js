@@ -202,7 +202,8 @@ async function callAi(payload) {
     await new Promise((r) => setTimeout(r, 3000));
     ({ res, body } = await run(() => post(payload, token)));
   }
-  if (payload.mode !== 'job-ack') recordAiUsage(payload.mode, body, res.ok); // licznik zużycia AI (Ustawienia)
+  // Licznik zużycia AI (Ustawienia); zadania w tle (background) bez komunikatów o limitach – ostrzeżenie dopiero przy Twojej akcji
+  if (payload.mode !== 'job-ack') recordAiUsage(payload.mode, body, res.ok, new Date(), { quiet: !!payload.background });
   if (!res.ok) throw new Error(body.error || (res.status === 404 ? 'AI dostępne po wdrożeniu na serwerze (Vercel)' : `HTTP ${res.status}`));
   return body;
 }
