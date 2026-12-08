@@ -201,3 +201,25 @@ export function listMatchHints(limit = 30) {
   const neg = Object.entries(no).flatMap(([k, v]) => (Array.isArray(v) ? v : []).map((x) => `${k} ≠ ${x}`));
   return [...pos.slice(-Math.ceil(limit * 0.6)), ...neg.slice(-Math.floor(limit * 0.4))];
 }
+
+// Notatka ręcznego wydatku („Biedronka: chleb, mleko”) → pozycje Listy zakupów, które pewnie właśnie kupiono
+// (rodzaj produktu z listy w notatce – te same zasady co przy paragonie, bez AI)
+export function noteListMatches(note, list = []) {
+  const text = String(note || '').trim();
+  if (!text || !list.length) return [];
+  // Ostrzej niż przy paragonie (notatka to luźny tekst): odmiana tego samego słowa („mleko” ↔ „mleka”, „chleb” ↔
+  // „chlebek”), ale nie inny produkt o podobnym początku („ser” ≠ „serek”); krótkie słowa – tylko dokładnie
+  const same = (a, b) => {
+    if (a === b) return true;
+    if (a.length <= 3 || Math.abs(a.length - b.length) > 2) return false;
+    let k = 0;
+    while (k < a.length && a[k] === b[k]) k += 1;
+    return k >= Math.max(3, a.length - 1);
+  };
+  const nw = words(text);
+  return list.filter((x) => {
+    const lw = words(x.title);
+    // rodzaj produktu = pierwsze słowo z listy (marka / wariant dalej nieobowiązkowe)
+    return lw.length > 0 && nw.some((w) => same(lw[0], w));
+  });
+}

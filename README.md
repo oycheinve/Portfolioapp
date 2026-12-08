@@ -462,6 +462,10 @@ W zakładce „Zadania” w nowym tygodniu, gdy w poprzednim zostały niewykonan
 
 Endpointy: `api/push-cron.js` (przegląd subskrypcji w strefie czasowej użytkownika, zadania z `daily_tasks` / `daily_task_logs`, wiadomości przez `api/news.js` + klasyfikację podmiotu, wysyłka `web-push`, usuwanie wygasłych subskrypcji 404/410, `?dry=1` – podgląd planu), `api/push-test.js` (POST z tokenem sesji – test na urządzenia użytkownika), wspólna logika `api/_push.js`. Service worker: zdarzenia `push` (JSON `{ title, body, url, tag }` → `showNotification`), `pushsubscriptionchange`, `notificationclick` (otwiera aplikację w danym widoku). Ten sam `tag` powiadomień lokalnych i z serwera – system zastępuje je zamiast dublować. Bez konfiguracji wszystko działa w trybie lokalnym.
 
+## Lista zakupów – automatyczne odhaczanie z notatki zakupu
+
+Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właściciel; inne konta po włączeniu statystyk) notatka jest porównywana z niezaznaczonymi pozycjami Listy zakupów (`noteListMatches` w `src/lib/receiptMemory.js`, bez AI): pasuje rodzaj produktu, czyli pierwsze słowo z listy w odmianie („Mleko” ↔ „2 mleka”, „Chleb” ↔ „chlebek”, „Kabanosy Tarczyński” ↔ „kabanosy krakus”), ale nie inny produkt o podobnym początku („Ser żółty” ≠ „serek”). Dopasowane pozycje odhaczane same, z komunikatem „Lista zakupów: odhaczono …”. Paragony – jak dotąd (dopasowanie AI + pamięć poprawek, opcja „Odhacz na liście” w weryfikacji).
+
 ## Portfel – wersja uproszczona
 
 Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamiętywane razem z filtrem, `simple` w `wealth-app-portfolio-filters`): zamiast szerokiej tabeli 4 kolumny mieszczące się na ekranie telefonu (np. Samsung S24 FE, 412 px) – Walor (ticker + nazwa, czerwona kropka przy krótkiej pozycji KNF), Wartość [zł], Zysk (stopa zwrotu i kwota), Dziś. Sekcje zwijane jak w pełnej tabeli; dotknięcie pozycji otwiera menu: historia transakcji, dywidendy, krótkie pozycje, wykres notowań, edycja. Odznaczenie – powrót do pełnej tabeli bez zmian; widok „Karty” działa jak dotąd.

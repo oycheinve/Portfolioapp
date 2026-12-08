@@ -12,7 +12,8 @@ import { aiOn } from '../lib/aiFeatures.js';
 import { useExpenseStats } from '../lib/expenseStats.js';
 import { latestHabitsComment } from '../lib/budgetAi.js';
 import { allocateImpulse, impulseLevel } from '../lib/impulse.js';
-import { deleteExpenseEvent, recordExpense } from '../lib/ownerTracking.js';
+import { deleteExpenseEvent, markShoppingDone, openShoppingItems, recordExpense } from '../lib/ownerTracking.js';
+import { noteListMatches } from '../lib/receiptMemory.js';
 
 const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
 const monthName = (key) => {
@@ -777,6 +778,7 @@ function PurchasePanel({ rows, onAdd, log = null }) {
   // Statystyki wydatków (właściciel albo włączone w Ustawieniach): przełącznik „Zachcianka”, zdarzenia wydatków;
   // notatka wymagana – właściciel zawsze, inni wg ustawienia
   const { on: isOwner, requireNote } = useExpenseStats();
+  const { actions } = useApp();
   // Zachcianka: 'none' | 'partial' | 'full'; null – podpowiedź ze słownika (dopóki nie wybrano ręcznie)
   const [impulseMode, setImpulseMode] = useState(null);
   const [impulsePart, setImpulsePart] = useState('');
@@ -857,6 +859,17 @@ function PurchasePanel({ rows, onAdd, log = null }) {
           return [...(v > 0 ? [{ name: iNote || note.trim(), amount: v, category: p.name, isImpulse: true }] : []), ...(rest > 0 ? [{ name: note.trim(), amount: rest, category: p.name, isImpulse: false }] : [])];
         }),
       });
+    }
+    // Lista zakupów: produkty z notatki, których zapomniano odhaczyć – odhaczane same (jak przy paragonie)
+    if (isOwner && !deposit && total > 0 && note.trim()) {
+      const text = note.trim();
+      openShoppingItems()
+        .then(async ({ items, store }) => {
+          const hit = noteListMatches(text, items);
+          const n = await markShoppingDone(store, hit.map((x) => x.id));
+          if (n) actions.notify(`Lista zakupów: odhaczono ${hit.slice(0, 4).map((x) => `„${x.title}”`).join(', ')}${hit.length > 4 ? ` i ${hit.length - 4} więcej` : ''} z notatki zakupu`, 'success');
+        })
+        .catch(() => {});
     }
     setAmount('');
     setNote('');
