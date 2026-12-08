@@ -92,6 +92,32 @@ function ServerUsage() {
           ))}
         </ul>
       )}
+      {s.all && <AppUsage all={s.all} />}
+    </div>
+  );
+}
+
+// Tylko właściciel (serwer sprawdza OWNER_EMAIL): cała aplikacja – wszystkie konta i urządzenia w miesiącu
+function AppUsage({ all }) {
+  return (
+    <div className="mt-4 border-t border-stone-100 pt-3 dark:border-white/5" aria-label="Zużycie AI całej aplikacji">
+      <div className="mb-2 text-[11px] font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">Cała aplikacja · wszystkie konta</div>
+      <div className="grid grid-cols-3 gap-2">
+        <Tile label="Wywołania" value={fmt(all.calls)} sub="w miesiącu" />
+        <Tile label="Tokeny" value={tok(all.tokens)} sub="w miesiącu" />
+        <Tile label="Konta" value={fmt(all.accounts)} sub="używające AI" />
+      </div>
+      <ul className="mt-3 space-y-1" aria-label="Zużycie według kont">
+        {all.users.map((u) => (
+          <li key={u.label} className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="min-w-0 truncate font-medium">{u.label}</span>
+            <span className="shrink-0 text-stone-500 tabular dark:text-stone-400">
+              {fmt(u.calls)} wyw. · {tok(u.tokens)} tok. · dziś {fmt(u.today)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {all.modules.length > 1 && <p className="mt-2 text-[10px] text-stone-400">Moduły: {all.modules.map((m) => `${m.label} ${fmt(m.calls)}`).join(' · ')}</p>}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { env, supabaseAnyKey, supabaseServiceKey, supabaseUrl } from './_env.js'
 // Wszystkie wywołania modeli – wspólny klient (api/_lib/geminiClient.js); dzienny bezpiecznik limitu – api/_lib/aiQuota.js
 import { ApiError, apiKey, configureDefaults, fallbackProviders, keyKind, lastRoute, modelChain, runWithUsage, setRequestOptions, summarize, timedOut, usageStore } from './_lib/geminiClient.js';
 import { backgroundShare, dailyLimit, moduleOf, quotaBegin, quotaFinish, usageStats } from './_lib/aiQuota.js';
+import { isOwnerUser } from './_lib/owner.js';
 
 export const config = { maxDuration: 60 };
 
@@ -983,7 +984,8 @@ async function handle(req, res, ctx) {
   if (req.method === 'GET' && params.get('usage') === '1') {
     const auth = await authorize(req);
     if (!auth.ok) return send(res, auth.status, { error: auth.error });
-    return send(res, 200, await usageStats(auth.userId));
+    // Właściciel (OWNER_EMAIL na serwerze): dodatkowo zużycie całej aplikacji – wszystkie konta i urządzenia
+    return send(res, 200, await usageStats(auth.userId, { owner: isOwnerUser(auth.user) }));
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'Użyj POST' });
   if (!apiKey()) return send(res, 503, { error: 'Podsumowania AI nie są skonfigurowane (brak GEMINI_API_KEY na serwerze)' });

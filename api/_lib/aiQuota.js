@@ -94,15 +94,16 @@ export async function quotaFinish({ userId, module, usage = [] }) {
 }
 
 // Statystyka dla Ustawień: bieżący miesiąc użytkownika per moduł + dzisiejsze wykorzystanie limitu (cały klucz)
-export async function usageStats(userId) {
+export async function usageStats(userId, { owner = false } = {}) {
   const base = { configured: false, limit: dailyLimit(), backgroundShare: backgroundShare(), day: quotaDay() };
   const s = sb();
   if (!s) return { ...base, reason: 'Brak konfiguracji Supabase na serwerze' };
   const day = quotaDay();
   const monthStart = `${day.slice(0, 7)}-01`;
-  const [mine, today] = await Promise.all([
+  const [mine, today, all] = await Promise.all([
     within(s.from('ai_daily_counters').select('day, module, calls, fallback_calls, tokens_in, tokens_out, background_calls, blocked').eq('user_id', userId || ANON).gte('day', monthStart).lte('day', day), 4000),
     within(s.from('ai_daily_counters').select('user_id, calls, blocked').eq('day', day), 4000),
+    owner ? within(s.from('ai_daily_counters').select('day, user_id, module, calls, fallback_calls, tokens_in, tokens_out').gte('day', monthStart).lte('day', day).limit(5000), 4000) : null,
   ]);
   const err = mine.error || today.error;
   if (err) return { ...base, reason: isMissing(err) ? 'Uruchom supabase/ai_usage.sql w Supabase' : err.message };
@@ -129,5 +130,32 @@ export async function usageStats(userId) {
       blocked: rows.reduce((n, r) => n + r.blocked, 0),
       backgroundCap: backgroundCap(),
     },
+    ...(owner && all && !all.error ? { all: appUsage(all.data || [], userId || ANON, day) } : {}),
+  };
+}
+
+// Tylko właściciel: cała aplikacja w miesiącu – moduły i konta (bez adresów e-mail: „Ty” / „Konto 2”, „Konto 3”…)
+function appUsage(rows, me, day) {
+  const modules = {};
+  const users = {};
+  for (const r of rows) {
+    const calls = (r.calls || 0) + (r.fallback_calls || 0);
+    const tok = (Number(r.tokens_in) || 0) + (Number(r.tokens_out) || 0);
+    const m = (modules[r.module] ||= { id: r.module, label: AI_MODULES[r.module] || 'Inne (wcześniejsze moduły)', calls: 0, tokens: 0 });
+    m.calls += calls;
+    m.tokens += tok;
+    const u = (users[r.user_id] ||= { me: r.user_id === me, anon: r.user_id === ANON, calls: 0, tokens: 0, today: 0 });
+    u.calls += calls;
+    u.tokens += tok;
+    if (r.day === day) u.today += calls;
+  }
+  const list = Object.values(users).sort((a, b) => b.me - a.me || b.calls - a.calls);
+  let n = 1;
+  return {
+    calls: list.reduce((x, u) => x + u.calls, 0),
+    tokens: list.reduce((x, u) => x + u.tokens, 0),
+    accounts: list.filter((u) => !u.anon).length,
+    modules: Object.values(modules).sort((a, b) => b.tokens - a.tokens),
+    users: list.map(({ me: isMe, anon, ...u }) => ({ ...u, label: isMe ? 'Ty' : anon ? 'Bez logowania' : `Konto ${++n}` })),
   };
 }
