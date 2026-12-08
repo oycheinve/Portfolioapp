@@ -10,6 +10,8 @@ import { GroupedTaskList, TaskGroupBar, useTaskCategories } from './TaskGroups.j
 import ScheduledCard, { PlanInput } from './ScheduledCard.jsx';
 import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList, useSubtasks } from './Subtasks.jsx';
 import { hasSubtasks, withPeriodSubs } from '../../lib/subtasks.js';
+import { FreeBanner, tagFreeTask, useFree } from './FreePeriods.jsx';
+import { freeOnDay } from '../../lib/freePeriods.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const plDays = (n) => (n === 1 ? 'dzień' : 'dni');
@@ -69,11 +71,13 @@ export default function DailyTasksPanel({ onDataChange }) {
   };
 
   const doneSet = useMemo(() => new Set(data.logs.map((l) => dayKey(l.taskId, l.day))), [data.logs]);
-  const list = useMemo(() => tasksForDay(data.tasks, day, rules), [data.tasks, day, rules]);
+  const free = useFree();
+  const freeDay = free.periods.length ? freeOnDay(day, free) : null;
+  const list = useMemo(() => tasksForDay(data.tasks, day, rules, free), [data.tasks, day, rules, free]);
   // Kategorie (BETA): automatyczne grupowanie w sekcje (Dom, Praca, Finanse…) – pamięć, słownik, AI w tle
   const cats = useTaskCategories(list.map((t) => t.title));
-  const progress = dayProgress(data.tasks, doneSet, day, rules);
-  const history = useMemo(() => historyDays(data.tasks, doneSet, today, 14, rules), [data.tasks, doneSet, today, rules]);
+  const progress = dayProgress(data.tasks, doneSet, day, rules, free);
+  const history = useMemo(() => historyDays(data.tasks, doneSet, today, 14, rules), [data.tasks, doneSet, today, rules, free]); // eslint-disable-line react-hooks/exhaustive-deps
   const isToday = day === today;
   const isFuture = day > today; // zaplanowany dzień: dodawanie i usuwanie tak, odhaczanie dopiero w tym dniu
   const canEdit = day >= today;
@@ -104,6 +108,7 @@ export default function DailyTasksPanel({ onDataChange }) {
     if (!title.trim()) return;
     if (kind === 'RULE' && !rule) return actions.notify('Nie rozpoznano reguły – np. „co 3 dni”, „co drugi tydzień w środę”, „w dni robocze”', 'warn');
     const task = makeDailyTask({ title, isRecurring: kind !== 'TODAY', day, subtasks: sub.ready ? newSubs.map((x) => ({ ...x, p: day })) : [] });
+    if (freeDay?.daily === 'pause') tagFreeTask(task.id, freeDay); // wolne ze wstrzymanymi dziennymi – zadanie na ten czas
     setNewSubs([]);
     setFormKey((k) => k + 1);
     if (kind === 'RULE') {
@@ -138,6 +143,7 @@ export default function DailyTasksPanel({ onDataChange }) {
           W bazie Supabase brakuje tabel zadań dziennych – uruchom raz skrypt <code className="font-mono text-xs">supabase/daily_tasks.sql</code> (SQL Editor → Run). Do tego czasu zadania dzienne zapisują się tylko w tej przeglądarce.
         </p>
       )}
+      <FreeBanner period={freeDay} what={freeDay?.daily === 'pause' ? 'zwykłe zadania dzienne wstrzymane (seria się nie przerywa)' : 'zadania dzienne bez zmian'} />
 
       <section className="min-w-0 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5 dark:border-white/10 dark:bg-neutral-900" aria-label="Dzień">
         <div className="flex items-center gap-2">
@@ -244,7 +250,7 @@ export default function DailyTasksPanel({ onDataChange }) {
                   cats={cats}
                   renderItem={(t) => {
                     const done = doneSet.has(dayKey(t.id, day));
-                    const info = t.isRecurring ? habitStreakInfo(t, doneSet, day, rules) : { n: 0, gaps: 0, atRisk: false };
+                    const info = t.isRecurring ? habitStreakInfo(t, doneSet, day, rules, free) : { n: 0, gaps: 0, atRisk: false };
                     const streak = info.n;
                     const subs = hasSubtasks(t, day); // cykliczne: tylko podpunkty tego dnia
                     const pr = subs ? sub.progress(t) : null;

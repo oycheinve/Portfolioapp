@@ -440,6 +440,25 @@ Zakładka „Listy zakupów” (`#/shopping`, „Zakupy” na dolnym pasku i poz
 
 W formularzu zadania dziennego trzecia opcja **„Inaczej…”** – pole reguły powtarzania parsowanej lokalnie (`src/lib/taskRules.js`, bez AI): „co 3 dni”, „co drugi dzień”, „co tydzień w poniedziałek”, „co drugi tydzień w środę”, „co 2 tygodnie we wtorek i piątek”, „w poniedziałki i czwartki”, „w dni robocze”, „w weekendy”, „co tydzień” (co 7 dni od startu). Podgląd na żywo („co 3 dni · najbliżej: wt. 1.12, pt. 4.12, pn. 7.12”), start od wybranego dnia. Zadanie pojawia się samo tylko w zaplanowane dni (przy nazwie opis reguły), seria 🔥 liczona tylko po zaplanowanych dniach, przypomnienia wieczorne (aplikacja i Web Push – serwer czyta reguły z ustawień konta) tylko w te dni. Reguły w ustawieniach konta (`wealth-app-task-rules-v1`: { id zadania: { unit, every, dows } }, urządzenie + chmura) – bez zmian w tabelach Supabase; zadanie bez reguły – codziennie jak dotąd.
 
+## Zadania – tryb „Wolne” (ferie, wyjazd) i elastyczny Planer
+
+W zakładce **Zadania** nad przełącznikiem rodzajów jest wąska karta **„Wolne”** (`src/components/tasks/FreePeriods.jsx`). Przycisk „Ustaw” / „Zarządzaj” pozwala dodać okres (od–do, nazwa np. „Ferie świąteczne” i opcja „Wstrzymaj też zadania dzienne”) albo go usunąć. Gdy okres trwa, karta pokazuje „Ferie świąteczne do 6.01 · zwykły rytm wstrzymany”, a w panelach jest krótki baner. Reguły są w `src/lib/freePeriods.js`, wspólnym dla aplikacji i serwera.
+
+W czasie wolnego:
+- **Tygodniowe:** w tygodniu, w którym ≥ 4 dni przypadają na wolne, zwykłe zadania znikają i lista jest pusta. Wracają same po wolnym.
+- **Miesięczne:** znikają tylko przy wolnym ≥ 28 dni, w miesiącach, w których ≥ 15 dni przypada na wolne.
+- **Dzienne:** zależnie od opcji. Przy wstrzymaniu zwykłe nawyki znikają, a dni wolne są pomijane w seriach 🔥, więc seria się nie przerywa.
+- **Własne zadania na ten czas:** zadania dodane w okresie wolnym należą tylko do niego. Po nim znikają, a zwykłe wracają.
+- **Planer Tygodnia:** w dni wolne bloki planu zajęć i wpięte zadania nie są pokazywane. Zamiast nich jest „🌴 Ferie świąteczne”.
+- **Powiadomienia:** nie ma wieczornego przypomnienia o zwykłych zadaniach dziennych (aplikacja i Web Push).
+- **Trener:** pomija te dni w statystykach konsekwencji, nie wysyła alarmów i traktuje okres neutralnie (`tasks.freeNow` w pigułce).
+
+Przy usunięciu okresu zadania dodane na ten czas stają się zwykłymi zadaniami.
+
+Dane są w ustawieniach konta `wealth-app-free-periods-v1` (urządzenie + chmura, `ui_prefs`), w formacie `{ periods: [{ id, from, to, label, daily: 'pause' | 'keep' }], tasks: { id zadania: id okresu } }`. Tabele Supabase się nie zmieniają.
+
+**Planer bez sztywnych terminów.** Dni wpiętych zadań są orientacyjne, o czym informuje dopisek w Planerze. Usunięto push Trenera „🧭 Zwykle dziś…”, który przypominał o zadaniu tygodniowym w dniu, w którym zwykle je robisz. Wytyczne AI Trenera (`api/_lib/coach.js`) mówią teraz, że zadanie tygodniowe czy miesięczne można zrobić w dowolny dzień okresu. Trener nie ocenia dnia wykonania, nie wytyka „przekładania” i nie proponuje przypinania zadań do konkretnych dni.
+
 ## Zadania – zaległe zadania jednorazowe na start tygodnia
 
 W zakładce „Zadania” w nowym tygodniu, gdy w poprzednim zostały niewykonane zadania jednorazowe (tygodniowe), pojawia się baner: „Masz niewykonane zadania jednorazowe z poprzedniego tygodnia. Czy chcesz przerzucić je do bieżącego tygodnia?” z listą zadań i przyciskami **„Przerzuć zaległe”** (zmiana tygodnia zadań w Supabase `weekly_tasks.week_id` albo w pamięci przeglądarki – `moveWeeklyTasks` w `src/lib/taskStats.js`) oraz **„Ignoruj / Zostaw”**. Pytanie pojawia się raz na tydzień (znacznik `wealth-app-weekly-carry-v1`, synchronizowany z ustawieniami w chmurze). Zadania cykliczne, wykonane i z wcześniejszych tygodni nie są przenoszone. Bez zmian w schemacie bazy.

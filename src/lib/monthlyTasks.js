@@ -3,6 +3,7 @@
 // (albo gdy tabel jeszcze nie utworzono) localStorage `wealth-app-monthly-tasks-v1`.
 // Osobne tabele i klucz – zadania dzienne, tygodniowe i portfel pozostają bez zmian.
 import { getClient } from './cloud.js';
+import { freeForMonth, readFree, visibleIn } from './freePeriods.js';
 import { cloudSetSubDone, cloudSetSubtasks, cloudSubtaskExtras, hasSubtasks, normSubtasks, toggleSubLog } from './subtasks.js';
 import { MissingTablesError } from './weeklyTasks.js';
 
@@ -33,9 +34,12 @@ export function daysLeftInMonth(id, now = new Date()) {
 
 // ── Widoczność, postęp, historia ──
 // Co miesiąc: od miesiąca dodania do miesiąca zakończenia (wyłącznie); jednorazowe: tylko w swoim miesiącu
-export function tasksForMonth(tasks, month) {
+// Tryb „Wolne”: miesiąc wolny (wolne ≥ 28 dni, ≥ 15 dni w miesiącu) – tylko zadania tego okresu
+export function tasksForMonth(tasks, month, free = readFree()) {
+  const period = free.periods.length ? freeForMonth(month, free) : null;
   return tasks
     .filter((t) => (t.isRecurring ? t.month <= month && (!t.archivedMonth || month < t.archivedMonth) : t.month === month))
+    .filter((t) => visibleIn(t.id, period, free))
     .sort((a, b) => Number(b.isRecurring) - Number(a.isRecurring) || a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
 }
 

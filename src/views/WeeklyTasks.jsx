@@ -12,6 +12,8 @@ import { Card, Segmented } from '../components/ui.jsx';
 import DailyTasksPanel from '../components/tasks/DailyTasksPanel.jsx';
 import MonthlyTasksPanel from '../components/tasks/MonthlyTasksPanel.jsx';
 import { consistencyScore, loadAllTasks, moveWeeklyTasks } from '../lib/taskStats.js';
+import { FreeBanner, FreePeriodsCard, tagFreeTask, useFree } from '../components/tasks/FreePeriods.jsx';
+import { freeForWeek, mondayOfWeekId } from '../lib/freePeriods.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 
@@ -81,6 +83,7 @@ export default function TasksView() {
   return (
     <div className="space-y-3 sm:space-y-4">
       <ConsistencyCard data={all} />
+      <FreePeriodsCard />
       {overdue.length > 0 && <CarryOverBanner tasks={overdue} busy={moving} onMove={carryOver} onIgnore={closeCarry} />}
       <div className="flex justify-center">
         <Segmented
@@ -290,7 +293,9 @@ function WeeklyTasksPanel({ onDataChange }) {
   const doneSet = useMemo(() => new Set(data.logs.map((l) => logKey(l.taskId, l.weekId))), [data.logs]);
   const subSet = useMemo(() => subDoneSet(data.subLogs || []), [data.subLogs]);
   const subsReady = data.subtasksReady !== false; // bez SQL podpunktów (po zalogowaniu) – zadania jak dotąd
-  const list = useMemo(() => tasksForWeek(data.tasks, week), [data.tasks, week]);
+  const free = useFree();
+  const freeWeek = useMemo(() => (free.periods.length ? freeForWeek(mondayOfWeekId(week), free) : null), [free, week]);
+  const list = useMemo(() => tasksForWeek(data.tasks, week, free), [data.tasks, week, free]);
   // Kategorie (BETA): automatyczne grupowanie w sekcje (Dom, Praca, Finanse…) – pamięć, słownik, AI w tle
   const cats = useTaskCategories(list.map((t) => t.title));
   const progress = weekProgress(data.tasks, doneSet, week);
@@ -356,6 +361,7 @@ function WeeklyTasksPanel({ onDataChange }) {
     e.preventDefault();
     if (!title.trim()) return;
     const task = makeTask({ title, isRecurring: recurring === 'RECURRING', week, subtasks: subsReady ? newSubs.map((x) => ({ ...x, p: week })) : [] });
+    tagFreeTask(task.id, freeWeek); // tydzień wolny – zadanie tylko na ten okres
     setTitle('');
     setNewSubs([]);
     setFormKey((k) => k + 1);
@@ -385,6 +391,7 @@ function WeeklyTasksPanel({ onDataChange }) {
           W bazie Supabase brakuje tabel zadań – uruchom raz skrypt <code className="font-mono text-xs">supabase/weekly_tasks.sql</code> (SQL Editor → Run). Do tego czasu zadania zapisują się tylko w tej przeglądarce.
         </p>
       )}
+      <FreeBanner period={freeWeek} what="wolny tydzień: zwykłe zadania tygodniowe nie obowiązują, dodaj własne na ten czas" />
 
       <section className="min-w-0 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5 dark:border-white/10 dark:bg-neutral-900">
         <div className="flex items-center gap-2">

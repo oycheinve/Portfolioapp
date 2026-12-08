@@ -7,6 +7,7 @@ import { cloudSetSubDone, cloudSetSubtasks, cloudSubtaskExtras, hasSubtasks, nor
 import { MissingTablesError } from './weeklyTasks.js';
 
 import { isScheduled, prevScheduled, readRules } from './taskRules.js';
+import { freeOnDay, readFree, visibleIn } from './freePeriods.js';
 
 export const DAILY_LOCAL_KEY = 'wealth-app-daily-tasks-v1';
 
@@ -37,16 +38,19 @@ export function dayShort(id) {
 // ── Widoczność, postęp, historia ──
 // Nawyki: od dnia dodania do dnia zakończenia (wyłącznie); zadania jednodniowe: tylko w swoim dniu
 // rules – reguły cykliczności (taskRules.js; domyślnie z ustawień): zadanie z regułą tylko w zaplanowane dni
-export function tasksForDay(tasks, day, rules = readRules()) {
+// Tryb „Wolne”: dzień wolny ze wstrzymanymi nawykami ('pause') – tylko zadania okresu; 'keep' – zwykłe też
+export function tasksForDay(tasks, day, rules = readRules(), free = readFree()) {
+  const period = free.periods.length ? freeOnDay(day, free) : null;
   return tasks
     .filter((t) => (t.isRecurring ? t.day <= day && (!t.archivedDay || day < t.archivedDay) && isScheduled(rules[t.id], t.day, day) : t.day === day))
+    .filter((t) => visibleIn(t.id, period, free, { keepRegular: period?.daily === 'keep' }))
     .sort((a, b) => Number(b.isRecurring) - Number(a.isRecurring) || a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
 }
 
 export const dayKey = (taskId, day) => `${taskId}|${day}`;
 
-export function dayProgress(tasks, doneSet, day, rules = readRules()) {
-  const list = tasksForDay(tasks, day, rules);
+export function dayProgress(tasks, doneSet, day, rules = readRules(), free = readFree()) {
+  const list = tasksForDay(tasks, day, rules, free);
   const done = list.filter((t) => doneSet.has(dayKey(t.id, day))).length;
   return { total: list.length, done, pct: list.length ? done / list.length : 0 };
 }
@@ -93,11 +97,19 @@ export function graceStreak(isDone, start, prev, first) {
 
 // Seria nawyku (dni): liczba wykonanych dni w serii; jeden pominięty dzień nie zeruje serii
 // Zadanie z regułą (np. co 3 dni): seria liczona tylko po zaplanowanych dniach
-export function habitStreakInfo(task, doneSet, day, rules = readRules()) {
+// Dni wolne ze wstrzymanymi nawykami (tryb „Wolne”) są pomijane – ani nie przerywają serii, ani jej nie wydłużają
+export function habitStreakInfo(task, doneSet, day, rules = readRules(), free = readFree()) {
   const rule = rules[task.id];
-  if (!rule) return graceStreak((d) => doneSet.has(dayKey(task.id, d)), day, (d) => shiftDay(d, -1), task.day);
-  const start = isScheduled(rule, task.day, day) ? day : prevScheduled(rule, task.day, day);
-  return graceStreak((d) => doneSet.has(dayKey(task.id, d)), start, (d) => prevScheduled(rule, task.day, d), task.day);
+  const skip = (d) => !free.tasks?.[task.id] && freeOnDay(d, free)?.daily === 'pause';
+  const step = rule ? (d) => prevScheduled(rule, task.day, d) : (d) => shiftDay(d, -1);
+  const prev = (d) => {
+    let p = step(d);
+    for (let i = 0; i < 400 && p >= task.day && skip(p); i += 1) p = step(p);
+    return p;
+  };
+  let start = !rule || isScheduled(rule, task.day, day) ? day : step(day);
+  if (skip(start)) start = prev(start);
+  return graceStreak((d) => doneSet.has(dayKey(task.id, d)), start, prev, task.day);
 }
 export function habitStreak(task, doneSet, day) {
   return habitStreakInfo(task, doneSet, day).n;
@@ -107,7 +119,7 @@ export function habitStreak(task, doneSet, day) {
 // dwa z rzędu – koniec; dzisiejszy, jeszcze nieodhaczony dzień nie przerywa). Zadania zarchiwizowane – do dnia archiwizacji.
 //   tasks: [{ id, title, best, bestEnd, current, active }] (tylko cykliczne z serią ≥ 2, najdłuższe najpierw);
 //   perfect: najdłuższa / bieżąca seria dni ze wszystkimi zadaniami odhaczonymi (dni bez zadań pomijane, bez tolerancji)
-export function streakRecords(tasks, doneSet, today, rules = readRules()) {
+export function streakRecords(tasks, doneSet, today, rules = readRules(), free = readFree()) {
   const out = [];
   for (const t of tasks || []) {
     if (!t.isRecurring || !t.day) continue;
@@ -119,6 +131,7 @@ export function streakRecords(tasks, doneSet, today, rules = readRules()) {
     let bestEnd = '';
     for (let d = t.day; d <= end; d = shiftDay(d, 1)) {
       if (!isScheduled(rule, t.day, d)) continue;
+      if (!free.tasks?.[t.id] && freeOnDay(d, free)?.daily === 'pause') continue; // dzień wolny – nawyk wstrzymany
       if (doneSet.has(dayKey(t.id, d))) {
         n += 1;
         miss = 0;
@@ -142,7 +155,7 @@ export function streakRecords(tasks, doneSet, today, rules = readRules()) {
   let run = 0;
   let bestRun = 0;
   for (let d = first; d <= today; d = shiftDay(d, 1)) {
-    const p = dayProgress(tasks, doneSet, d, rules);
+    const p = dayProgress(tasks, doneSet, d, rules, free);
     if (!p.total) continue;
     if (p.done === p.total) bestRun = Math.max(bestRun, (run += 1));
     else if (d !== today) run = 0;

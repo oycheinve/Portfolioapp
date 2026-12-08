@@ -3,6 +3,7 @@
 // (albo gdy tabel jeszcze nie utworzono) w localStorage `wealth-app-weekly-tasks-v1` (także w kopii zapasowej JSON).
 // Moduł nie zmienia stanu portfela ani tabeli `portfolios`.
 import { getClient } from './cloud.js';
+import { freeForWeek, mondayOfWeekId, readFree, visibleIn } from './freePeriods.js';
 import { hasSubtasks, normSubtasks, subtasksMissing } from './subtasks.js';
 
 export { hasSubtasks, mainEffect, newSubId, normSubtasks, subDoneSet, subKey, subProgress } from './subtasks.js';
@@ -45,9 +46,12 @@ export const weekNumber = (id) => Number(id.split('-W')[1]);
 
 // ── Widoczność i postęp ──
 // Cykliczne: od tygodnia utworzenia do tygodnia archiwizacji (wyłącznie); jednorazowe: tylko w swoim tygodniu
-export function tasksForWeek(tasks, week) {
+// Tryb „Wolne” (freePeriods.js): w tygodniu wolnym tylko zadania tego okresu; zadania okresu – tylko w nim
+export function tasksForWeek(tasks, week, free = readFree()) {
+  const period = free.periods.length ? freeForWeek(mondayOfWeekId(week), free) : null;
   return tasks
     .filter((t) => (t.isRecurring ? t.weekId <= week && (!t.archivedWeek || week < t.archivedWeek) : t.weekId === week))
+    .filter((t) => visibleIn(t.id, period, free))
     .sort((a, b) => Number(b.isRecurring) - Number(a.isRecurring) || a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
 }
 

@@ -4,6 +4,7 @@
 //   VAPID_PUBLIC_KEY (albo VITE_VAPID_PUBLIC_KEY), VAPID_PRIVATE_KEY, VAPID_SUBJECT (np. mailto:ty@example.com),
 //   CRON_SECRET – sekret wywołań /api/push-cron (harmonogram w Supabase: pg_cron, supabase/push_subscriptions.sql).
 import webpush from 'web-push';
+import { EMPTY_FREE, FREE_KEY, parseFree } from '../src/lib/freePeriods.js';
 import { createClient } from '@supabase/supabase-js';
 import { env, envLike, supabaseServiceKey, supabaseUrl } from './_env.js';
 import { fetchNews } from './news.js';
@@ -14,7 +15,6 @@ import { NOTIFY_TITLE, articlesMessage, dueKinds, monthlySummaryMessage, weeklyS
 
 import { deadlinesMessage, dueDeadlines } from '../src/lib/deadlines.js';
 import { coachAlarms, computeCoachPill } from '../src/lib/coachAnalytics.js';
-import { weekId } from '../src/lib/weeklyTasks.js';
 import { freshShorts, matchShorts, shortsMessage } from '../src/lib/shorts.js';
 import { fetchKnfShorts } from './_lib/knf.js';
 import { loadCoachRaw } from './_lib/coach.js';
@@ -68,14 +68,17 @@ async function loadDailyTasks(sb, userId) {
   if (t.error || l.error) return { tasks: [], logs: [] }; // brak tabel zadań dziennych – brak przypomnienia
   // Reguły cykliczności (np. co 3 dni) z ustawień konta (ui_prefs) – przypomnienie tylko w zaplanowane dni
   let rules = {};
+  let free = EMPTY_FREE; // tryb „Wolne” – bez przypomnień o zwykłych zadaniach w dni wolne
   try {
     const p = await sb.from('portfolios').select('ui_prefs').eq('user_id', userId).maybeSingle();
     rules = JSON.parse(p.data?.ui_prefs?.['wealth-app-task-rules-v1'] || '{}') || {};
+    free = parseFree(p.data?.ui_prefs?.[FREE_KEY]);
   } catch {
     rules = {};
   }
   return {
     rules,
+    free,
     tasks: (t.data || []).map((r) => ({ id: r.id, title: r.title, isRecurring: r.is_recurring, day: r.day, archivedDay: r.archived_day })),
     logs: (l.data || []).map((r) => ({ taskId: r.task_id, day: r.day })),
   };
@@ -177,7 +180,7 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
       let msg = null;
       if (kind === 'tasks') {
         if (!taskCache.has(sub.user_id)) taskCache.set(sub.user_id, await loadTasks(sub.user_id));
-        msg = tasksReminderMessage(unfinishedDailyTasks(taskCache.get(sub.user_id), clock.day, taskCache.get(sub.user_id).rules || {}));
+        msg = tasksReminderMessage(unfinishedDailyTasks(taskCache.get(sub.user_id), clock.day, taskCache.get(sub.user_id).rules || {}, taskCache.get(sub.user_id).free || EMPTY_FREE));
       } else if (kind === 'news') {
         const { topics: all, items } = await loadNewsFn(sub.watch);
         const topics = all.filter((t) => !String(t.id).startsWith('custom:')); // raport – tylko spółki z portfela (jak dotąd)
@@ -250,7 +253,7 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
 }
 
 // ── Strażnik Trenera (0 wywołań AI w cronie): konto właściciela w fazie „active”, raz dziennie 18:00–20:59 ──
-// Szybkie przypomnienie bez AI: zadanie tygodniowe nieodhaczone w dniu, w którym zwykle je robisz. Alarmy wymagające
+// Bez sztywnych przypomnień o dniu wykonania zadań (zadania tygodniowe można robić w dowolny dzień). Alarmy wymagające
 // komentarza AI → osobny endpoint /api/coach-intervention (CRON_SECRET, fastFail), bez czekania na odpowiedź modelu.
 const GUARD_COOLDOWN_H = 60;
 async function coachGuard({ cfg, sb, now, dry, loaders, subs, send }) {
@@ -265,16 +268,8 @@ async function coachGuard({ cfg, sb, now, dry, loaders, subs, send }) {
     if (o.guard_state?.day === clock.day) continue;
     const raw = await (loaders.loadCoachRaw || loadCoachRaw)(sb, o.user_id, { days: 70 });
     const pill = computeCoachPill(raw, { now });
-    const dow = (new Date(`${clock.day}T12:00:00Z`).getUTCDay() + 6) % 7;
-    const wk = weekId(new Date(`${clock.day}T12:00:00`));
-    const doneWeek = new Set(raw.tasks.weekly.logs.filter((l) => l.weekId === wk).map((l) => l.taskId));
-    const due = raw.tasks.weekly.tasks.filter((t) => pill.tasks.typicalWeeklyDow[t.id] === dow && !doneWeek.has(t.id) && (t.isRecurring || t.weekId === wk));
-    const entry = { kind: 'coach-guard', user: o.user_id, day: clock.day, reminders: due.length, alarms: [] };
-    if (due.length) {
-      const msg = { title: 'FinTrack 🧭 Zwykle dziś', body: `Zwykle właśnie dziś robisz: ${due.slice(0, 3).map((t) => t.title).join(', ')} – jeszcze nieodhaczone w tym tygodniu.`, url: '/#/tasks', tag: 'coach-reminder' };
-      entry.message = msg;
-      if (!dry) for (const s of mine) await send(s, msg);
-    }
+    // Bez przypomnień „zwykle dziś robisz…” – dni z Planera / historii są orientacyjne, nie terminy
+    const entry = { kind: 'coach-guard', user: o.user_id, day: clock.day, alarms: [] };
     const alarms = coachAlarms(pill, now).filter((a) => a.ai);
     entry.alarms = alarms.map((a) => a.id);
     const cooled = !o.last_intervention_at || now.getTime() - new Date(o.last_intervention_at).getTime() >= GUARD_COOLDOWN_H * 3600000;

@@ -10,6 +10,7 @@ import { categoryPacing, defaultFoodRow } from './budget.js';
 import { expenseEvents, foodSplit, isWeekendDay, weekdayStats } from './spendingStats.js';
 import { KNOWN_SHOPS } from './impulse.js';
 import { tasksForDay } from './dailyTasks.js';
+import { FREE_KEY, EMPTY_FREE, freeLabel, freeOnDay, normFree } from './freePeriods.js';
 import { blockHours, pinsForDay } from './planner.js';
 
 const r0 = (v) => Math.round(Number(v) || 0);
@@ -43,6 +44,7 @@ export function prefsData(uiPrefs = {}) {
     budgetLog: parseJson(uiPrefs['wealth-app-budget-log-v1'], {}),
     planNotes: parseJson(uiPrefs['wealth-app-budget-plan-notes-v1'], {}),
     rules: parseJson(uiPrefs['wealth-app-task-rules-v1'], {}),
+    free: normFree(parseJson(uiPrefs[FREE_KEY], EMPTY_FREE)),
     news: parseJson(uiPrefs['wealth-app-news-digests-v1'], []),
   };
 }
@@ -196,7 +198,8 @@ function driftBlock(snapshots, budget, month, events, planNotes = {}) {
 }
 
 // ── Zadania, prokrastynacja, Planer ──
-function tasksBlock(tasks = {}, rules = {}, planner = null, events = [], today) {
+// Dni z okresów „Wolne” są pomijane w statystykach (inny rytm, plan zajęć nie obowiązuje) – nie psują średnich ani alarmów
+function tasksBlock(tasks = {}, rules = {}, planner = null, events = [], today, free = EMPTY_FREE) {
   const daily = tasks.daily || { tasks: [], logs: [] };
   const weekly = tasks.weekly || { tasks: [], logs: [] };
   const done = new Set((daily.logs || []).map((l) => `${l.taskId}|${l.day}`));
@@ -206,7 +209,8 @@ function tasksBlock(tasks = {}, rules = {}, planner = null, events = [], today) 
   const rate = { habit: [0, 0], oneoff: [0, 0], pinned: [0, 0], unpinned: [0, 0], heavy: [0, 0], light: [0, 0] };
   const perDay = {};
   for (const d of days) {
-    const list = tasksForDay(daily.tasks || [], d, rules);
+    if (freeOnDay(d, free)) continue;
+    const list = tasksForDay(daily.tasks || [], d, rules, EMPTY_FREE);
     if (!list.length) continue;
     const ok = list.filter((t) => done.has(`${t.id}|${d}`)).length;
     perDay[d] = ok / list.length;
@@ -230,16 +234,14 @@ function tasksBlock(tasks = {}, rules = {}, planner = null, events = [], today) 
   const hist = new Array(7).fill(0);
   let late = 0;
   let total = 0;
-  const typical = {};
   for (const l of weekly.logs || []) {
     if (!l.doneAt) continue;
     const d = isoDay(new Date(l.doneAt));
-    if (d < addDays(today, -56)) continue;
+    if (d < addDays(today, -56) || freeOnDay(d, free)) continue;
     const w = dowOf(d);
     hist[w] += 1;
     total += 1;
     if (w >= 4) late += 1;
-    (typical[l.taskId] ||= new Array(7).fill(0))[w] += 1;
   }
   const topDays = hist
     .map((n, i) => [DOW[i], n])
@@ -267,10 +269,17 @@ function tasksBlock(tasks = {}, rules = {}, planner = null, events = [], today) 
     lightPlanDaysPct: r('light'),
     weeklyDoneDays: topDays,
     weeklyLatePct: pct(late, total),
-    typicalWeeklyDow: Object.fromEntries(Object.entries(typical).map(([id, h]) => [id, h.indexOf(Math.max(...h))])),
     impulseOnGoodHabitDaysMonThu: avg(good),
     impulseOnWeakHabitDaysMonThu: avg(bad),
+    freeNow: freeInfo(free, today),
   };
+}
+
+// Okres „Wolne” dziś / najbliższy (dla AI: neutralny czas poza zwykłym rytmem – bez oceniania zadań)
+function freeInfo(free, today) {
+  const p = freeOnDay(today, free) || (free.periods || []).filter((x) => x.from > today).sort((a, b) => a.from.localeCompare(b.from))[0];
+  if (!p) return null;
+  return { active: p.from <= today, label: clip(freeLabel(p), 40), from: p.from, to: p.to, habitsPaused: p.daily === 'pause' };
 }
 
 // Skład portfela (bez wyceny rynkowej): udział kont w ostatniej migawce wartości i walory z dodatnią liczbą sztuk
@@ -336,7 +345,7 @@ export function computeCoachPill(raw, { now = new Date(), days = 28 } = {}) {
     finance: financeBlock(events, raw.profile, today, food?.name || ''),
     drift: driftBlock(raw.snapshots, raw.budget, month, events, raw.planNotes),
     pacing: categoryPacing(rows, month, now, raw.budgetLog?.[month] || []).slice(0, 8),
-    tasks: tasksBlock(raw.tasks, raw.rules, raw.planner, all, today),
+    tasks: tasksBlock(raw.tasks, raw.rules, raw.planner, all, today, normFree(raw.free)),
     portfolio: portfolioBlock(raw.state, raw.profile, raw.news, today),
   };
 }
@@ -394,7 +403,7 @@ export function sanitizeCoachPayload(value, depth = 0) {
   if (typeof value === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      if (SENSITIVE_KEYS.test(k) || k === 'typicalWeeklyDow') continue; // identyfikatory zadań / kont – nie są potrzebne AI
+      if (SENSITIVE_KEYS.test(k)) continue; // identyfikatory zadań / kont – nie są potrzebne AI
       out[k] = sanitizeCoachPayload(v, depth + 1);
     }
     return out;
@@ -406,6 +415,7 @@ export function sanitizeCoachPayload(value, depth = 0) {
 export function coachAlarms(pill, now = new Date()) {
   const out = [];
   const t = pill.tasks;
+  if (t.freeNow?.active) return out; // okres „Wolne” – Trener nie alarmuje
   if (t.lastTwoDaysPct.length === 2 && t.dailyPct28d !== null && t.lastTwoDaysPct.every((v) => v <= t.dailyPct28d - 25)) out.push({ id: 'consistency', ai: true, text: `2 dni z rzędu konsekwencja ${t.lastTwoDaysPct.join('% i ')}% (średnio ${t.dailyPct28d}%)` });
   const f = pill.finance.weekdays;
   if (f.impulsePctMonThu14d !== null && f.impulsePctMonThuPrev14d !== null && f.impulsePctMonThu14d >= f.impulsePctMonThuPrev14d + 10) out.push({ id: 'weekday-impulse', ai: true, text: `zachcianki w dni robocze ${f.impulsePctMonThu14d}% (wcześniej ${f.impulsePctMonThuPrev14d}%)` });

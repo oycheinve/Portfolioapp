@@ -8,6 +8,8 @@ import { dailyCloudStore, dailyLocalStore, dayId, tasksForDay } from '../lib/dai
 import { MissingTablesError, cloudStore, hasSubtasks, localStore, mainEffect, subDoneSet, subKey, subProgress, tasksForWeek, weekId } from '../lib/weeklyTasks.js';
 import { ProgressBox, SubtaskBadge, SubtaskList } from '../components/tasks/Subtasks.jsx';
 import { withPeriodSubs } from '../lib/subtasks.js';
+import { useFree } from '../components/tasks/FreePeriods.jsx';
+import { freeLabel, freeOnDay } from '../lib/freePeriods.js';
 import { monthId, monthlyCloudStore, monthlyLocalStore, tasksForMonth } from '../lib/monthlyTasks.js';
 import { Card, Field, Input, Modal, Segmented, Select } from '../components/ui.jsx';
 
@@ -50,6 +52,7 @@ export default function PlannerView({ onNavigate }) {
   const today = dayId();
   const [anchor, setAnchor] = useState(today);
   const [editor, setEditor] = useState(null); // { type: 'block' | 'pin', day, pin? (edycja wpięcia) }
+  const free = useFree(); // tryb „Wolne”: plan zajęć i wpięcia w tych dniach nie obowiązują
 
   const reloadTasks = useCallback(() => loadAllTasks(userId).then(setTasks).catch(() => setTasks({})), [userId]);
   useEffect(() => {
@@ -168,13 +171,14 @@ export default function PlannerView({ onNavigate }) {
             <Pin size={14} /> Wepnij zadanie
           </button>
         </div>
+        <p className="mt-2 text-[11px] text-stone-500 dark:text-stone-400">Dni wpiętych zadań są orientacyjne – zadanie tygodniowe możesz zrobić w dowolny dzień, Trener tego nie rozlicza.</p>
         {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
       </section>
 
       {view === 'WEEK' ? (
         <div className="space-y-1.5" aria-label="Cały tydzień">
           {days.map((d) => (
-            <WeekRow key={d} day={d} today={today} planner={planner} tasks={tasks} onToggle={toggle} onRemovePin={removePin} onEditPin={editPin} onOpen={() => (setAnchor(d), setView('DAY'))} />
+            <WeekRow key={d} day={d} today={today} planner={planner} free={free} tasks={tasks} onToggle={toggle} onRemovePin={removePin} onEditPin={editPin} onOpen={() => (setAnchor(d), setView('DAY'))} />
           ))}
         </div>
       ) : (
@@ -186,6 +190,7 @@ export default function PlannerView({ onNavigate }) {
               today={today}
               compact={view === 'DAY3'}
               planner={planner}
+              free={free}
               tasks={tasks}
               onToggle={toggle}
               onRemoveBlock={(id) => persist({ ...planner, blocks: planner.blocks.filter((b) => b.id !== id) })}
@@ -254,9 +259,10 @@ function PinRow({ pin, day, tasks, onToggle, onRemove, onEdit, compact }) {
   );
 }
 
-function DayColumn({ day, today, compact, planner, tasks, onToggle, onRemoveBlock, onRemovePin, onEditPin }) {
-  const blocks = blocksForDay(planner, day);
-  const pins = pinsForDay(planner, day);
+function DayColumn({ day, today, compact, planner, free, tasks, onToggle, onRemoveBlock, onRemovePin, onEditPin }) {
+  const off = free?.periods.length ? freeOnDay(day, free) : null;
+  const blocks = off ? [] : blocksForDay(planner, day);
+  const pins = off ? [] : pinsForDay(planner, day);
   const groups = [...PARTS, { id: '', label: 'W ciągu dnia' }].map((p) => ({ ...p, pins: pins.filter((x) => (x.part || '') === p.id) })).filter((g) => g.pins.length);
   return (
     <section className={`min-w-0 rounded-2xl border bg-white p-2 shadow-sm dark:bg-neutral-900 ${day === today ? 'border-blue-300 dark:border-blue-400/40' : 'border-stone-200 dark:border-white/10'}`} aria-label={dayTitle(day)}>
@@ -289,14 +295,15 @@ function DayColumn({ day, today, compact, planner, tasks, onToggle, onRemoveBloc
           </ul>
         </div>
       ))}
-      {!blocks.length && !pins.length && <p className="text-[11px] text-stone-400">Wolne</p>}
+      {!blocks.length && !pins.length && <p className={`text-[11px] ${off ? 'text-sky-600 dark:text-sky-300' : 'text-stone-400'}`}>{off ? `🌴 ${freeLabel(off)}` : 'Wolne'}</p>}
     </section>
   );
 }
 
-function WeekRow({ day, today, planner, tasks, onToggle, onRemovePin, onEditPin, onOpen }) {
-  const blocks = blocksForDay(planner, day);
-  const pins = pinsForDay(planner, day);
+function WeekRow({ day, today, planner, free, tasks, onToggle, onRemovePin, onEditPin, onOpen }) {
+  const off = free?.periods.length ? freeOnDay(day, free) : null;
+  const blocks = off ? [] : blocksForDay(planner, day);
+  const pins = off ? [] : pinsForDay(planner, day);
   const done = pins.filter((p) => isPinDone(p, day, tasks)).length;
   return (
     <section className={`flex min-w-0 items-start gap-2 rounded-xl border bg-white px-2.5 py-2 dark:bg-neutral-900 ${day === today ? 'border-blue-300 dark:border-blue-400/40' : 'border-stone-200 dark:border-white/10'}`} aria-label={dayTitle(day)}>
@@ -312,7 +319,7 @@ function WeekRow({ day, today, planner, tasks, onToggle, onRemovePin, onEditPin,
             ))}
           </ul>
         )}
-        {!blocks.length && !pins.length && <span className="text-[11px] text-stone-400">wolne</span>}
+        {!blocks.length && !pins.length && <span className={`text-[11px] ${off ? 'text-sky-600 dark:text-sky-300' : 'text-stone-400'}`}>{off ? `🌴 ${freeLabel(off)}` : 'wolne'}</span>}
       </div>
       {pins.length > 0 && <span className="shrink-0 text-[10px] text-stone-400 tabular">{done}/{pins.length}</span>}
     </section>

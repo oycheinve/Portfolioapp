@@ -5,6 +5,7 @@
 //  • niedziela wieczorem – przegląd tygodnia; ostatni dzień miesiąca wieczorem – podsumowanie miesiąca.
 // Bez zależności od przeglądarki i Reacta.
 import { GENERAL_ID, classifyArticle } from './newsSubject.js';
+import { EMPTY_FREE, freeOnDay, visibleIn } from './freePeriods.js';
 import { isNoiseTitle } from './newsFilter.js';
 import { isScheduled } from './taskRules.js';
 
@@ -84,10 +85,13 @@ export function previousDay(day) {
 
 // Zadania dzienne widoczne w dniu (nawyki od dnia startu do zakończenia, jednodniowe w swoim dniu), niewykonane
 // rules – reguły cykliczności zadań (np. co 3 dni; taskRules.js) – przypomnienie tylko w zaplanowane dni
-export function unfinishedDailyTasks({ tasks = [], logs = [] }, day, rules = {}) {
+// free – tryb „Wolne” (freePeriods.js): w dzień wolny tylko zadania okresu (zwykłe – przy 'keep')
+export function unfinishedDailyTasks({ tasks = [], logs = [] }, day, rules = {}, free = EMPTY_FREE) {
   const done = new Set(logs.map((l) => `${l.taskId}|${l.day}`));
+  const period = free.periods?.length ? freeOnDay(day, free) : null;
   return tasks
     .filter((t) => (t.isRecurring ? t.day <= day && (!t.archivedDay || day < t.archivedDay) && isScheduled(rules[t.id], t.day, day) : t.day === day))
+    .filter((t) => visibleIn(t.id, period, free, { keepRegular: period?.daily === 'keep' }))
     .filter((t) => !done.has(`${t.id}|${day}`));
 }
 

@@ -10,6 +10,8 @@ import { GroupedTaskList, TaskGroupBar, useTaskCategories } from './TaskGroups.j
 import ScheduledCard, { PlanInput } from './ScheduledCard.jsx';
 import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList, useSubtasks } from './Subtasks.jsx';
 import { hasSubtasks, withPeriodSubs } from '../../lib/subtasks.js';
+import { FreeBanner, tagFreeTask, useFree } from './FreePeriods.jsx';
+import { freeForMonth } from '../../lib/freePeriods.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const plDays = (n) => (n === 1 ? 'dzień' : 'dni');
@@ -20,8 +22,15 @@ const stepBtn = 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounde
 const plMonths = (n) => (n === 1 ? 'miesiąc' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'miesiące' : 'miesięcy');
 
 // Seria zadania co miesiąc z tolerancją jednej przerwy (jak serie dzienne): jeden pominięty miesiąc nie zeruje serii
-function monthStreak(task, doneSet, month) {
-  return graceStreak((m) => doneSet.has(monthKey(task.id, m)), month, (m) => shiftMonthId(m, -1), task.month);
+// Miesiące wolne (tryb „Wolne” ≥ 4 tyg.) są pomijane – nie przerywają serii zwykłego zadania
+function monthStreak(task, doneSet, month, free) {
+  const skip = (m) => free?.periods.length && !free.tasks?.[task.id] && freeForMonth(m, free);
+  const prev = (m) => {
+    let p = shiftMonthId(m, -1);
+    for (let i = 0; i < 24 && p >= task.month && skip(p); i += 1) p = shiftMonthId(p, -1);
+    return p;
+  };
+  return graceStreak((m) => doneSet.has(monthKey(task.id, m)), skip(month) ? prev(month) : month, prev, task.month);
 }
 
 // Zadania miesięczne: większe obowiązki co miesiąc (audyt portfela, przegląd subskrypcji…) i zadania na dany miesiąc,
@@ -76,7 +85,9 @@ export default function MonthlyTasksPanel({ onDataChange }) {
   const doneSet = useMemo(() => monthDoneSet(data.logs), [data.logs]);
   const progressMap = useMemo(() => monthProgressMap(data.logs), [data.logs]);
   const progressReady = store.progressReady !== false;
-  const list = useMemo(() => tasksForMonth(data.tasks, month), [data.tasks, month]);
+  const free = useFree();
+  const freeMonth = free.periods.length ? freeForMonth(month, free) : null;
+  const list = useMemo(() => tasksForMonth(data.tasks, month, free), [data.tasks, month, free]);
   // Kategorie (BETA): automatyczne grupowanie w sekcje (Dom, Praca, Finanse…) – pamięć, słownik, AI w tle
   const cats = useTaskCategories(list.map((t) => t.title));
   const progress = monthProgress(data.tasks, doneSet, month);
@@ -127,6 +138,7 @@ export default function MonthlyTasksPanel({ onDataChange }) {
     if (!title.trim()) return;
     const target = withTarget && progressReady ? Number(String(goal.target).replace(',', '.')) : null;
     const task = makeMonthlyTask({ title, isRecurring: kind === 'HABIT', month, target, unit: goal.unit, step: Number(String(goal.step).replace(',', '.')) || 1, subtasks: sub.ready && !target ? newSubs.map((x) => ({ ...x, p: month })) : [] });
+    tagFreeTask(task.id, freeMonth); // miesiąc wolny – zadanie tylko na ten okres
     setNewSubs([]);
     setFormKey((k) => k + 1);
     setTitle('');
@@ -178,6 +190,7 @@ export default function MonthlyTasksPanel({ onDataChange }) {
           W bazie Supabase brakuje tabel zadań miesięcznych – uruchom raz skrypt <code className="font-mono text-xs">supabase/monthly_tasks.sql</code> (SQL Editor → Run). Do tego czasu zadania miesięczne zapisują się tylko w tej przeglądarce.
         </p>
       )}
+      <FreeBanner period={freeMonth} what="wolny miesiąc: zwykłe zadania miesięczne nie obowiązują, dodaj własne na ten czas" />
 
       <section className="min-w-0 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5 dark:border-white/10 dark:bg-neutral-900" aria-label="Miesiąc">
         <div className="flex items-center gap-2">
@@ -296,7 +309,7 @@ export default function MonthlyTasksPanel({ onDataChange }) {
                   cats={cats}
                   renderItem={(t) => {
                     const done = doneSet.has(monthKey(t.id, month));
-                    const info = t.isRecurring ? monthStreak(t, doneSet, month) : { n: 0, gaps: 0, atRisk: false };
+                    const info = t.isRecurring ? monthStreak(t, doneSet, month, free) : { n: 0, gaps: 0, atRisk: false };
                     const streak = info.n;
                     const target = hasTarget(t) ? Number(t.target) : null;
                     const value = progressMap.get(monthKey(t.id, month)) || (target && done ? target : 0);
