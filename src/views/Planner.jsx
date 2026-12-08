@@ -8,7 +8,7 @@ import { dailyCloudStore, dailyLocalStore, dayId, tasksForDay } from '../lib/dai
 import { MissingTablesError, cloudStore, hasSubtasks, localStore, mainEffect, subDoneSet, subKey, subProgress, tasksForWeek, weekId } from '../lib/weeklyTasks.js';
 import { ProgressBox, SubtaskBadge, SubtaskList } from '../components/tasks/Subtasks.jsx';
 import { withPeriodSubs } from '../lib/subtasks.js';
-import { useFree } from '../components/tasks/FreePeriods.jsx';
+import { FreePeriodsCard, useFree } from '../components/tasks/FreePeriods.jsx';
 import { freeLabel, freeOnDay } from '../lib/freePeriods.js';
 import { monthId, monthlyCloudStore, monthlyLocalStore, tasksForMonth } from '../lib/monthlyTasks.js';
 import { Card, Field, Input, Modal, Segmented, Select } from '../components/ui.jsx';
@@ -135,6 +135,7 @@ export default function PlannerView({ onNavigate }) {
 
   return (
     <div className="space-y-3">
+      <FreePeriodsCard />
       <section className="rounded-2xl border border-stone-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-neutral-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1">

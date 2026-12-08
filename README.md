@@ -442,7 +442,7 @@ W formularzu zadania dziennego trzecia opcja **„Inaczej…”** – pole regu�
 
 ## Zadania – tryb „Wolne” (ferie, wyjazd) i elastyczny Planer
 
-W zakładce **Zadania** nad przełącznikiem rodzajów jest wąska karta **„Wolne”** (`src/components/tasks/FreePeriods.jsx`). Przycisk „Ustaw” / „Zarządzaj” pozwala dodać okres (od–do, nazwa np. „Ferie świąteczne” i opcja „Wstrzymaj też zadania dzienne”) albo go usunąć. Gdy okres trwa, karta pokazuje „Ferie świąteczne do 6.01 · zwykły rytm wstrzymany”, a w panelach jest krótki baner. Reguły są w `src/lib/freePeriods.js`, wspólnym dla aplikacji i serwera.
+W zakładce **Planer Tygodnia** na górze jest wąska karta **„Wolne”** (`src/components/tasks/FreePeriods.jsx`). Przycisk „Ustaw” / „Zarządzaj” pozwala dodać okres (od–do, nazwa np. „Ferie świąteczne” i opcja „Wstrzymaj też zadania dzienne”) albo go usunąć. Gdy okres trwa, karta pokazuje „Ferie świąteczne do 6.01 · zwykły rytm wstrzymany”, a w panelach Zadań jest krótki baner. Reguły są w `src/lib/freePeriods.js`, wspólnym dla aplikacji i serwera.
 
 W czasie wolnego:
 - **Tygodniowe:** w tygodniu, w którym ≥ 4 dni przypadają na wolne, zwykłe zadania znikają i lista jest pusta. Wracają same po wolnym.

@@ -12,7 +12,7 @@ import { Card, Segmented } from '../components/ui.jsx';
 import DailyTasksPanel from '../components/tasks/DailyTasksPanel.jsx';
 import MonthlyTasksPanel from '../components/tasks/MonthlyTasksPanel.jsx';
 import { consistencyScore, loadAllTasks, moveWeeklyTasks } from '../lib/taskStats.js';
-import { FreeBanner, FreePeriodsCard, tagFreeTask, useFree } from '../components/tasks/FreePeriods.jsx';
+import { FreeBanner, tagFreeTask, useFree } from '../components/tasks/FreePeriods.jsx';
 import { freeForWeek, mondayOfWeekId } from '../lib/freePeriods.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -83,7 +83,6 @@ export default function TasksView() {
   return (
     <div className="space-y-3 sm:space-y-4">
       <ConsistencyCard data={all} />
-      <FreePeriodsCard />
       {overdue.length > 0 && <CarryOverBanner tasks={overdue} busy={moving} onMove={carryOver} onIgnore={closeCarry} />}
       <div className="flex justify-center">
         <Segmented
