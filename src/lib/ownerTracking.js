@@ -124,6 +124,7 @@ async function shoppingStore() {
   }
   return localStore;
 }
+const RECENT_DONE_MS = 48 * 3600 * 1000;
 export async function openShoppingItems() {
   if (!trackingOn()) return { items: [], store: null };
   let store = await shoppingStore();
@@ -137,10 +138,15 @@ export async function openShoppingItems() {
   const index = buildPriceIndex();
   const overrides = readPriceOverrides();
   const ai = readAiPrices();
+  // Także pozycje odhaczone w ciągu ostatnich 48 h (skreślone w sklepie, paragon skanowany później) – liczą się jako
+  // „z listy”, ale nie są odhaczane ponownie (done: true)
+  const since = Date.now() - RECENT_DONE_MS;
+  const recent = (i) => i.done && Date.parse(i.doneAt || '') >= since;
   const items = (data.items || [])
-    .filter((i) => !i.done && String(i.title || '').trim())
+    .filter((i) => (!i.done || recent(i)) && String(i.title || '').trim())
+    .sort((a, b) => Number(!!a.done) - Number(!!b.done)) // najpierw nieodhaczone (limit 60)
     .slice(0, 60)
-    .map((i) => ({ id: i.id, title: String(i.title).trim(), quantity: i.quantity || '', estimate: estimatePrice(i.title, i.quantity, index, overrides, ai)?.total ?? null }));
+    .map((i) => ({ id: i.id, title: String(i.title).trim(), quantity: i.quantity || '', done: !!i.done, estimate: estimatePrice(i.title, i.quantity, index, overrides, ai)?.total ?? null }));
   return { items, store };
 }
 export async function markShoppingDone(store, ids) {

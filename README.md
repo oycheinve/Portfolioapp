@@ -464,7 +464,7 @@ Endpointy: `api/push-cron.js` (przegląd subskrypcji w strefie czasowej użytkow
 
 ## Lista zakupów – automatyczne odhaczanie z notatki zakupu
 
-Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właściciel; inne konta po włączeniu statystyk) notatka jest porównywana z niezaznaczonymi pozycjami Listy zakupów (`noteListMatches` w `src/lib/receiptMemory.js`, bez AI): pasuje rodzaj produktu, czyli pierwsze słowo z listy w odmianie („Mleko” ↔ „2 mleka”, „Chleb” ↔ „chlebek”, „Kabanosy Tarczyński” ↔ „kabanosy krakus”), ale nie inny produkt o podobnym początku („Ser żółty” ≠ „serek”). Dopasowane pozycje odhaczane same, z komunikatem „Lista zakupów: odhaczono …”. Paragony – jak dotąd (dopasowanie AI + pamięć poprawek, opcja „Odhacz na liście” w weryfikacji).
+Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właściciel; inne konta po włączeniu statystyk) notatka jest porównywana z niezaznaczonymi pozycjami Listy zakupów (`noteListMatches` w `src/lib/receiptMemory.js`, bez AI): pasuje rodzaj produktu, czyli pierwsze słowo z listy w odmianie („Mleko” ↔ „2 mleka”, „Chleb” ↔ „chlebek”, „Kabanosy Tarczyński” ↔ „kabanosy krakus”), ale nie inny produkt o podobnym początku („Ser żółty” ≠ „serek”). Dopasowane pozycje odhaczane same, z komunikatem „Lista zakupów: odhaczono …”. Paragony – jak dotąd (dopasowanie AI + pamięć poprawek, opcja „Odhacz na liście” w weryfikacji). Przy paragonie liczą się też pozycje **odhaczone w ciągu ostatnich 48 h** (skreślone w trakcie zakupów, paragon skanowany po wyjściu ze sklepu) – trafiają do „z listy”, a nie „poza listą”, i nie są odhaczane ponownie (`openShoppingItems`, pole `done`).
 
 ## Portfel – wersja uproszczona
 

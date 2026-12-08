@@ -139,7 +139,7 @@ export function ReceiptScanner({ rows, onSave, month }) {
           return { name: it.name, amount: itemShare(it), category: rows.find((r) => r.id === it.rowId)?.name || '', isImpulse: !!it.isImpulse, matched: m ? m.title : null, estimate: m ? m.estimate : null, ...(l && l.listUnits < l.units ? { listAmount: Math.round(l.listShare * 100) / 100, listUnits: l.listUnits, units: l.units } : {}) };
         }),
       });
-      if (owner.markDone) markShoppingDone(ownerList.current.store, [...new Set(ownerList.current.items.filter((x) => owner.matched.some((l) => l.match.title.toLowerCase() === x.title.toLowerCase())).map((x) => x.id))]).then((n) => n && actions.notify(`Lista zakupów: odhaczono ${n} ${n === 1 ? 'pozycję' : 'pozycji'} z paragonu`, 'success'));
+      if (owner.markDone) markShoppingDone(ownerList.current.store, [...new Set(ownerList.current.items.filter((x) => !x.done && owner.matched.some((l) => l.match.title.toLowerCase() === x.title.toLowerCase())).map((x) => x.id))]).then((n) => n && actions.notify(`Lista zakupów: odhaczono ${n} ${n === 1 ? 'pozycję' : 'pozycji'} z paragonu`, 'success'));
     }
     const saved = { id: receipt.id || `rc${Date.now().toString(36)}`, shop: receipt.shop, date: receipt.date, time: receipt.time || '', items: receipt.items.map(toStored(rows)), total: t.share, fullTotal: t.sum, ...(t.halved > 0 ? { halved: t.halved } : {}), printedTotal: t.printed, rowId: parts[0]?.id || '', month, savedAt: new Date().toISOString(), auto };
     writeReceipts([saved, ...readReceipts().filter((r) => r.id !== saved.id)]);
