@@ -3,7 +3,7 @@
 //   musi pasować do początku słowa z paragonu (bez wielkości liter i polskich znaków, z tolerancją końcówek:
 //   szynka / szynki / szynkowa); pełna zgodność nazwy ma pierwszeństwo.
 // • Cena za sztukę: wartość pozycji / ilość (dla ilości całkowitych, np. 2 × mleko); dla wagi (kg) – cała pozycja,
-//   tak jak zwykle się ją kupuje. Szacunek: średnia ważona częstotliwością zakupów z 12 miesięcy (każdy zakup × sztuki); podgląd pokazuje też ostatnią cenę.
+//   tak jak zwykle się ją kupuje. Szacunek: średnia arytmetyczna ważona liczbą kupionych sztuk (na wagę – kilogramów) z całej historii; podgląd pokazuje sposób obliczenia i ostatnią cenę.
 // • Korekta użytkownika (`wealth-app-shopping-prices-v1`, per użytkownik – urządzenie + chmura) ma pierwszeństwo,
 //   dopóki nie pojawi się nowszy paragon z tym produktem (wtedy wraca cena z paragonu).
 // • AI (fallback, `wealth-app-shopping-ai-prices-v1`): gdy słowa nie pasują – dopasowanie semantyczne do nazwy z paragonów
@@ -233,15 +233,29 @@ function matches(index, title) {
   const ck = canonKey(title);
   return index.filter((x) => x.full === key || x.ckey === ck || (ws.length > 0 && ws.every((w) => x.words.some((r) => r.startsWith(stem(w))))));
 }
-// Średnia ważona częstotliwością: każdy zakup (× liczba sztuk) z ostatnich 12 miesięcy – cena kupowana częściej
-// waży więcej; bez zakupów w tym czasie – cała historia
-const YEAR_DAYS = 365;
-function weightedAvg(hits, value, weight = (x) => x.n || 1) {
-  const since = new Date(Date.now() - YEAR_DAYS * 86400000).toISOString().slice(0, 10);
-  const recent = hits.filter((x) => String(x.date) >= since);
-  const pool = recent.length ? recent : hits;
+// Średnia arytmetyczna ważona (jak w szkole), z całej historii zakupów, bez dodatkowych wag dla nowszych:
+//   (cena1 × ilość1 + cena2 × ilość2 + …) / (ilość1 + ilość2 + …)
+// Każda kupiona sztuka to osobna obserwacja (3 szt. na jednym paragonie = 3 obserwacje); dla zakupów na wagę
+// ilością są kilogramy. calc – sposób obliczenia, np. „(6,00 × 1 + 8,00 × 2 + 10,00 × 1) / 4 szt. = 8,00 zł”
+const num = (v, d = 2) => Number(v).toLocaleString('pl-PL', { minimumFractionDigits: d === 2 ? 2 : 0, maximumFractionDigits: d });
+function weightedAvg(hits, value, weight = (x) => x.n || 1, unit = 'szt.') {
+  const pool = hits.filter((x) => value(x) > 0 && weight(x) > 0);
   const w = pool.reduce((s, x) => s + weight(x), 0);
-  return pool.length && w > 0 ? { avg: round2(pool.reduce((s, x) => s + value(x) * weight(x), 0) / w), count: pool.length } : { avg: null, count: 0 };
+  if (!pool.length || !(w > 0)) return { avg: null, count: 0, qty: 0, calc: '' };
+  const sum = pool.reduce((s, x) => s + value(x) * weight(x), 0);
+  const avg = round2(sum / w);
+  // Te same ceny zebrane razem (cena × łączna ilość); przy wielu różnych cenach – sama suma
+  const by = new Map();
+  for (const x of pool) {
+    const k = round2(value(x)).toFixed(2);
+    by.set(k, (by.get(k) || 0) + weight(x));
+  }
+  const kg = unit === 'kg';
+  const q = (v) => (kg ? `${num(v, 3)} kg` : num(v, 3));
+  const parts = [...by.entries()].sort((a, b) => a[0] - b[0]).map(([price, n]) => `${num(price)} × ${q(n)}`);
+  const total = `${num(w, 3)} ${unit}`;
+  const calc = parts.length <= 6 ? `(${parts.join(' + ')}) / ${total} = ${num(avg)} zł` : `${num(sum)} zł / ${total} = ${num(avg)} zł`;
+  return { avg, count: pool.length, qty: Math.round(w * 1000) / 1000, calc };
 }
 // Nazwa do wyświetlenia: od AI i z polskimi znakami („Parówki”) lepsza niż odczyt OCR („Parowki”), potem najczęstsza
 const nameScore = (x) => (x.ai ? 2 : 0) + (/[ąćęłńóśźż]/i.test(x.product || '') ? 1 : 0);
@@ -390,13 +404,14 @@ export function estimatePrice(title, quantity, index, overrides = readPriceOverr
     hits = index.filter((x) => x.full === priceKey(a.match));
     semantic = hits.length > 0;
   }
-  const { avg, count: avgCount } = weightedAvg(hits, (x) => x.unit);
+  const { avg, count: avgCount, calc } = weightedAvg(hits, (x) => x.unit);
   const last = hits[0] || null;
   const ov = overrides[priceKey(title)];
   const useOverride = ov && (!last || String(ov.at) >= String(last.date));
   // Cena za kg z ostatnich ważonych zakupów (paragony) i typowa waga zakupu
   const weighed = hits.filter((x) => x.perKg > 0);
-  const receiptsPerKg = weightedAvg(weighed, (x) => x.perKg, () => 1).avg;
+  const kgAvg = weightedAvg(weighed, (x) => x.perKg, (x) => x.kg, 'kg'); // cena za kg ważona kilogramami
+  const receiptsPerKg = kgAvg.avg;
   const typicalKg = weighed.length ? Math.round((weighed.reduce((s, x) => s + x.kg, 0) / weighed.length) * 1000) / 1000 : null;
   const q = parseQuantity(quantity);
 
@@ -408,7 +423,7 @@ export function estimatePrice(title, quantity, index, overrides = readPriceOverr
     if (perKg !== null) {
       const lastKg = weighed[0] || null;
       const source = userKg !== null ? 'user' : aiKg !== null ? 'ai' : 'receipts';
-      return { price: perKg, source, mode: 'kg', perKg, weightKg: q.kg, typicalKg, deposit: 0, semantic, aiUnit: source === 'ai' ? a.unit || '1 kg' : '', last: lastKg?.perKg ?? null, lastDate: lastKg?.date || '', lastName: lastKg?.name || '', avg: receiptsPerKg, count: weighed.length, avgCount: weightedAvg(weighed, (x) => x.perKg, () => 1).count, factor: 1, total: round2(perKg * q.kg) };
+      return { price: perKg, source, mode: 'kg', perKg, weightKg: q.kg, typicalKg, deposit: 0, semantic, aiUnit: source === 'ai' ? a.unit || '1 kg' : '', last: lastKg?.perKg ?? null, lastDate: lastKg?.date || '', lastName: lastKg?.name || '', avg: receiptsPerKg, count: weighed.length, avgCount: kgAvg.count, calc: kgAvg.calc, factor: 1, total: round2(perKg * q.kg) };
     }
   }
 
@@ -437,6 +452,7 @@ export function estimatePrice(title, quantity, index, overrides = readPriceOverr
     avg,
     count: hits.length,
     avgCount,
+    calc,
     factor,
     total: round2(price * factor),
   };
