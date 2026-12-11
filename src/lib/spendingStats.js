@@ -136,8 +136,36 @@ const fold = (t) => ` ${String(t || '').toLowerCase().replace(/ł/g, 'l').normal
 const EAT_OUT = [' pizz', ' kebab', ' kebs', ' burger', ' mcdonald', ' mc donald', ' mcd ', ' kfc', ' subway', ' pyszne', ' glovo', ' uber eats', ' ubereats', ' wolt', ' bolt food', ' restaurac', ' bistro', ' bar ', ' kawiarn', ' na wynos', ' z dowozem', ' dowoz', ' dostaw', ' sushi', ' zapiekank', ' obiad na miescie', ' na miescie', ' lunch', ' stolowk', ' starbucks', ' costa', ' food truck', ' ramen', ' pho ', ' thai', ' kfc'];
 const READY = [' danie gotowe', ' dania gotowe', ' gotowe danie', ' gotowiec', ' gotowce', ' gotowy obiad', ' lasagne', ' pierogi mrozon', ' zupa w kubku', ' zupka chinsk', ' hot dog', ' hotdog', ' kanapka', ' sandwich', ' wrap', ' salatka gotowa', ' pizza mrozon', ' mrozonka', ' frytki mrozon', ' zabka cafe'];
 const SWEETS_SHOP_CATS = new Set(['Słodycze i przekąski']);
-export function foodGroup({ name = '', category = '', shop = '' }) {
+// Sklepy typu convenience: kanapki, burgery, panini, tortille, hot-dogi z lady to gotowce, nie „na mieście”
+const CONVENIENCE = [' zabka', ' zabce', ' freshmarket', ' carrefour express', ' orlen', ' circle k', ' bp ', ' shell', ' moya', ' amic', ' lewiatan', ' stokrotka express'];
+const READY_SNACKS = [' burger', ' panini', ' tortill', ' bulka z', ' kanapk', ' zapiekank', ' wrap', ' hot dog', ' hotdog', ' pizza', ' salatk', ' bagiet'];
+// Grupy przypisane przez AI (wealth-app-food-groups-v1: { nazwa po normalizacji: grupa }) – mają pierwszeństwo przed słownikiem
+export const FOOD_GROUPS_KEY = 'wealth-app-food-groups-v1';
+export const foodKey = (name) => fold(name).trim().slice(0, 80);
+export function readFoodGroups() {
+  try {
+    const v = JSON.parse(localStorage.getItem(FOOD_GROUPS_KEY) || 'null');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+export function writeFoodGroups(asked, result = {}) {
+  const all = { ...readFoodGroups() };
+  for (const n of asked) all[foodKey(n)] = FOOD_GROUPS.includes(result[n]) ? result[n] : '';
+  try {
+    localStorage.setItem(FOOD_GROUPS_KEY, JSON.stringify(all));
+    window.dispatchEvent(new CustomEvent('wealth-app-prefs-changed', { detail: { key: FOOD_GROUPS_KEY } }));
+  } catch {
+    // brak localStorage
+  }
+  return all;
+}
+export function foodGroup({ name = '', category = '', shop = '' }, ai = null) {
+  const own = ai?.[foodKey(name)];
+  if (own && FOOD_GROUPS.includes(own)) return own;
   const t = fold(`${name} ${shop}`);
+  if (CONVENIENCE.some((w) => fold(shop).includes(w)) && READY_SNACKS.some((w) => fold(name).includes(w))) return 'Gotowce';
   if (EAT_OUT.some((w) => t.includes(w))) return 'Na mieście / dostawy';
   if (READY.some((w) => t.includes(w))) return 'Gotowce';
   if (SWEETS_SHOP_CATS.has(category) || impulseHint(name)) return 'Słodycze i napoje';
@@ -147,7 +175,7 @@ export function foodGroup({ name = '', category = '', shop = '' }) {
 // itemMatch(item) – pozycja należy do wybranych kategorii budżetu. Wydatki ręczne – po notatce.
 // Sklep nierozpoznany przez skaner (puste pole albo ogólnik zamiast nazwy)
 const unknownShop = (s) => /^(|paragon(\s+fiskalny)?|sklep|nieznany|brak|inny|inne|unknown|n\/a|-+|\?+)$/i.test(String(s || '').trim());
-export function foodSplit(events, receipts, month, itemMatch) {
+export function foodSplit(events, receipts, month, itemMatch, ai = null) {
   const out = Object.fromEntries(FOOD_GROUPS.map((g) => [g, 0]));
   const shops = {};
   let other = 0; // paragony bez rozpoznanego sklepu – „Inne”, poza rankingiem (na dole listy)
@@ -162,14 +190,14 @@ export function foodSplit(events, receipts, month, itemMatch) {
       continue;
     }
     if (e.items?.length) {
-      for (const it of e.items) out[foodGroup({ name: it.name, category: it.category })] += Number(it.amount) || 0;
+      for (const it of e.items) out[foodGroup({ name: it.name, category: it.category }, ai)] += Number(it.amount) || 0;
     } else if (e.impulse > 0 && e.impulse < e.amount) {
       // Wpis ręczny „Częściowo”: zachcianka wg „Co było zachcianką?” (albo notatki), reszta wg notatki
       const imp = e.impulseNote || e.note;
-      out[impulseHint(imp) ? foodGroup({ name: imp }) : 'Słodycze i napoje'] += e.impulse;
-      const g = foodGroup({ name: e.note }); // potrzeby z tej samej notatki: słowa zachcianek już policzone wyżej
+      out[impulseHint(imp) ? foodGroup({ name: imp }, ai) : 'Słodycze i napoje'] += e.impulse;
+      const g = foodGroup({ name: e.note }, ai); // potrzeby z tej samej notatki: słowa zachcianek już policzone wyżej
       out[g === 'Słodycze i napoje' ? 'Spożywcze' : g] += e.amount - e.impulse;
-    } else out[foodGroup({ name: e.note })] += e.amount;
+    } else out[foodGroup({ name: e.note }, ai)] += e.amount;
     // Sklep z notatki („Biedronka: …”, „Żabka energetyk…”, „Sklep – opis”)
     const shop = shopFromNote(e.note);
     if (shop && shop.length <= 24) addShop(shop, e.amount);
@@ -180,7 +208,7 @@ export function foodSplit(events, receipts, month, itemMatch) {
     for (const it of rc.items || []) {
       if (!itemMatch(it)) continue;
       const v = (Number(it.price) || 0) / (it.half ? 2 : 1);
-      out[foodGroup({ name: it.name, category: it.category, shop: rc.shop })] += v;
+      out[foodGroup({ name: it.name, category: it.category, shop: rc.shop }, ai)] += v;
       if (unknownShop(rc.shop)) other = r2(other + v);
       else addShop(rc.shop, v);
     }
@@ -191,6 +219,27 @@ export function foodSplit(events, receipts, month, itemMatch) {
     .sort((a, b) => b.amount - a.amount)
     .slice(0, 5);
   return { groups, topShops, otherShops: other > 0.004 ? other : 0, total: r2(groups.reduce((s, g) => s + g.amount, 0)) };
+}
+
+// Nazwy z podziału „Jedzenia” w miesiącu, jeszcze bez oceny AI: [{ name, ask: 'nazwa (sklep)' }] (do 60)
+export function foodNamesToClassify(events, receipts, month, itemMatch, ai = {}, limit = 60) {
+  const out = new Map();
+  const add = (name, shop) => {
+    const n = String(name || '').trim();
+    const k = foodKey(n);
+    if (!k || k in ai || out.has(k)) return;
+    out.set(k, { name: n.slice(0, 100), ask: shop && !unknownShop(shop) ? `${n.slice(0, 100)} (sklep: ${String(shop).slice(0, 30)})` : n.slice(0, 100) });
+  };
+  for (const e of events) {
+    if (e.date.slice(0, 7) !== month || e.receipt || e.deposit) continue;
+    if (e.items?.length) for (const it of e.items) add(it.name);
+    else add(e.note);
+  }
+  for (const rc of receipts || []) {
+    if ((rc.month || String(rc.date || '').slice(0, 7)) !== month) continue;
+    for (const it of rc.items || []) if (itemMatch(it)) add(it.name, rc.shop);
+  }
+  return [...out.values()].slice(0, limit);
 }
 
 // ── Średni wydatek wg dnia tygodnia (ostatnie `days` dni do `today`) + Pn–Cz vs Pt–Nd ──

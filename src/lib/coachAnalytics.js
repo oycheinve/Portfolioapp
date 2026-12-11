@@ -7,7 +7,7 @@
 // Wynik – zwięzła „pigułka” liczbowa (~2–3 kB) do kontekstu Trenera (computeCoachPill) i mikro-delta tygodnia
 // (coachDelta). sanitizeCoachPayload – anonimizacja przed wysłaniem do Gemini.
 import { categoryPacing, defaultFoodRow } from './budget.js';
-import { expenseEvents, foodSplit, isWeekendDay, weekdayStats } from './spendingStats.js';
+import { FOOD_GROUPS_KEY, expenseEvents, foodSplit, isWeekendDay, weekdayStats } from './spendingStats.js';
 import { KNOWN_SHOPS } from './impulse.js';
 import { tasksForDay } from './dailyTasks.js';
 import { FREE_KEY, EMPTY_FREE, freeLabel, freeOnDay, normFree } from './freePeriods.js';
@@ -45,12 +45,13 @@ export function prefsData(uiPrefs = {}) {
     planNotes: parseJson(uiPrefs['wealth-app-budget-plan-notes-v1'], {}),
     rules: parseJson(uiPrefs['wealth-app-task-rules-v1'], {}),
     free: normFree(parseJson(uiPrefs[FREE_KEY], EMPTY_FREE)),
+    foodGroups: parseJson(uiPrefs[FOOD_GROUPS_KEY], {}),
     news: parseJson(uiPrefs['wealth-app-news-digests-v1'], []),
   };
 }
 
 // ── Finanse: zachcianki, godziny pracy, dyscyplina listy, Jedzenie, dni robocze vs weekend ──
-function financeBlock(events, profile, today, foodName) {
+function financeBlock(events, profile, today, foodName, foodGroups = {}) {
   const total = events.reduce((s, e) => s + e.amount, 0);
   const impulse = events.reduce((s, e) => s + e.impulse, 0);
   const listed = events.filter((e) => e.list !== null);
@@ -79,7 +80,7 @@ function financeBlock(events, profile, today, foodName) {
   const recentWork = work.filter((e) => e.date > addDays(today, -14));
   const olderWork = work.filter((e) => e.date <= addDays(today, -14) && e.date > addDays(today, -28));
   const food = foodName ? events.filter((e) => String(e.category || '').toLowerCase().includes(foodName.toLowerCase())) : [];
-  const split = foodSplit(food, [], today.slice(0, 7), () => true);
+  const split = foodSplit(food, [], today.slice(0, 7), () => true, foodGroups);
   return {
     spent: r0(total),
     impulse: r0(impulse),
@@ -342,7 +343,7 @@ export function computeCoachPill(raw, { now = new Date(), days = 28 } = {}) {
   return {
     v: 1,
     period: { from, to: today, days },
-    finance: financeBlock(events, raw.profile, today, food?.name || ''),
+    finance: financeBlock(events, raw.profile, today, food?.name || '', raw.foodGroups || {}),
     drift: driftBlock(raw.snapshots, raw.budget, month, events, raw.planNotes),
     pacing: categoryPacing(rows, month, now, raw.budgetLog?.[month] || []).slice(0, 8),
     tasks: tasksBlock(raw.tasks, raw.rules, raw.planner, all, today, normFree(raw.free)),

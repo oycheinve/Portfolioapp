@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BarChart3 } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
@@ -6,7 +6,8 @@ import { chartChrome, seriesColor } from '../../lib/colors.js';
 import { formatPLN } from '../../lib/format.js';
 import { defaultFoodRow, isTransferRow, spendingPace } from '../../lib/budget.js';
 import { readReceipts } from '../../lib/receipts.js';
-import { burnup, foodSplit, logEvents, monthsHistory, weekdayStats, weeklyMix } from '../../lib/spendingStats.js';
+import { burnup, foodNamesToClassify, foodSplit, logEvents, monthsHistory, readFoodGroups, weekdayStats, weeklyMix } from '../../lib/spendingStats.js';
+import { learnFoodGroups } from '../../lib/productLearning.js';
 import { dayCloseFlag, useDayClose } from '../../lib/budgetDayClose.js';
 import { Card, ChartTooltip, Segmented } from '../ui.jsx';
 
@@ -34,7 +35,8 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
   const events = useMemo(() => logEvents(log, match), [log, match]);
   const planned = selName === ALL ? named.reduce((s, r) => s + (Number(String(r.planned).replace(',', '.')) || 0), 0) : Number(String(row?.planned ?? 0).replace(',', '.')) || 0;
   // Zamknięcie dnia („Spisać wydatki” odhaczone) – prognoza i projekcja liczą dziś jako pełny dzień
-  const { cloud } = useApp();
+  const { cloud, state: appState } = useApp();
+  const settings = appState?.settings;
   const closedToday = dayCloseFlag(useDayClose(cloud?.enabled ? cloud.user?.id : null, month === new Date().toLocaleDateString('sv').slice(0, 7)));
   const pace = useMemo(() => {
     if (selName === ALL) {
@@ -53,7 +55,19 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
   const hasImpulse = events.some((e) => e.impulse > 0);
   const hasList = events.some((e) => e.list !== null);
   const itemMatch = useMemo(() => (selName === ALL ? () => true : (it) => (row && it.rowId === row.id) || norm(it.rowName) === norm(selName)), [selName, row]);
-  const split = useMemo(() => foodSplit(events, readReceipts(), month, itemMatch), [events, month, itemMatch]);
+  // Grupy od AI (raz na nazwę, w tle) – pierwszeństwo przed słownikiem słów
+  const [aiGroups, setAiGroups] = useState(readFoodGroups);
+  useEffect(() => {
+    const todo = foodNamesToClassify(events, readReceipts(), month, itemMatch, aiGroups);
+    if (!todo.length) return undefined;
+    let alive = true;
+    const t = setTimeout(() => learnFoodGroups(settings, todo).then((next) => alive && next && setAiGroups(next)), 1500);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [events, month, itemMatch, aiGroups, settings]);
+  const split = useMemo(() => foodSplit(events, readReceipts(), month, itemMatch, aiGroups), [events, month, itemMatch, aiGroups]);
   const today = new Date().toLocaleDateString('sv');
   const days = useMemo(() => weekdayStats(events, today), [events, today]);
 

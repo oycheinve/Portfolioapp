@@ -2,7 +2,8 @@
 // • nazwy z paragonów bez rodzaju i wieloczłonowe nazwy z pamięci listy → rodzaj produktu (AI kategorii listy zakupów);
 // • notatki wpisów „Dodaj zakup” o jednym produkcie („hot dog”) → cała kwota = cena tego produktu (AI cen zakupów).
 import { aiOn } from './aiFeatures.js';
-import { requestNoteProducts, requestProductNames } from './newsAi.js';
+import { requestFoodGroups, requestNoteProducts, requestProductNames } from './newsAi.js';
+import { writeFoodGroups } from './spendingStats.js';
 import { unclassifiedNames, unclassifiedNotes, writeNoteProducts, writeProductNames } from './shoppingPrices.js';
 
 // Po nieudanym zapytaniu (np. wyczerpany limit modelu) przerwa 6 h – bez ponawiania przy każdym otwarciu Budżetu / Zakupów
@@ -54,4 +55,24 @@ export async function learnProducts(settings, listNames = []) {
     running = false;
   }
   return changed;
+}
+
+// Podział „Jedzenia” (Budżet → Wykresy → Podział): AI przypisuje pozycje paragonów i notatki do grup (Spożywcze,
+// Gotowce, Na mieście / dostawy, Słodycze i napoje) – raz na nazwę, wynik w ustawieniach konta; bez AI – słownik
+let foodRunning = false;
+export async function learnFoodGroups(settings, items) {
+  if (foodRunning || !items?.length || backoff() || !aiOn(settings, 'shoppingAi')) return null;
+  foodRunning = true;
+  try {
+    const res = await requestFoodGroups(items.map((x) => x.ask)).catch(() => null);
+    if (!res) {
+      failed();
+      return null;
+    }
+    const byName = {};
+    for (const x of items) if (res.products?.[x.ask]) byName[x.name] = res.products[x.ask];
+    return writeFoodGroups(items.map((x) => x.name), byName);
+  } finally {
+    foodRunning = false;
+  }
 }
