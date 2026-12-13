@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Flame, Gauge, ListChecks, Plus, RefreshCw, Repeat, Target, Trash2 } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
-import { MissingTablesError, hasSubtasks, mainEffect, subDoneSet, subKey, subProgress, archiveWeeks, cloudStore, localStore, logKey, makeTask, markCarryWeek, overdueOneOffs, readCarryWeek, shiftWeek, tasksForWeek, weekId, weekLabel, weekNumber, weekProgress, weekStart } from '../lib/weeklyTasks.js';
+import { MissingTablesError, hasSubtasks, mainEffect, subDoneSet, subKey, subProgress, archiveWeeks, cloudStore, localStore, logKey, makeTask, shiftWeek, tasksForWeek, weekId, weekLabel, weekNumber, weekProgress, weekStart } from '../lib/weeklyTasks.js';
 import TaskAccordion from '../components/tasks/TaskAccordion.jsx';
 import { ProgressBox, SubtaskBadge, SubtaskDraft, SubtaskList } from '../components/tasks/Subtasks.jsx';
 import { mergeSubtasks, withPeriodSubs } from '../lib/subtasks.js';
@@ -11,7 +11,8 @@ import { dayId, dayKey, streakRecords } from '../lib/dailyTasks.js';
 import { Card, Segmented } from '../components/ui.jsx';
 import DailyTasksPanel from '../components/tasks/DailyTasksPanel.jsx';
 import MonthlyTasksPanel from '../components/tasks/MonthlyTasksPanel.jsx';
-import { consistencyScore, loadAllTasks, moveWeeklyTasks } from '../lib/taskStats.js';
+import { consistencyScore, loadAllTasks, moveTasks } from '../lib/taskStats.js';
+import { CARRY, markCarry, overdueTasks } from '../lib/taskCarry.js';
 import { FreeBanner, tagFreeTask, useFree } from '../components/tasks/FreePeriods.jsx';
 import { freeForWeek, mondayOfWeekId } from '../lib/freePeriods.js';
 
@@ -54,36 +55,39 @@ export default function TasksView() {
   const onWeekly = useMemo(() => report('weekly'), [report]);
   const onMonthly = useMemo(() => report('monthly'), [report]);
 
-  // Start nowego tygodnia: niewykonane zadania jednorazowe z poprzedniego – pytanie raz na tydzień
-  const current = weekId();
-  const [carryDone, setCarryDone] = useState(() => readCarryWeek() === current);
+  // Zaległe zadania jednorazowe (dzienne, tygodniowe, miesięczne): po minięciu terminu – przerzucić na bieżący okres
+  // albo zostawić; pytanie raz na okres (taskCarry.js)
+  const [carryVer, setCarryVer] = useState(0);
   const [panelKey, setPanelKey] = useState(0); // ponowne wczytanie paneli po przeniesieniu
-  const [moving, setMoving] = useState(false);
-  const overdue = useMemo(() => (all?.weekly && !carryDone ? overdueOneOffs(all.weekly, current) : []), [all, carryDone, current]);
-  const closeCarry = () => {
-    markCarryWeek(current);
-    setCarryDone(true);
+  const [moving, setMoving] = useState('');
+  const overdue = useMemo(() => Object.fromEntries(CARRY_KINDS.map((k) => [k, all?.[k] ? overdueTasks(k, all[k]) : []])), [all, carryVer]);
+  const closeCarry = (kind) => {
+    markCarry(kind, CARRY[kind].current());
+    setCarryVer((v) => v + 1);
   };
-  const carryOver = async () => {
-    setMoving(true);
+  const carryOver = async (kind) => {
+    const items = overdue[kind];
+    const to = CARRY[kind].current();
+    const field = CARRY[kind].field;
+    setMoving(kind);
     try {
-      await moveWeeklyTasks(userId, overdue.map((t) => t.id), current, shiftWeek(current, -1)); // z odhaczonymi podpunktami
-      const ids = new Set(overdue.map((t) => t.id));
-      setAll((prev) => ({ ...prev, weekly: { ...prev.weekly, tasks: prev.weekly.tasks.map((t) => (ids.has(t.id) ? { ...t, weekId: current } : t)) } }));
-      closeCarry();
+      await moveTasks(kind, userId, items.map((t) => ({ id: t.id, from: t.from })), to); // z odhaczonymi podpunktami
+      const ids = new Set(items.map((t) => t.id));
+      setAll((prev) => ({ ...prev, [kind]: { ...prev[kind], tasks: prev[kind].tasks.map((t) => (ids.has(t.id) ? { ...t, [field]: to } : t)) } }));
+      closeCarry(kind);
       setPanelKey((k) => k + 1);
-      actions.notify(`Przeniesiono do bieżącego tygodnia: ${overdue.length} ${overdue.length === 1 ? 'zadanie' : overdue.length % 10 >= 2 && overdue.length % 10 <= 4 && (overdue.length % 100 < 12 || overdue.length % 100 > 14) ? 'zadania' : 'zadań'}`, 'success');
+      actions.notify(`Przeniesiono ${CARRY_TEXT[kind].to}: ${items.length} ${items.length === 1 ? 'zadanie' : items.length % 10 >= 2 && items.length % 10 <= 4 && (items.length % 100 < 12 || items.length % 100 > 14) ? 'zadania' : 'zadań'}`, 'success');
     } catch (e) {
       actions.notify(`Nie udało się przenieść zadań: ${e.message}`, 'error');
     } finally {
-      setMoving(false);
+      setMoving('');
     }
   };
 
   return (
     <div className="space-y-3 sm:space-y-4">
       <ConsistencyCard data={all} />
-      {overdue.length > 0 && <CarryOverBanner tasks={overdue} busy={moving} onMove={carryOver} onIgnore={closeCarry} />}
+      {CARRY_KINDS.map((k) => overdue[k].length > 0 && <CarryOverBanner key={k} kind={k} tasks={overdue[k]} busy={moving === k} onMove={() => carryOver(k)} onIgnore={() => closeCarry(k)} />)}
       <div className="flex justify-center">
         <Segmented
           value={tab}
@@ -103,17 +107,24 @@ export default function TasksView() {
   );
 }
 
-// Baner na start tygodnia: zaległe zadania jednorazowe z poprzedniego tygodnia – przenieść albo zostawić
-function CarryOverBanner({ tasks, busy, onMove, onIgnore }) {
+const CARRY_KINDS = ['daily', 'weekly', 'monthly'];
+const CARRY_TEXT = {
+  daily: { q: 'Masz niewykonane zadania jednorazowe z poprzednich dni. Czy chcesz przerzucić je na dziś?', btn: 'na dziś', to: 'na dziś' },
+  weekly: { q: 'Masz niewykonane zadania jednorazowe z poprzedniego tygodnia. Czy chcesz przerzucić je do bieżącego tygodnia?', btn: 'zaległe', to: 'do bieżącego tygodnia' },
+  monthly: { q: 'Masz niewykonane zadania jednorazowe z poprzedniego miesiąca. Czy chcesz przerzucić je do bieżącego miesiąca?', btn: 'zaległe', to: 'do bieżącego miesiąca' },
+};
+
+// Baner po minięciu terminu: zaległe zadania jednorazowe (dzień / tydzień / miesiąc) – przenieść albo zostawić
+function CarryOverBanner({ kind = 'weekly', tasks, busy, onMove, onIgnore }) {
   const names = tasks.slice(0, 3).map((t) => t.title);
   return (
-    <section role="alert" aria-label="Zaległe zadania jednorazowe" className="min-w-0 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-500/25 dark:bg-amber-500/[0.08]">
+    <section role="alert" aria-label={`Zaległe zadania jednorazowe (${kind})`} className="min-w-0 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-500/25 dark:bg-amber-500/[0.08]">
       <div className="flex items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
           <CalendarClock size={18} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-amber-950 dark:text-amber-100">Masz niewykonane zadania jednorazowe z poprzedniego tygodnia. Czy chcesz przerzucić je do bieżącego tygodnia?</p>
+          <p className="text-sm font-semibold text-amber-950 dark:text-amber-100">{CARRY_TEXT[kind].q}</p>
           <p className="mt-1 text-xs text-amber-800 dark:text-amber-200/80">
             {names.join(' · ')}
             {tasks.length > 3 ? ` · i ${tasks.length - 3} więcej` : ''}
@@ -125,7 +136,7 @@ function CarryOverBanner({ tasks, busy, onMove, onIgnore }) {
           Ignoruj / Zostaw
         </button>
         <button type="button" onClick={onMove} disabled={busy} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-sm font-semibold text-neutral-950 hover:bg-amber-400 disabled:opacity-60">
-          {busy ? <RefreshCw size={15} className="animate-spin" /> : <ChevronRight size={15} />} Przerzuć zaległe ({tasks.length})
+          {busy ? <RefreshCw size={15} className="animate-spin" /> : <ChevronRight size={15} />} Przerzuć {CARRY_TEXT[kind].btn} ({tasks.length})
         </button>
       </div>
     </section>

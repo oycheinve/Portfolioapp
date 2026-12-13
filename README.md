@@ -459,9 +459,13 @@ Dane są w ustawieniach konta `wealth-app-free-periods-v1` (urządzenie + chmura
 
 **Planer bez sztywnych terminów.** Dni wpiętych zadań są orientacyjne, o czym informuje dopisek w Planerze. Usunięto push Trenera „🧭 Zwykle dziś…”, który przypominał o zadaniu tygodniowym w dniu, w którym zwykle je robisz. Wytyczne AI Trenera (`api/_lib/coach.js`) mówią teraz, że zadanie tygodniowe czy miesięczne można zrobić w dowolny dzień okresu. Trener nie ocenia dnia wykonania, nie wytyka „przekładania” i nie proponuje przypinania zadań do konkretnych dni.
 
-## Zadania – zaległe zadania jednorazowe na start tygodnia
+## Zadania – zaległe zadania jednorazowe (dzień, tydzień, miesiąc)
 
-W zakładce „Zadania” w nowym tygodniu, gdy w poprzednim zostały niewykonane zadania jednorazowe (tygodniowe), pojawia się baner: „Masz niewykonane zadania jednorazowe z poprzedniego tygodnia. Czy chcesz przerzucić je do bieżącego tygodnia?” z listą zadań i przyciskami **„Przerzuć zaległe”** (zmiana tygodnia zadań w Supabase `weekly_tasks.week_id` albo w pamięci przeglądarki – `moveWeeklyTasks` w `src/lib/taskStats.js`) oraz **„Ignoruj / Zostaw”**. Pytanie pojawia się raz na tydzień (znacznik `wealth-app-weekly-carry-v1`, synchronizowany z ustawieniami w chmurze). Zadania cykliczne, wykonane i z wcześniejszych tygodni nie są przenoszone. Bez zmian w schemacie bazy.
+Gdy minie termin niewykonanego zadania jednorazowego (dziennego „Tylko dziś”, tygodniowego „Jednorazowe” albo miesięcznego jednorazowego), w zakładce „Zadania” pojawia się baner z pytaniem, np. „Masz niewykonane zadania jednorazowe z poprzednich dni. Czy chcesz przerzucić je na dziś?”. Baner pokazuje listę zadań i dwa przyciski: **„Przerzuć…”** przenosi zadania na bieżący dzień, tydzień albo miesiąc, a **„Ignoruj / Zostaw”** zostawia je w ich okresie. Zadania cykliczne nie są przenoszone.
+
+Przy przenoszeniu zmienia się dzień, tydzień albo miesiąc zadania w Supabase lub w pamięci przeglądarki. Odhaczone podpunkty i częściowy postęp celu miesięcznego przechodzą razem z zadaniem (`moveTask` w magazynach zadań, `moveTasks` w `src/lib/taskStats.js`).
+
+Pytanie pojawia się raz na okres. Znaczniki `wealth-app-daily-carry-v1`, `wealth-app-weekly-carry-v1` i `wealth-app-monthly-carry-v1` są synchronizowane z ustawieniami w chmurze. Kolejne pytanie obejmuje zaległe zadania od ostatniej odpowiedzi, np. po kilku dniach bez otwierania aplikacji – zadania ze wszystkich tych dni. Pierwsze pytanie obejmuje tylko poprzedni okres. Zadania dodane na okres „Wolne” nie są przenoszone (`src/lib/taskCarry.js`). Bez zmian w schemacie bazy.
 
 ## Powiadomienia (panel, harmonogram, Web Push)
 

@@ -133,6 +133,12 @@ export const monthlyLocalStore = {
     const d = readLocal();
     writeLocal({ ...d, subLogs: toggleSubLog(d.subLogs, 'month', taskId, period, subtaskId, done) });
   },
+  // Przeniesienie zadania jednorazowego na inny miesiąc (częściowy postęp i odhaczone podpunkty razem z nim)
+  async moveTask(id, month, from = null) {
+    const d = readLocal();
+    const mv = (l) => (from && l.taskId === id && l.month === from ? { ...l, month } : l);
+    writeLocal({ tasks: d.tasks.map((t) => (t.id === id ? { ...t, month } : t)), logs: d.logs.map(mv), subLogs: d.subLogs.map(mv) });
+  },
   async setDone(taskId, month, done) {
     const d = readLocal();
     const logs = d.logs.filter((l) => !(l.taskId === taskId && l.month === month));
@@ -245,6 +251,15 @@ export function monthlyCloudStore(userId) {
       const sb = await getClient();
       const { error } = await sb.from('monthly_tasks').delete().eq('id', id).eq('user_id', userId);
       check(error);
+    },
+    async moveTask(id, month, from = null) {
+      const sb = await getClient();
+      const { error } = await sb.from('monthly_tasks').update({ month, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', userId);
+      check(error);
+      if (from && from !== month) {
+        await sb.from('monthly_task_logs').update({ month }).eq('task_id', id).eq('month', from).eq('user_id', userId); // częściowy postęp celu
+        if (store.subtasksReady) await sb.from('monthly_subtask_logs').update({ month }).eq('task_id', id).eq('month', from).eq('user_id', userId);
+      }
     },
     async setDone(taskId, month, done) {
       const sb = await getClient();

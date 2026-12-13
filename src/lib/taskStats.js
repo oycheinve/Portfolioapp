@@ -44,6 +44,21 @@ export async function moveWeeklyTasks(userId, ids, week, from = null) {
   }
 }
 
+// Przeniesienie zadań dowolnego rodzaju (zaległe jednorazowe) na okres `to`; items: [{ id, from }]
+export async function moveTasks(kind, userId, items, to) {
+  const pair = { daily: [dailyCloudStore, dailyLocalStore], weekly: [cloudStore, localStore], monthly: [monthlyCloudStore, monthlyLocalStore] }[kind];
+  const run = async (store) => {
+    for (const x of items) await store.moveTask(x.id, to, x.from);
+  };
+  if (!userId) return run(pair[1]);
+  try {
+    return await run(pair[0](userId));
+  } catch (e) {
+    if (e instanceof MissingTablesError) return run(pair[1]);
+    throw e;
+  }
+}
+
 const sets = ({ daily = EMPTY, weekly = EMPTY, monthly = EMPTY }) => ({
   daily: new Set(daily.logs.map((l) => dayKey(l.taskId, l.day))),
   weekly: new Set(weekly.logs.map((l) => logKey(l.taskId, l.weekId))),

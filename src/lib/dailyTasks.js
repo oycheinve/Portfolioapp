@@ -215,6 +215,11 @@ export const dailyLocalStore = {
     const d = readLocal();
     writeLocal({ ...d, subLogs: toggleSubLog(d.subLogs, 'day', taskId, period, subtaskId, done) });
   },
+  // Przeniesienie zadania jednodniowego na inny dzień (odhaczone podpunkty razem z nim)
+  async moveTask(id, day, from = null) {
+    const d = readLocal();
+    writeLocal({ ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, day } : t)), subLogs: from ? d.subLogs.map((l) => (l.taskId === id && l.day === from ? { ...l, day } : l)) : d.subLogs });
+  },
   async setDone(taskId, day, done) {
     const d = readLocal();
     const logs = d.logs.filter((l) => !(l.taskId === taskId && l.day === day));
@@ -263,6 +268,12 @@ export function dailyCloudStore(userId) {
       const sb = await getClient();
       const { error } = await sb.from('daily_tasks').delete().eq('id', id).eq('user_id', userId);
       check(error);
+    },
+    async moveTask(id, day, from = null) {
+      const sb = await getClient();
+      const { error } = await sb.from('daily_tasks').update({ day, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', userId);
+      check(error);
+      if (from && from !== day && store.subtasksReady) await sb.from('daily_subtask_logs').update({ day }).eq('task_id', id).eq('day', from).eq('user_id', userId); // podpunkty – błąd bez znaczenia
     },
     async setDone(taskId, day, done) {
       const sb = await getClient();
