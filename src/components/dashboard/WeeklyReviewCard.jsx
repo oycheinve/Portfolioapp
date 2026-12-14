@@ -5,10 +5,14 @@ import { PREFS_CHANGED_EVENT } from '../../lib/budget.js';
 import { WEEKLY_KEY, generateWeeklyReview, periodLabel, readWeekly, reviewSunday, weekLabel } from '../../lib/weeklyReview.js';
 import { formatPLN, formatPercent, signClass } from '../../lib/format.js';
 import { Card } from '../ui.jsx';
+import { useOwner } from '../../lib/owner.js';
+import { reviewRange } from '../../lib/weekSpending.js';
+import WeekSpendingSection from './WeekSpendingSection.jsx';
 
 // Pulpit → Przegląd tygodnia (AI): ostatni zapisany przegląd; „Wygeneruj teraz” – za ostatnie 7 dni (1 zapytanie)
 export default function WeeklyReviewCard() {
   const { state, actions } = useApp();
+  const { isOwner } = useOwner(); // wydatki tygodnia – tylko właściciel (obowiązkowy komentarz / paragon przy wydatku)
   const [all, setAll] = useState(readWeekly);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -32,6 +36,7 @@ export default function WeeklyReviewCard() {
     }
   };
   const r = entry?.review;
+  const range = reviewRange(entry?.period);
   const p = entry?.data?.portfel;
   return (
     <Card
@@ -79,6 +84,11 @@ export default function WeeklyReviewCard() {
             </div>
           )}
           {r.milestone && <p className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">🎯 {r.milestone}</p>}
+        </div>
+      )}
+      {isOwner && (
+        <div className="mt-3">
+          <WeekSpendingSection from={range.from} to={range.to} />
         </div>
       )}
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-100 pt-2 text-[11px] text-stone-400 dark:border-white/5">

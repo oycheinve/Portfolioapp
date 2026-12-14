@@ -764,6 +764,16 @@ Skan paragonu działa w tle – zmiana zakładki nic nie przerywa: odczyt parago
 - Karta na dole zakładki Portfel (`src/components/dashboard/WeeklyReviewCard.jsx`, `src/lib/weeklyReview.js`, tryb `weekly-review`): dane z aplikacji za ostatnie 7 dni – wynik portfela inwestycyjnego (zysk w zł i %, wpłaty, wartość), największe ruchy spółek / ETF-ów (cena dziś vs 7 dni temu × ilość), dywidendy z tygodnia, kamienie milowe i nagłówki newsów o spółkach (podmiot jak w Newsach, bez „Analiz ogólnych” i szumu z filtra) → AI: nagłówek, „Co napędziło wynik”, „Na co uważać”, zdanie o najbliższym kamieniu milowym (bez rekomendacji).
 - **Tylko giełda**: przegląd tygodnia dotyczy wyłącznie portfela inwestycyjnego i rynku – bez wydatków z budżetu (sekcja „Budżet w tygodniu” usunięta; w starszych zapisanych przeglądach nie jest wyświetlana).
 - Automatycznie w niedzielę albo poniedziałek przy otwarciu aplikacji (raz na tydzień, próba raz dziennie) + powiadomienie; „Wygeneruj teraz / Odśwież” – ręcznie za ostatnie 7 dni. Zapis per użytkownik (`wealth-app-weekly-review-v1`, 12 tygodni). Ustawienia → Funkcje AI → „Tygodniowy przegląd portfela”. ~1 zapytanie AI na tydzień.
+- **Wydatki tygodnia** (tylko właściciel, 0 tokenów AI; `src/lib/weekSpending.js`, `WeekSpendingSection.jsx`): dokładne liczby z dziennika Budżetu i paragonów za okres przeglądu (bez przeglądu – ostatnie 7 dni). Sekcja pokazuje:
+  - wydano i zmianę vs poprzednie 7 dni,
+  - średnio dziennie, liczbę wydatków i średni wydatek,
+  - zachcianki (kwota, % i poprzedni tydzień), z listy vs poza listą, Pn–Cz vs Pt–Nd,
+  - dni bez wydatków i najdroższy dzień,
+  - słupki dzień po dniu,
+  - kategorie (liczba, udział, zachcianki), sklepy i 3 największe wydatki,
+  - udokumentowanie: paragony, wpisy ręczne z komentarzem i bez opisu.
+
+  Bez przelewów na konta oszczędnościowe. Zwroty kaucji i korekty pomniejszają sumę. Liczby odświeżają się po każdym nowym wpisie.
 
 ### Ustawienia – nowy układ
 
