@@ -77,10 +77,11 @@ export default function SpendingCharts({ rows, month, log, insight = null }) {
 
   return (
     <>
+      {/* insight: { label, text } – „Trener” tylko dla komentarza z raportu Trenera; tekst – dawny format (Trener) */}
       {insight && (
-        <p className="mt-3 rounded-lg border-l-4 border-violet-500 bg-violet-50 px-3 py-2 text-xs text-violet-950 dark:bg-violet-500/10 dark:text-violet-100" aria-label="Komentarz Trenera do wykresów">
-          <span className="mr-1 text-[10px] font-bold tracking-wider text-violet-600 uppercase dark:text-violet-300">Trener</span>
-          {insight}
+        <p className="mt-3 rounded-lg border-l-4 border-violet-500 bg-violet-50 px-3 py-2 text-xs text-violet-950 dark:bg-violet-500/10 dark:text-violet-100" aria-label={`Komentarz do wykresów: ${insight.label || 'Trener'}`}>
+          <span className="mr-1 text-[10px] font-bold tracking-wider text-violet-600 uppercase dark:text-violet-300">{insight.label || 'Trener'}</span>
+          {insight.text ?? insight}
         </p>
       )}
       <Card collapsible defaultOpen={false} storageKey="fintrack-budget-charts" title="Wykresy wydatków" icon={BarChart3} className="mt-3" summary={`${selName === ALL ? 'Cały budżet' : selName} · ${zl(total)}${pace?.projected ? ` · prognoza ${zl(pace.projected)}` : ''}`}>

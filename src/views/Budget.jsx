@@ -111,12 +111,14 @@ function MonthlyBudget() {
     if (isOwner) {
       try {
         const v = JSON.parse(localStorage.getItem('fintrack-coach-insight') || 'null');
-        if (v?.text && Date.now() - new Date(v.at).getTime() < 9 * 86400000) return v.text;
+        if (v?.text && Date.now() - new Date(v.at).getTime() < 9 * 86400000) return { label: 'Trener', text: v.text };
       } catch {
         // brak komentarza Trenera
       }
     }
-    return latestHabitsComment();
+    // Bez raportu Trenera (np. Trener jeszcze w nauce) – komentarz z podsumowania miesiąca (AI), z właściwym podpisem
+    const text = latestHabitsComment();
+    return text ? { label: 'Podsumowanie miesiąca', text } : null;
   }, [statsOn, isOwner]);
   const savingsAccounts = useMemo(() => app.accounts.filter((a) => a.type === 'SAVINGS'), [app.accounts]);
   const accountName = (id) => app.accounts.find((a) => a.id === id)?.name || 'konto oszczędnościowe';
