@@ -95,6 +95,11 @@ export function habitsStats(month, data = readBudget(), log = readBudgetLog(), n
   };
 }
 // Ostatni komentarz AI do nawyków (z podsumowania z ostatnich ~45 dni) – nad wykresami wydatków
+// Komentarz do nawyków z podsumowania danego miesiąca (wyświetlany przy tym miesiącu, nie przy następnym)
+export function habitsCommentFor(month, all = readBudgetAi()) {
+  const text = all[month]?.summary?.habits;
+  return text ? `${monthLabel(month)}: ${text}` : null;
+}
 export function latestHabitsComment(all = readBudgetAi()) {
   const key = Object.keys(all).filter((k) => all[k]?.summary?.habits).sort().at(-1);
   if (!key || Date.now() - new Date(all[key].at).getTime() > 45 * 86400000) return null;

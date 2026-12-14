@@ -10,7 +10,7 @@ import { learnProducts } from '../lib/productLearning.js';
 import { useApp } from '../state/AppContext.jsx';
 import { aiOn } from '../lib/aiFeatures.js';
 import { useExpenseStats } from '../lib/expenseStats.js';
-import { latestHabitsComment } from '../lib/budgetAi.js';
+import { habitsCommentFor } from '../lib/budgetAi.js';
 import { allocateImpulse, impulseLevel } from '../lib/impulse.js';
 import { deleteExpenseEvent, markShoppingDone, openShoppingItems, recordExpense } from '../lib/ownerTracking.js';
 import { noteListMatches } from '../lib/receiptMemory.js';
@@ -106,19 +106,15 @@ function MonthlyBudget() {
   const { on: statsOn, isOwner } = useExpenseStats();
   // Komentarz nad wykresami: właściciel – Trener (foodChartsInsight z raportu tygodnia); inni ze statystykami –
   // komentarz do nawyków z miesięcznego podsumowania budżetu (bez dodatkowych zapytań AI)
-  const foodInsight = useMemo(() => {
-    if (!statsOn) return null;
-    if (isOwner) {
-      try {
-        const v = JSON.parse(localStorage.getItem('fintrack-coach-insight') || 'null');
-        if (v?.text && Date.now() - new Date(v.at).getTime() < 9 * 86400000) return { label: 'Trener', text: v.text };
-      } catch {
-        // brak komentarza Trenera
-      }
+  const coachInsight = useMemo(() => {
+    if (!statsOn || !isOwner) return null;
+    try {
+      const v = JSON.parse(localStorage.getItem('fintrack-coach-insight') || 'null');
+      if (v?.text && Date.now() - new Date(v.at).getTime() < 9 * 86400000) return { label: 'Trener', text: v.text };
+    } catch {
+      // brak komentarza Trenera
     }
-    // Bez raportu Trenera (np. Trener jeszcze w nauce) – komentarz z podsumowania miesiąca (AI), z właściwym podpisem
-    const text = latestHabitsComment();
-    return text ? { label: 'Podsumowanie miesiąca', text } : null;
+    return null;
   }, [statsOn, isOwner]);
   const savingsAccounts = useMemo(() => app.accounts.filter((a) => a.type === 'SAVINGS'), [app.accounts]);
   const accountName = (id) => app.accounts.find((a) => a.id === id)?.name || 'konto oszczędnościowe';
@@ -136,6 +132,14 @@ function MonthlyBudget() {
   };
   const [data, setData] = useState(readBudget);
   const [month, setMonth] = useState(() => monthKey());
+  // Nad wykresami: bieżący miesiąc – komentarz Trenera (raport tygodnia); każdy miesiąc – komentarz z jego własnego
+  // podsumowania miesiąca (listopad przy listopadzie, nie przy grudniu)
+  const foodInsight = useMemo(() => {
+    if (!statsOn) return null;
+    if (coachInsight && month === monthKey()) return coachInsight;
+    const text = habitsCommentFor(month);
+    return text ? { label: 'Podsumowanie miesiąca', text } : null;
+  }, [statsOn, coachInsight, month]);
   // Aplikacja otwarta w chwili zmiany miesiąca (np. 30.11 → 1.12): widok bieżącego miesiąca przechodzi na nowy
   // (paragony, ostatnie wpisy i liczniki zaczynają od 0); przeglądany starszy miesiąc zostaje bez zmian
   const shownCurrent = useRef(monthKey());
