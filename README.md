@@ -750,6 +750,14 @@ Skan paragonu działa w tle – zmiana zakładki nic nie przerywa: odczyt parago
 - Karta na górze zakładki Cele (`src/components/goals/MilestonesCard.jsx`, `src/lib/milestones.js`): cztery ścieżki liczone tymi samymi funkcjami co Pulpit – wartość portfela (łączna wartość wszystkich kont), zysk wygenerowany (zysk całkowity od początku), procent zysku (stopa zwrotu od początku) i dywidendy roczne (netto, ostatnie 12 mies.).
 - Progi to okrągłe liczby, coraz rzadsze dalej (np. 5k / 10k / 25k / 50k / 75k / 100k / 150k / 250k … zł, +5% / +10% / +25% / +50% / +75% / +100% …, 100 / 500 / 1k / 2,5k … zł/rok) odhaczają się same; powyżej ostatniego progu kolejne są podwajane (bez limitu). Pasek postępu do następnego progu i „brakuje X”; data pierwszego osiągnięcia zapisana per użytkownik (`wealth-app-milestones-v1`) – próg zostaje odhaczony także po chwilowym spadku. Nowy próg – krótkie powiadomienie w aplikacji (przy pierwszym uruchomieniu zapis po cichu).
 
+- **Zakres** (przycisk „Liczone dla: …” nad ścieżkami; `wealth-app-milestones-scope-v1`, urządzenie + chmura):
+  - **Domyślnie** – jak dotąd: wartość z całego majątku, zysk i procent z portfela inwestycyjnego.
+  - **Sam portfel inwestycyjny** – bez kont oszczędnościowych i obligacji.
+  - **Całość** – wszystkie konta.
+  - **Wybrane konta** – lista kont do zaznaczenia.
+
+  Zakres dotyczy wszystkich ścieżek, także dywidend z kont w zakresie. Każdy zakres ma osobne daty osiągnięcia progów (klucz `id@zakres` w `wealth-app-milestones-v1`), więc zmiana zakresu nie kasuje progów osiągniętych w innym. Pierwsze progi nowego zakresu zapisują się po cichu, bez komunikatów.
+
 ### Newsy – więcej trafnych artykułów o spółkach
 
 - Zapytanie Google News o spółkę: dokładna nazwa + słowa rynkowe połączone OR (`companyQuery`: akcje, giełda, GPW, spółka, wyniki, notowania, dywidenda, kurs) zamiast „nazwa giełda” – nie odpadają artykuły bez słowa „giełda”.

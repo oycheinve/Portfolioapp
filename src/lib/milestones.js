@@ -15,6 +15,37 @@ export const MILESTONE_TRACKS = [
   { id: 'dividends', label: 'Dywidendy roczne', hint: 'dywidendy netto z ostatnich 12 miesięcy', unit: 'zł/rok', steps: [100, 500, 1000, 2500, 5000, 10000, 25000, 50000] },
 ];
 
+// Zakres kamieni milowych (`wealth-app-milestones-scope-v1`, urządzenie + chmura):
+//   'default' – jak dotąd: wartość – cały majątek, zysk i procent – portfel inwestycyjny (bez poduszki);
+//   'INVEST' – sam portfel inwestycyjny (bez kont oszczędnościowych i obligacji); 'ALL' – całość (wszystkie konta);
+//   'CUSTOM' – wybrane konta. Każdy zakres (poza domyślnym) ma osobne daty osiągnięcia progów (`id@zakres`).
+export const MILESTONES_SCOPE_KEY = 'wealth-app-milestones-scope-v1';
+export const SCOPE_OPTIONS = [
+  { value: 'default', label: 'Domyślnie (wartość – całość, zysk – inwestycje)' },
+  { value: 'INVEST', label: 'Sam portfel inwestycyjny' },
+  { value: 'ALL', label: 'Całość (wszystkie konta)' },
+  { value: 'CUSTOM', label: 'Wybrane konta' },
+];
+export function readMilestoneScope() {
+  try {
+    const v = JSON.parse(localStorage.getItem(MILESTONES_SCOPE_KEY) || 'null');
+    const mode = SCOPE_OPTIONS.some((o) => o.value === v?.mode) ? v.mode : 'default';
+    return { mode, accounts: Array.isArray(v?.accounts) ? v.accounts.map(String) : [] };
+  } catch {
+    return { mode: 'default', accounts: [] };
+  }
+}
+export function writeMilestoneScope(scope) {
+  try {
+    localStorage.setItem(MILESTONES_SCOPE_KEY, JSON.stringify(scope));
+    window.dispatchEvent(new CustomEvent(PREFS_CHANGED_EVENT, { detail: { key: MILESTONES_SCOPE_KEY } }));
+  } catch {
+    // brak localStorage
+  }
+}
+// Sufiks zapisu dat progów dla zakresu ('' – domyślny, zgodny z dotychczasowym zapisem)
+export const scopeSuffix = (scope) => (!scope || scope.mode === 'default' ? '' : scope.mode === 'CUSTOM' ? `@c:${[...scope.accounts].sort().join(',')}` : `@${scope.mode}`);
+
 // Progi do wyświetlenia: z listy, a powyżej ostatniego – podwajane, aż do pierwszego nieosiągniętego (bez limitu)
 export function thresholds(track, value) {
   const out = [...track.steps];
@@ -40,10 +71,10 @@ function writeMilestones(all) {
 }
 
 // Stan ścieżki: wartość, progi (osiągnięty / data), następny próg i postęp od poprzedniego progu do następnego
-export function trackStatus(track, value, saved = {}) {
+export function trackStatus(track, value, saved = {}, suffix = '') {
   const v = Number.isFinite(value) ? value : 0;
   const list = thresholds(track, v);
-  const reached = saved[track.id] || {};
+  const reached = saved[track.id + suffix] || {};
   const items = list.map((t) => ({ value: t, done: v >= t || !!reached[t], at: reached[t] || null }));
   const nextIdx = items.findIndex((x) => !x.done);
   const next = nextIdx >= 0 ? items[nextIdx] : null;
@@ -53,20 +84,20 @@ export function trackStatus(track, value, saved = {}) {
 }
 
 // Zapis nowo osiągniętych progów (data pierwszego przekroczenia); zwraca listę nowych [{ track, value }]
-export function recordReached(values, today = new Date().toISOString().slice(0, 10)) {
+export function recordReached(values, today = new Date().toISOString().slice(0, 10), suffix = '') {
   const all = readMilestones();
   const fresh = [];
   for (const track of MILESTONE_TRACKS) {
     const v = values[track.id];
     if (!Number.isFinite(v)) continue;
-    const saved = { ...(all[track.id] || {}) };
+    const saved = { ...(all[track.id + suffix] || {}) };
     for (const t of thresholds(track, v)) {
       if (v >= t && !saved[t]) {
         saved[t] = today;
         fresh.push({ track, value: t });
       }
     }
-    all[track.id] = saved;
+    all[track.id + suffix] = saved;
   }
   if (fresh.length) writeMilestones(all);
   return fresh;

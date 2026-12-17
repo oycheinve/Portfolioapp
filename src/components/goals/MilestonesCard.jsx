@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Coins, Flag, PiggyBank, Percent, TrendingUp, Wallet } from 'lucide-react';
+import { Check, Coins, Flag, PiggyBank, Percent, Settings2, TrendingUp, Wallet } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
-import { computePeriodStats } from '../../lib/engine.js';
+import { computePeriodStats, incomeEventsWithTax, isSafeAccount } from '../../lib/engine.js';
 import { createPriceResolver } from '../../lib/history.js';
 import { dividendKpis } from '../../lib/dividends.js';
-import { MILESTONE_TRACKS, readMilestones, recordReached, trackStatus } from '../../lib/milestones.js';
+import { MILESTONES_SCOPE_KEY, MILESTONE_TRACKS, SCOPE_OPTIONS, readMilestoneScope, readMilestones, recordReached, scopeSuffix, trackStatus, writeMilestoneScope } from '../../lib/milestones.js';
+import { PREFS_CHANGED_EVENT } from '../../lib/budget.js';
 import { formatDate, formatNumber } from '../../lib/format.js';
 import { Card } from '../ui.jsx';
 
@@ -17,36 +18,59 @@ const short = (v, unit) => {
 const full = (v, unit) => (unit === '%' ? `${formatNumber(v, 1)}%` : `${formatNumber(v, 0)} zł${unit === 'zł/rok' ? ' / rok' : ''}`);
 
 // Kamienie milowe – odhaczane automatycznie z danych portfela (portfel inwestycyjny, bez poduszki finansowej)
+const SCOPE_SHORT = { default: 'wartość – całość, zysk – inwestycje', INVEST: 'sam portfel inwestycyjny', ALL: 'całość (wszystkie konta)', CUSTOM: 'wybrane konta' };
+
 export default function MilestonesCard() {
   const { state, actions } = useApp();
   const resolver = useMemo(() => createPriceResolver(state), [state]);
+  // Zakres: domyślny / inwestycje / całość / wybrane konta (ustawienie konta, synchronizowane)
+  const [scope, setScopeState] = useState(readMilestoneScope);
+  const [showScope, setShowScope] = useState(false);
+  useEffect(() => {
+    const on = (e) => (!e.detail?.key || e.detail.key === MILESTONES_SCOPE_KEY) && setScopeState(readMilestoneScope());
+    window.addEventListener(PREFS_CHANGED_EVENT, on);
+    return () => window.removeEventListener(PREFS_CHANGED_EVENT, on);
+  }, []);
+  const setScope = (next) => {
+    setScopeState(next);
+    writeMilestoneScope(next);
+  };
+  const custom = scope.mode === 'CUSTOM' ? scope.accounts.filter((id) => state.accounts.some((a) => a.id === id)) : null;
+  const suffix = scopeSuffix(scope.mode === 'CUSTOM' ? { ...scope, accounts: custom } : scope);
   const values = useMemo(() => {
-    const all = computePeriodStats(state, { period: 'ALL', filter: 'INVEST', priceAt: resolver.instrumentPLN, preferHistory: true });
-    const whole = computePeriodStats(state, { period: 'ALL', filter: 'ALL', priceAt: resolver.instrumentPLN, preferHistory: true });
-    return {
-      value: Math.max(0, whole.endValue || 0),
-      gain: Math.max(0, all.totalReturn || 0),
-      gainPct: Math.max(0, (all.totalReturnPct || 0) * 100),
-      dividends: dividendKpis(state).last12Net || 0,
-    };
-  }, [state, resolver]);
+    const stats = (filter) => computePeriodStats(state, { period: 'ALL', filter, priceAt: resolver.instrumentPLN, preferHistory: true, ...(filter === 'CUSTOM' ? { accountIds: custom, filter: 'ALL' } : {}) });
+    if (scope.mode === 'default') {
+      const all = stats('INVEST');
+      const whole = stats('ALL');
+      return { value: Math.max(0, whole.endValue || 0), gain: Math.max(0, all.totalReturn || 0), gainPct: Math.max(0, (all.totalReturnPct || 0) * 100), dividends: dividendKpis(state).last12Net || 0 };
+    }
+    if (scope.mode === 'CUSTOM' && !custom.length) return { value: 0, gain: 0, gainPct: 0, dividends: 0 };
+    const st = stats(scope.mode);
+    const ids = new Set(scope.mode === 'CUSTOM' ? custom : state.accounts.filter((a) => scope.mode === 'ALL' || !isSafeAccount(a)).map((a) => a.id));
+    const from = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+    const dividends = incomeEventsWithTax(state)
+      .filter((i) => i.type === 'DIVIDEND' && ids.has(i.accountId) && i.date > from)
+      .reduce((a, i) => a + (Number.isFinite(i.net) ? i.net : 0), 0);
+    return { value: Math.max(0, st.endValue || 0), gain: Math.max(0, st.totalReturn || 0), gainPct: Math.max(0, (st.totalReturnPct || 0) * 100), dividends };
+  }, [state, resolver, scope.mode, custom?.join(',')]);
   const [saved, setSaved] = useState(readMilestones);
   // Nowe progi: zapis daty i krótkie gratulacje (pierwsze uruchomienie – zapis po cichu, bez zalewu komunikatów)
   useEffect(() => {
     // Powiadomienie tylko o progach powyżej najwyższego dotąd zapisanego w danej ścieżce – nowa ścieżka albo progi
     // dopisane do listy poniżej osiągniętego poziomu zapisują się po cichu
     const before = readMilestones();
-    const top = (id) => Math.max(-Infinity, ...Object.keys(before[id] || {}).map(Number));
-    const all = recordReached(values);
+    const top = (id) => Math.max(-Infinity, ...Object.keys(before[id + suffix] || {}).map(Number));
+    const all = recordReached(values, undefined, suffix);
     if (!all.length) return;
     setSaved(readMilestones());
-    const fresh = all.filter((f) => Object.keys(before[f.track.id] || {}).length && f.value > top(f.track.id));
+    // nowy zakres – pierwsze progi zapisują się po cichu
+    const fresh = all.filter((f) => Object.keys(before[f.track.id + suffix] || {}).length && f.value > top(f.track.id));
     if (fresh.length) {
       const last = fresh.slice(-1)[0];
       actions.notify(`🎯 Kamień milowy osiągnięty: ${last.track.label} – ${full(last.value, last.track.unit)}${fresh.length > 1 ? ` (i ${fresh.length - 1} więcej)` : ''}`, 'success');
     }
-  }, [values]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tracks = MILESTONE_TRACKS.map((t) => trackStatus(t, values[t.id], saved));
+  }, [values, suffix]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tracks = MILESTONE_TRACKS.map((t) => trackStatus(t, values[t.id], saved, suffix));
   const done = tracks.reduce((s, t) => s + t.doneCount, 0);
   // Gęste progi – pasek chipów przewinięty tak, by następny próg (z dwoma osiągniętymi przed nim) był widoczny
   const listRef = useRef(null);
@@ -59,6 +83,37 @@ export default function MilestonesCard() {
 
   return (
     <Card collapsible storageKey="fintrack-goals-open-milestones" defaultOpen title="Kamienie milowe" subtitle="Odhaczają się same – na podstawie portfela" icon={Flag} summary={`${done} osiągniętych`}>
+      {/* Zakres: na czym liczone są progi */}
+      <div className="mb-3 text-xs">
+        <button type="button" onClick={() => setShowScope((v) => !v)} aria-expanded={showScope} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-stone-200 px-2.5 py-1 text-stone-600 hover:bg-stone-50 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
+          <Settings2 size={13} className="shrink-0" />
+          <span className="truncate">
+            Liczone dla: <b>{SCOPE_SHORT[scope.mode]}</b>
+            {scope.mode === 'CUSTOM' ? ` (${custom.length})` : ''}
+          </span>
+        </button>
+        {showScope && (
+          <div className="mt-2 space-y-1.5 rounded-xl border border-stone-200 p-2.5 dark:border-white/10">
+            {SCOPE_OPTIONS.map((o) => (
+              <label key={o.value} className="flex items-center gap-2">
+                <input type="radio" name="milestones-scope" checked={scope.mode === o.value} onChange={() => setScope({ ...scope, mode: o.value, accounts: o.value === 'CUSTOM' && !scope.accounts.length ? state.accounts.filter((a) => !isSafeAccount(a)).map((a) => a.id) : scope.accounts })} />
+                {o.label}
+              </label>
+            ))}
+            {scope.mode === 'CUSTOM' && (
+              <div className="ml-5 space-y-1 border-l border-stone-200 pl-2.5 dark:border-white/10">
+                {state.accounts.map((a) => (
+                  <label key={a.id} className="flex items-center gap-2">
+                    <input type="checkbox" checked={scope.accounts.includes(a.id)} onChange={(e) => setScope({ ...scope, accounts: e.target.checked ? [...scope.accounts, a.id] : scope.accounts.filter((x) => x !== a.id) })} />
+                    <span className="truncate">{a.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">Każdy zakres ma własne osiągnięte progi – zmiana nie kasuje dotychczasowych.</p>
+          </div>
+        )}
+      </div>
       <ul ref={listRef} className="space-y-4" aria-label="Kamienie milowe">
         {tracks.map((s) => {
           const Icon = ICONS[s.track.id];
