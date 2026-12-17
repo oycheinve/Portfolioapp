@@ -185,7 +185,7 @@ const RANGES = [
   { value: 90, label: '3M' },
   { value: 365, label: '1R' },
   { value: 365 * 3, label: '3L' },
-  { value: 'all', label: 'Wszystko' },
+  { value: 'all', label: 'Od zakupu' }, // od pierwszej transakcji waloru
 ];
 const BUY = '#16a34a';
 const SELL = '#dc2626';
