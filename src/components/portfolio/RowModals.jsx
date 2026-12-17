@@ -257,20 +257,16 @@ export function PriceChartModal({ row, onClose }) {
   const chrome = chartChrome(isDark);
   const inst = row ? state.instruments.find((i) => i.id === row.instrumentId) : null;
   const markers = useMemo(() => (inst ? tradeMarkers(state, inst.id) : []), [state, inst]);
-  // „Wszystko” – cała dostępna historia kursu (Yahoo, do ~5 lat i starsze tygodniowe), a gdy pierwszy zakup był
-  // wcześniej – od niego; bez historii – od pierwszej transakcji (wcześniej zawsze od pierwszej transakcji, więc
-  // „Wszystko” bywało krótsze niż „3L”)
   const span = useMemo(() => {
     if (days !== 'all') return days;
-    const hist = inst?.yahooSymbol ? state.priceHistory?.series?.[inst.yahooSymbol]?.points?.[0]?.[0] : null;
-    const first = [hist, markers[0]?.date].filter(Boolean).sort()[0];
+    const first = markers[0]?.date;
     return first ? Math.max(30, Math.ceil((Date.now() - new Date(`${first}T12:00:00`).getTime()) / 86400000) + 7) : 365 * 3;
-  }, [days, markers, inst, state.priceHistory]);
+  }, [days, markers]);
   const data = useMemo(() => {
     if (!inst) return [];
     const resolver = createPriceResolver(state);
     const from = isoDay(new Date(Date.now() - span * 86400000));
-    const step = span <= 90 ? 1 : span <= 365 ? 3 : span <= 365 * 3 ? 7 : span <= 365 * 6 ? 14 : 30;
+    const step = span <= 90 ? 1 : span <= 365 ? 3 : span <= 365 * 3 ? 7 : 14;
     const dates = new Set();
     for (let d = span; d >= 0; d -= step) dates.add(isoDay(new Date(Date.now() - d * 86400000)));
     for (const m of markers) if (m.date >= from) dates.add(m.date); // dni transakcji zawsze na osi
