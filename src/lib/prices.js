@@ -270,7 +270,7 @@ export async function fetchYahooHistory(symbol, corsProxy, { range = '5y', inter
 }
 
 // Historia dywidend z Yahoo Finance (dzień dywidendy = data zdarzenia, kwota na akcję w walucie notowań)
-function parseYahooDividends(json) {
+export function parseYahooDividends(json) {
   const result = json?.chart?.result?.[0];
   if (!result) throw new Error('Brak danych');
   let currency = result.meta?.currency || null;

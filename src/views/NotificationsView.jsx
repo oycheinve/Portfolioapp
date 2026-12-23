@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, BellOff, CalendarCheck2, Cloud, Eye, Newspaper, Send, Smartphone } from 'lucide-react';
+import { Activity, Bell, BellOff, CalendarCheck2, Cloud, Coins, Eye, Newspaper, Send, Smartphone } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { NEWS_SLOTS, NOTIFY_TITLE, SUMMARY_HOUR, localClock, newsDigest, newsDigestMessage, previousDay, priceAlertMessage } from '../lib/notifyPlan.js';
 import { heldDayChanges } from '../lib/priceAlerts.js';
@@ -24,6 +24,8 @@ import { Card } from '../components/ui.jsx';
 import { ownerApi, useOwner } from '../lib/owner.js';
 import { useHeldShorts } from '../lib/shortsClient.js';
 import { shortHolder, shortPct } from '../lib/shorts.js';
+import { computeHoldings, isoDay } from '../lib/engine.js';
+import { heldDividendPositions } from '../lib/dividendAlerts.js';
 
 const EVENING_HOURS = Array.from({ length: 12 }, (_, i) => i + 12); // 12:00 – 23:00 (zapisana inna godzina też na liście)
 const MAX_TOPICS = 15;
@@ -75,6 +77,34 @@ function ShortsCard({ prefs, save, ready, state }) {
   );
 }
 
+// Nowe dywidendy spółek i ETF-ów z portfela (0 tokenów AI) – tylko przy posiadanych akcjach / ETF-ach i widocznym
+// module Portfel lub Dywidendy (wersja domowa bez giełdy – karta ukryta, serwer i tak pomija konta bez akcji)
+function DividendsCard({ prefs, save, ready, state }) {
+  const held = useMemo(() => {
+    try {
+      return heldDividendPositions(state, computeHoldings(state, isoDay(new Date()), null));
+    } catch {
+      return [];
+    }
+  }, [state]);
+  const hidden = (id) => state.settings?.modules?.[id] === false; // jak isModuleHidden w Layout.jsx
+  if (!held.length || (hidden('portfolio') && hidden('dividends'))) return null;
+  return (
+    <Card title="Nowe dywidendy" subtitle="Nowo ogłoszona dywidenda spółki lub ETF-u z portfela – raz dziennie od 9:00 i po ręcznym odświeżeniu" icon={Coins}>
+      <div className="space-y-2 text-sm">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-stone-700 dark:text-stone-200">Nowe dywidendy</span>
+          <Switch on={prefs.dividends?.on !== false} onChange={(v) => save({ dividends: { on: v } })} label="Nowe dywidendy" disabled={!ready} />
+        </div>
+        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+          Sprawdzane: {held.slice(0, 8).map((p) => p.ticker).join(', ')}
+          {held.length > 8 ? ` i ${held.length - 8} więcej` : ''}. Pierwsze sprawdzenie zapisuje znane dywidendy bez powiadomień; potem tylko nowe, każda raz. Np. „💰 Nowa dywidenda: Grupa Kęty — 32,64 zł/akcję (szac. 9,42 zł netto · wypłata 04.11.2027)” – netto: IKE / IKZE 0%, konto zwykłe 19%. Kliknięcie otwiera Dywidendy.
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 function Switch({ on, onChange, label, disabled }) {
   return (
     <button
@@ -117,7 +147,7 @@ export default function NotificationsView() {
   }, []);
 
   const save = (patch) => {
-    const next = { ...prefs, ...patch, tasks: { ...prefs.tasks, ...(patch.tasks || {}) }, news: { ...prefs.news, ...(patch.news || {}) }, prices: { ...prefs.prices, ...(patch.prices || {}) }, articles: { ...(prefs.articles || {}), ...(patch.articles || {}) }, weekly: { ...(prefs.weekly || {}), ...(patch.weekly || {}) }, monthly: { ...(prefs.monthly || {}), ...(patch.monthly || {}) }, deadlines: { ...(prefs.deadlines || {}), ...(patch.deadlines || {}) }, shorts: { ...(prefs.shorts || {}), ...(patch.shorts || {}) } };
+    const next = { ...prefs, ...patch, tasks: { ...prefs.tasks, ...(patch.tasks || {}) }, news: { ...prefs.news, ...(patch.news || {}) }, prices: { ...prefs.prices, ...(patch.prices || {}) }, articles: { ...(prefs.articles || {}), ...(patch.articles || {}) }, weekly: { ...(prefs.weekly || {}), ...(patch.weekly || {}) }, monthly: { ...(prefs.monthly || {}), ...(patch.monthly || {}) }, deadlines: { ...(prefs.deadlines || {}), ...(patch.deadlines || {}) }, shorts: { ...(prefs.shorts || {}), ...(patch.shorts || {}) }, dividends: { ...(prefs.dividends || {}), ...(patch.dividends || {}) } };
     setPrefs(next);
     writeNotifySettings(next);
     if (pushSub && userId) syncPushSubscription(userId, next, watch).catch((e) => actions.notify(`Powiadomienia z serwera: ${e.message}`, 'warn'));
@@ -300,6 +330,8 @@ export default function NotificationsView() {
       </Card>
 
       <ShortsCard prefs={prefs} save={save} ready={ready} state={state} />
+
+      <DividendsCard prefs={prefs} save={save} ready={ready} state={state} />
 
       <CoachInterventionsCard ready={ready} />
 
@@ -507,6 +539,7 @@ function PushDiagnostics({ diag, permission }) {
             <li>{`Przegląd tygodnia – ${prefs.weekly?.on === false ? 'wyłączony' : `w niedzielę od ${SUMMARY_HOUR}:00`}; podsumowanie miesiąca – ${prefs.monthly?.on === false ? 'wyłączone' : `ostatniego dnia miesiąca od ${SUMMARY_HOUR}:00`}`}</li>
             <li>{prefs.prices?.on ? `Zmiany notowań – w czasie sesji, przy ruchu ≥ ${prefs.prices.threshold || 4}%` : 'Zmiany notowań – wyłączone'}</li>
             <li>{prefs.shorts?.on === false ? 'Krótkie pozycje (KNF) – wyłączone' : `Krótkie pozycje (KNF) – raz dziennie od 17:00, tylko nowe lub większe${dev.lastSent?.shorts ? ` (ostatnio sprawdzone: ${dev.lastSent.shorts})` : ''}`}</li>
+            <li>{prefs.dividends?.on === false ? 'Nowe dywidendy – wyłączone' : `Nowe dywidendy – raz dziennie od 9:00, tylko nowe${dev.lastSent?.dividends ? ` (ostatnio sprawdzone: ${dev.lastSent.dividends})` : ''}`}</li>
           </ul>
           <p className="mt-1 text-stone-500 dark:text-stone-400">Serwer wysyła tylko w tych porach i tylko gdy jest o czym przypomnieć – poza tym telefon milczy.</p>
         </div>

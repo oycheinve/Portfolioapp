@@ -28,6 +28,7 @@ export const DEFAULT_PREFS = {
   // Daty graniczne (src/lib/deadlines.js): koniec promocji KO, limit IKE / IKZE (lis–gru), wykup obligacji, PIT (mar–kwi)
   deadlines: { on: true, savings: true, ike: true, bonds: true, pit: true },
   shorts: { on: true }, // nowa / większa krótka pozycja (rejestr KNF ≥ 0,5%) na spółce z portfela – raz dziennie od 17:00
+  dividends: { on: true }, // nowa dywidenda spółki / ETF-u z portfela (Yahoo + harmonogram) – raz dziennie od 9:00
 };
 export const DEADLINES_HOUR = 10; // alerty terminów – raz dziennie od 10:00 (do 20:59)
 export const SUMMARY_HOUR = 19; // podsumowania tygodnia / miesiąca: od 19:00 do 22:59
@@ -59,6 +60,7 @@ export function normalizePrefs(raw = {}) {
       pit: r.deadlines?.pit !== false,
     },
     shorts: { on: r.shorts ? r.shorts.on !== false : true },
+    dividends: { on: r.dividends ? r.dividends.on !== false : true },
   };
 }
 

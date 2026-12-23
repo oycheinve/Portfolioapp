@@ -9,8 +9,9 @@ import { createClient } from '@supabase/supabase-js';
 import { env, envLike, supabaseServiceKey, supabaseUrl } from './_env.js';
 import { fetchNews } from './news.js';
 import { proxyYahoo } from './yahoo.js';
-import { parseYahooChart } from '../src/lib/prices.js';
-import { quoteDayChangePct } from '../src/lib/engine.js';
+import { parseYahooChart, parseYahooDividends } from '../src/lib/prices.js';
+import { computeHoldings, quoteDayChangePct } from '../src/lib/engine.js';
+import { DIVIDENDS_HOUR, detectNewDividends, dividendMessage, heldDividendPositions, scheduleEvents } from '../src/lib/dividendAlerts.js';
 import { NOTIFY_TITLE, articlesMessage, dueKinds, monthlySummaryMessage, weeklySummaryMessage, freshArticles, localClock, quietHour, newsDigest, newsDigestMessage, normalizePrefs, previousDay, priceAlertMessage, priceAlerts, tasksReminderMessage, unfinishedDailyTasks } from '../src/lib/notifyPlan.js';
 
 import { deadlinesMessage, dueDeadlines } from '../src/lib/deadlines.js';
@@ -143,6 +144,77 @@ function marketWindow(now, timeZone) {
   }
 }
 
+// ── Nowe dywidendy (0 tokenów AI): raz dziennie od 9:00 + ręczne odświeżenie (/api/push-test { dividends: true }) ──
+// Twardy budżet czasu na zapytania do Yahoo (cron ma limit 10 s): symbole bez odpowiedzi – w kolejnym przebiegu.
+export const DIV_BUDGET_MS = 3000;
+const DIV_PARALLEL = 5;
+async function yahooDividends(symbol) {
+  const r = await proxyYahoo(`/v8/finance/chart/${encodeURIComponent(symbol)}?range=1y&interval=1mo&events=div`);
+  if (r.status === 404 || r.status === 400) return { events: [], currency: null }; // nieznany symbol – sprawdzony, bez dywidend
+  if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+  return parseYahooDividends(JSON.parse(r.body));
+}
+// Wspólny kontekst przebiegu: pamięć zapytań (kilka urządzeń / kont z tymi samymi spółkami) i termin końcowy
+export function dividendContext({ loaders = {}, budgetMs = DIV_BUDGET_MS } = {}) {
+  const cache = new Map();
+  const deadline = Date.now() + budgetMs;
+  const fetchOne = loaders.loadDividends || yahooDividends;
+  const timed = (symbol) => {
+    if (!cache.has(symbol)) {
+      const left = deadline - Date.now();
+      cache.set(
+        symbol,
+        left <= 0
+          ? Promise.resolve(null)
+          : new Promise((res) => {
+              const t = setTimeout(() => res(null), left);
+              Promise.resolve(fetchOne(symbol))
+                .catch(() => null)
+                .then((v) => {
+                  clearTimeout(t);
+                  res(v);
+                });
+            }),
+      );
+    }
+    return cache.get(symbol);
+  };
+  return {
+    async histories(symbols) {
+      const out = {};
+      const list = [...symbols];
+      let i = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(DIV_PARALLEL, list.length) }, async () => {
+          while (i < list.length) {
+            const s = list[i++];
+            out[s] = await timed(s);
+          }
+        }),
+      );
+      return out;
+    },
+  };
+}
+// Sprawdzenie dla jednej subskrypcji. state – portfolios.data. Zwraca { message, seen, complete }
+export async function dividendCheck(state, seen, today, ctx) {
+  if (!state?.trades?.length) return { message: null, seen, complete: true, positions: 0 };
+  let positions;
+  try {
+    positions = heldDividendPositions(state, computeHoldings({ instruments: [], accounts: [], trades: [], ...state }, today, null));
+  } catch {
+    return { message: null, seen, complete: true, positions: 0 };
+  }
+  if (!positions.length) return { message: null, seen, complete: true, positions: 0 }; // bez akcji / ETF-ów – pominięte
+  const hist = await ctx.histories(positions.map((p) => p.symbol));
+  const checked = new Set(Object.entries(hist).filter(([, h]) => h).map(([s]) => s));
+  const events = [];
+  for (const [symbol, h] of Object.entries(hist)) for (const e of h?.events || []) events.push({ symbol, exDate: e.exDate, dps: e.amount, currency: h.currency, payDate: null, source: 'yahoo' });
+  events.push(...scheduleEvents(state, positions));
+  const r = detectNewDividends(positions, events, seen || {}, { today, checked });
+  return { message: dividendMessage(r.fresh), seen: r.seen, complete: checked.size === positions.length, positions: positions.length, fresh: r.fresh.length };
+}
+
 // Przegląd wszystkich subskrypcji: co jest należne o tej godzinie (strefa użytkownika), treść i wysyłka.
 // dry – bez wysyłki i bez zapisu last_sent (podgląd planu). Zwraca raport.
 export async function runPushCron({ cfg, sb, now = new Date(), dry = false, loaders = {} }) {
@@ -166,6 +238,7 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
   const taskCache = new Map();
   const stateCache = new Map();
   const loadState = loaders.loadPortfolio || ((userId) => loadPortfolio(sb, userId));
+  let divCtx = null; // kontekst dywidend – tworzony przy pierwszej należnej subskrypcji (budżet czasu od tej chwili)
   for (const sub of subs || []) {
     const prefs = normalizePrefs(sub.prefs);
     if (!prefs.enabled) continue;
@@ -174,6 +247,7 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
     if (prefs.prices.on && (loaders.anyTime || marketWindow(now, sub.tz || 'Europe/Warsaw'))) kinds.push('prices'); // zmiany notowań – co godzinę w czasie sesji
     if (prefs.articles.on && (loaders.anyTime || !quietHour(clock.hour))) kinds.push('articles'); // nowe artykuły – co godzinę, poza nocą
     if (prefs.shorts.on && (loaders.anyTime || (clock.hour >= SHORTS_HOUR && clock.hour < 22)) && (sub.last_sent || {}).shorts !== clock.day) kinds.push('shorts'); // rejestr KNF – raz dziennie
+    if (prefs.dividends.on && (loaders.anyTime || (clock.hour >= DIVIDENDS_HOUR && clock.hour < 21)) && (sub.last_sent || {}).dividends !== clock.day) kinds.push('dividends'); // nowe dywidendy – raz dziennie
     // Ślad przebiegu harmonogramu (diagnostyka w aplikacji: „serwer ostatnio sprawdzał …”)
     const lastSent = { ...(sub.last_sent || {}), checked: now.toISOString() };
     if (!kinds.length) {
@@ -182,6 +256,7 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
     }
     for (const kind of kinds) {
       let msg = null;
+      let keepDue = false; // dywidendy: część symboli bez odpowiedzi – dzień nieoznaczony (dokończenie w kolejnym przebiegu)
       if (kind === 'tasks') {
         if (!taskCache.has(sub.user_id)) taskCache.set(sub.user_id, await loadTasks(sub.user_id));
         msg = tasksReminderMessage(unfinishedDailyTasks(taskCache.get(sub.user_id), clock.day, taskCache.get(sub.user_id).rules || {}, taskCache.get(sub.user_id).free || EMPTY_FREE));
@@ -218,6 +293,16 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
         const { fresh, state } = freshShorts(matchShorts(positions, held), lastSent.shortsSeen || {});
         lastSent.shortsSeen = state;
         msg = shortsMessage(fresh, NOTIFY_TITLE);
+      } else if (kind === 'dividends') {
+        // Nowe dywidendy spółek / ETF-ów z portfela: baseline przy pierwszym sprawdzeniu, klucze w last_sent.divSeen
+        if (!stateCache.has(sub.user_id)) stateCache.set(sub.user_id, await loadState(sub.user_id));
+        divCtx ||= dividendContext({ loaders });
+        const r = await dividendCheck(stateCache.get(sub.user_id), lastSent.divSeen, clock.day, divCtx);
+        if (r.positions) lastSent.divSeen = r.seen;
+        msg = r.message;
+        // Część symboli bez odpowiedzi Yahoo w budżecie czasu – dzień nieoznaczony, reszta w kolejnym przebiegu
+        keepDue = !r.complete;
+        if (keepDue && !msg) continue;
       } else if (kind === 'prices') {
         const { alerts, state } = priceAlerts(await loadChangesFn(sub.watch), prefs.prices.threshold, lastSent.prices, clock.day);
         msg = priceAlertMessage(alerts);
@@ -236,7 +321,7 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
         }
       }
       // Odnotowanie także bez treści (np. wszystkie zadania wykonane) – kolejne sprawdzenie dopiero następnego dnia
-      if (kind !== 'prices' && kind !== 'articles') lastSent[kind] = clock.day;
+      if (kind !== 'prices' && kind !== 'articles' && !keepDue) lastSent[kind] = clock.day;
       report.push(entry);
     }
     if (!dry && !report.some((e) => e.sub === sub.id && e.removed)) {

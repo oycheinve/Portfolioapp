@@ -493,6 +493,15 @@ Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właści
 
 Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamiętywane razem z filtrem, `simple` w `wealth-app-portfolio-filters`): zamiast szerokiej tabeli 4 kolumny mieszczące się na ekranie telefonu (np. Samsung S24 FE, 412 px) – Walor (ticker + nazwa, czerwona kropka przy krótkiej pozycji KNF), Wartość [zł], Zysk (stopa zwrotu i kwota), Dziś. Sekcje zwijane jak w pełnej tabeli; dotknięcie pozycji otwiera menu: historia transakcji, dywidendy, krótkie pozycje, wykres notowań, edycja. Odznaczenie – powrót do pełnej tabeli bez zmian; widok „Karty” działa jak dotąd.
 
+## Nowe dywidendy – powiadomienie Push (bez AI)
+
+- **Co**: nowo odnotowana dywidenda spółki / ETF-u **obecnie posiadanego** (ilość > 0; bez sprzedanych, bez kont KO / obligacji) – `src/lib/dividendAlerts.js`. Źródła: historia dywidend z Yahoo (`range=1y`, dzień dywidendy + stawka) i harmonogram dywidend z rejestru (ogłoszone / zweryfikowane wypłaty z dniem wypłaty; prognozy pomijane).
+- **Kiedy**: `/api/push-cron` raz dziennie od 9:00 (do 20:59; rodzaj `dividends`) oraz po ręcznym odświeżeniu kursów w aplikacji (`/api/push-test { dividends: true }`, najwyżej co 15 min, ten sam stan). Twardy budżet 3 s na zapytania do Yahoo w przebiegu (5 równolegle, wspólna pamięć dla kilku urządzeń) – symbole bez odpowiedzi są dokańczane w kolejnej godzinie (dzień nieoznaczony).
+- **Bez fali i duplikatów**: pierwsze sprawdzenie symbolu zapisuje wszystkie znane dywidendy jako punkt wyjścia bez powiadomień; potem tylko nowe zdarzenia (dzień dywidendy najwyżej 45 dni wstecz). Klucz `symbol|dzień dywidendy|stawka` w `push_subscriptions.last_sent.divSeen` (bez nowego SQL); to samo zdarzenie z drugiego źródła (±4 dni, stawka ±1%) nie przychodzi drugi raz.
+- **Treść**: tytuł `FinTrack 📊`, np. „💰 Nowa dywidenda: Grupa Kęty — 32,64 zł/akcję (szac. 9,42 zł netto · wypłata 04.11.2027)” – netto z posiadanej liczby akcji: IKE / IKZE 0%, konto zwykłe 19% Belki; 2+ naraz – jedno zbiorcze powiadomienie. Kliknięcie otwiera `#/dividends`.
+- **Przełącznik**: Powiadomienia → „Nowe dywidendy” (domyślnie włączony; karta widoczna tylko przy posiadanych akcjach / ETF-ach i niewyłączonym module Portfel lub Dywidendy). Konta bez akcji serwer pomija bez zapytań.
+- **Kalendarz dywidend 2026 → 2027**: prognoza z wypłat poprzedniego roku nie dubluje pozycji harmonogramu tej samej wypłaty z innym miesiącem (np. prognoza z Yahoo z datą „dzień dywidendy + 14 dni” i II transza KTY wypłacona 04.11.2026) – dzień dywidendy pozycji najwyżej 100 dni przed rocznicą wypłaty, każda pozycja dopasowana raz. Jednorazowy wyjątek KTY (04.11.2026, 0,2887 akcji) dotyczy wyłącznie tej jednej wypłaty.
+
 ## Krótkie pozycje – alert z rejestru KNF (bez AI)
 
 - **Źródło**: publiczny rejestr krótkich pozycji netto KNF (`rss.knf.gov.pl`, bieżące pozycje ≥ 0,5% kapitału) – `api/_lib/knf.js` (POST `rss_pub/JSON`; serwis stoi na kilku węzłach, z których część odpowiada 503 „prace serwisowe”, więc do 7 szybkich prób, każda na nowym połączeniu, łącznie do 20 s). `GET /api/shorts` zwraca rozpoznane pozycje (CDN: 1 h, odświeżanie w tle do 12 h).

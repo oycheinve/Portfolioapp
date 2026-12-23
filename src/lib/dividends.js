@@ -240,6 +240,7 @@ export function buildCalendar(state, year, today = isoDay(new Date())) {
   }
 
   // 2) harmonogram niezaksięgowany (w drodze / ogłoszona) – miesiąc wypłaty
+  const scheduled = []; // pozycje harmonogramu w tym roku (instrument, dzień dywidendy) – dopasowanie prognozy z kroku 3
   for (const item of state.dividendSchedule) {
     if (item.bookedAt || !(Number(item.dps) > 0) || matchingIncome(state, item).length) continue;
     const date = item.payDate || item.exDate;
@@ -257,17 +258,29 @@ export function buildCalendar(state, year, today = isoDay(new Date())) {
       scheduleId: item.id,
     });
     covered.add(`${item.instrumentId}|${m}`);
+    if (item.exDate) scheduled.push({ instrumentId: item.instrumentId, exDate: item.exDate, used: false });
   }
 
   // 3) prognoza: miesiące wypłat z poprzedniego roku, dla obecnej liczby sztuk, jeśli brak wpisu w tym roku
   const currentMonth = Number(today.slice(5, 7)) - 1;
   const currentYear = Number(today.slice(0, 4));
   const positions = dividendPositions(state, today);
-  for (const i of income) {
+  for (const i of [...income].sort((a, b) => (a.date < b.date ? -1 : 1))) {
     if (Number(i.date.slice(0, 4)) !== year - 1) continue;
     const m = Number(i.date.slice(5, 7)) - 1;
     const key = `${i.instrumentId}|${m}`;
     if (covered.has(key)) continue;
+    // Ta sama wypłata ma już w tym roku pozycję harmonogramu z innym miesiącem (np. prognoza z Yahoo z szacowaną datą
+    // wypłaty „dzień dywidendy + 14 dni”, a rzeczywista wypłata była ~2,5 mies. później – II transza KTY): dzień
+    // dywidendy najwyżej 100 dni przed rocznicą wypłaty → bez drugiej prognozy (każda pozycja dopasowana raz)
+    const anniv = `${year}${i.date.slice(4)}`;
+    const twin = scheduled
+      .filter((x) => !x.used && x.instrumentId === i.instrumentId && x.exDate <= anniv && x.exDate >= addDays(anniv, -100))
+      .sort((a, b) => (a.exDate < b.exDate ? 1 : -1))[0];
+    if (twin) {
+      twin.used = true;
+      continue;
+    }
     if (year < currentYear || (year === currentYear && m < currentMonth)) continue;
     const hist = dividendHistory(state, i.instrumentId).find((h) => h.date === i.date);
     const pos = positions.filter((p) => p.instrumentId === i.instrumentId);

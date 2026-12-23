@@ -180,3 +180,25 @@ export async function serverPushStatus() {
   if (!res.ok) throw new Error(body.error || (res.status === 404 ? 'Brak funkcji serwera – zrób Redeploy na Vercelu' : `HTTP ${res.status}`));
   return body;
 }
+
+// Ręczne odświeżenie danych → sprawdzenie nowych dywidend na serwerze (ta sama deduplikacja co cron; push z serwera).
+// Ciche: bez logowania / subskrypcji / przy wyłączonym przełączniku – nic; najwyżej co 15 min.
+const DIV_CHECK_KEY = 'fintrack-dividend-push-check';
+export async function checkDividendsPush() {
+  try {
+    const prefs = readNotifySettings();
+    if (!prefs.enabled || !prefs.dividends.on) return null;
+    if (Date.now() - (Number(localStorage.getItem(DIV_CHECK_KEY)) || 0) < 15 * 60000) return null;
+    const sub = await currentPushSubscription().catch(() => null);
+    if (!sub) return null;
+    const sb = await getClient();
+    const { data } = await sb.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) return null;
+    localStorage.setItem(DIV_CHECK_KEY, String(Date.now()));
+    const res = await fetch('/api/push-test', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ dividends: true }) });
+    return res.ok ? await res.json().catch(() => null) : null;
+  } catch {
+    return null;
+  }
+}

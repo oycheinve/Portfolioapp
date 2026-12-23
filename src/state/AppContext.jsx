@@ -6,6 +6,7 @@ import { validateBackup } from '../lib/backup.js';
 import { createDemoState } from './demoData.js';
 import { autoFundingCashflows, buildSnapshot, isAutoFunding, isBondRedemption, isoDay, livePriceLookup } from '../lib/engine.js';
 import { refreshAllPrices } from '../lib/prices.js';
+import { checkDividendsPush } from '../lib/notifications.js';
 import { fetchAllHistory } from '../lib/history.js';
 import { inflationMissing, rowsToMap } from '../lib/inflation.js';
 import { pendingSavingsInterest } from '../lib/savings.js';
@@ -234,6 +235,8 @@ export function AppProvider({ children, cloud = null }) {
         else if (result.status === 'partial') notify(`Kursy: ${result.live} na żywo, ${result.fallback} z danych awaryjnych (ostatnie znane / transakcje)${route}${why}`, 'warn');
         else if (result.status === 'offline') notify(`Notowania niedostępne – kursy z danych awaryjnych (ostatnie znane i ceny z transakcji)${why}`, 'warn');
         else if (!silent) notify(result.log[0]?.message || 'Zaktualizowano notowania', 'success');
+        // Ręczne odświeżenie: nowe dywidendy spółek z portfela – push z serwera (gdy włączone; cicho w tle)
+        if (!silent) checkDividendsPush();
 
         const delayed = delayedSessionQuotes(s.instruments, result.quotes);
         const today = isoDay(new Date());
