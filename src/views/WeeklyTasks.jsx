@@ -15,6 +15,7 @@ import { consistencyScore, loadAllTasks, moveTasks } from '../lib/taskStats.js';
 import { CARRY, markCarry, overdueTasks } from '../lib/taskCarry.js';
 import { FreeBanner, tagFreeTask, useFree } from '../components/tasks/FreePeriods.jsx';
 import { freeForWeek, mondayOfWeekId } from '../lib/freePeriods.js';
+import { TASKS_RELOAD_EVENT } from '../lib/owner.js';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 
@@ -283,6 +284,11 @@ function WeeklyTasksPanel({ onDataChange }) {
   }, [store, actions]);
   useEffect(() => {
     load();
+  }, [load]);
+  // Zadania dodane / zmienione na serwerze (import z kalendarza iCal właściciela) – ponowne wczytanie
+  useEffect(() => {
+    window.addEventListener(TASKS_RELOAD_EVENT, load);
+    return () => window.removeEventListener(TASKS_RELOAD_EVENT, load);
   }, [load]);
   useEffect(() => {
     if (!loading) onDataChange?.(data);

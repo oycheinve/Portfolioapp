@@ -7,6 +7,8 @@ import { useSyncExternalStore } from 'react';
 import { getClient } from './cloud.js';
 
 const CACHE_KEY = 'fintrack-owner-v1';
+// Zadania zmienione po stronie serwera (np. import z kalendarza iCal) – panele zadań wczytują dane ponownie
+export const TASKS_RELOAD_EVENT = 'fintrack-tasks-reload';
 const EMPTY = { userId: null, isOwner: false, profile: null, status: 'idle', error: '' };
 let snap = EMPTY;
 const subs = new Set();

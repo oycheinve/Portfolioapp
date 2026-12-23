@@ -6,7 +6,7 @@ import { computeAllocation } from '../lib/allocation.js';
 import { useNotificationScheduler } from '../state/useNotificationScheduler.js';
 import { aiOn } from '../lib/aiFeatures.js';
 import OnboardingTour from './OnboardingTour.jsx';
-import { ownerApi, refreshOwner, useOwner } from '../lib/owner.js';
+import { TASKS_RELOAD_EVENT, ownerApi, refreshOwner, useOwner } from '../lib/owner.js';
 import { flushOwnerQueue, scheduleBudgetSnapshot } from '../lib/ownerTracking.js';
 import { setExpenseStatsPref, useExpenseStats } from '../lib/expenseStats.js';
 import { BUDGET_KEY } from '../lib/budget.js';
@@ -152,11 +152,27 @@ export function Layout({ view, onNavigate, children }) {
         })
         .catch(() => {});
     };
+    // Kalendarz iCal (adres tylko na serwerze): przy otwarciu i po powrocie (najwyżej co 30 min) wycinek wydarzeń
+    // i zadania z prefiksów „! ” / „T: ”; brak konfiguracji / błąd Google – cicho, bez wpływu na aplikację
+    const CAL_KEY = 'fintrack-calendar-sync';
+    const calendarSync = () => {
+      try {
+        if (Date.now() - (Number(localStorage.getItem(CAL_KEY)) || 0) < 30 * 60000) return;
+        localStorage.setItem(CAL_KEY, String(Date.now()));
+      } catch {
+        // bez zapamiętania – serwer i tak pilnuje odstępów
+      }
+      ownerApi('calendar-sync', { method: 'POST', body: {} })
+        .then((r) => r.body?.tasksChanged && window.dispatchEvent(new CustomEvent(TASKS_RELOAD_EVENT)))
+        .catch(() => {});
+    };
     const tickTimer = setTimeout(coachTick, 15000);
-    const onVisible = () => document.visibilityState === 'visible' && coachTick();
+    const calTimer = setTimeout(calendarSync, 5000);
+    const onVisible = () => document.visibilityState === 'visible' && (coachTick(), calendarSync());
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearTimeout(tickTimer);
+      clearTimeout(calTimer);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [isOwner]);

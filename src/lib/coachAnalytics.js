@@ -3,7 +3,8 @@
 //   raw = { profile (owner_coach_profile), expenses (owner_expense_events), snapshots (owner_budget_snapshots),
 //           budget ({ 'RRRR-MM': wiersze }), budgetLog ({ 'RRRR-MM': wpisy }), tasks ({ daily, weekly, monthly }:
 //           { tasks, logs }), rules (reguły cykliczności zadań), planner (owner_planner.data), state (portfolios.data),
-//           news (skróty ostatnich podsumowań dnia z Newsów) }
+//           news (skróty ostatnich podsumowań dnia z Newsów), calendar (wycinek iCal właściciela: { events, context }
+//           – opcjonalny; klasyfikacja dni i korelacje w ./calendarCoach.js) }
 // Wynik – zwięzła „pigułka” liczbowa (~2–3 kB) do kontekstu Trenera (computeCoachPill) i mikro-delta tygodnia
 // (coachDelta). sanitizeCoachPayload – anonimizacja przed wysłaniem do Gemini.
 import { categoryPacing, defaultFoodRow } from './budget.js';
@@ -11,7 +12,8 @@ import { FOOD_GROUPS_KEY, expenseEvents, foodSplit, isWeekendDay, weekdayStats }
 import { KNOWN_SHOPS } from './impulse.js';
 import { tasksForDay } from './dailyTasks.js';
 import { FREE_KEY, EMPTY_FREE, freeLabel, freeOnDay, normFree } from './freePeriods.js';
-import { blockHours, pinsForDay } from './planner.js';
+import { blockHours } from './planner.js';
+import { calendarCorrelations, weekSplit } from './calendarCoach.js';
 
 const r0 = (v) => Math.round(Number(v) || 0);
 const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
@@ -348,6 +350,8 @@ export function computeCoachPill(raw, { now = new Date(), days = 28 } = {}) {
     pacing: categoryPacing(rows, month, now, raw.budgetLog?.[month] || []).slice(0, 8),
     tasks: tasksBlock(raw.tasks, raw.rules, raw.planner, all, today, normFree(raw.free)),
     portfolio: portfolioBlock(raw.state, raw.profile, raw.news, today),
+    // Kalendarz (tylko gdy jest wycinek): etykiety dni, koszt ciężkiego dnia, okno terminów, efekt domina, 7 dni naprzód
+    ...(raw.calendar ? { calendar: calendarCorrelations(raw, today, { days: 30, foodName: food?.name || '' }) } : {}),
   };
 }
 
@@ -373,6 +377,17 @@ export function coachDelta(raw, { now = new Date() } = {}) {
     food: cur.finance.food,
     manualExpenseNotes: cur.finance.manualExpenseNotes,
     impulseWords: cur.finance.impulseWords,
+    // Kalendarz: tydzień – dni zwykłe vs wyjazdowe; korelacje 30 dni; plan 7 dni; twarda liczba w 1. tygodniu miesiąca
+    ...(cur.calendar
+      ? {
+          calendar: {
+            week: weekSplit(raw, cur.period.to),
+            correlations: { baseCity: cur.calendar.baseCity, dayCounts: cur.calendar.dayCounts, perDay: cur.calendar.perDay, heavyDayCost: cur.calendar.heavyDayCost, deadlineWindow: cur.calendar.deadlineWindow, domino: cur.calendar.domino },
+            next7: cur.calendar.next7,
+            includeHeavyCost: now.getDate() <= 7,
+          },
+        }
+      : {}),
   };
 }
 
@@ -417,6 +432,7 @@ export function coachAlarms(pill, now = new Date()) {
   const out = [];
   const t = pill.tasks;
   if (t.freeNow?.active) return out; // okres „Wolne” – Trener nie alarmuje
+  if (pill.calendar?.today?.trip) return out; // dzień „Wyjazd” w kalendarzu – bez zaczepek o naukę i dyscyplinę
   if (t.lastTwoDaysPct.length === 2 && t.dailyPct28d !== null && t.lastTwoDaysPct.every((v) => v <= t.dailyPct28d - 25)) out.push({ id: 'consistency', ai: true, text: `2 dni z rzędu konsekwencja ${t.lastTwoDaysPct.join('% i ')}% (średnio ${t.dailyPct28d}%)` });
   const f = pill.finance.weekdays;
   if (f.impulsePctMonThu14d !== null && f.impulsePctMonThuPrev14d !== null && f.impulsePctMonThu14d >= f.impulsePctMonThuPrev14d + 10) out.push({ id: 'weekday-impulse', ai: true, text: `zachcianki w dni robocze ${f.impulsePctMonThu14d}% (wcześniej ${f.impulsePctMonThuPrev14d}%)` });

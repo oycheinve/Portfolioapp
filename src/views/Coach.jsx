@@ -214,6 +214,7 @@ export default function CoachView() {
             <Points title="Gdzie uciekła kasa / dyscyplina" items={r.leaks} tone="text-red-600 dark:text-red-400" />
             <Points title="Korekty na kolejny tydzień" items={r.adjustments} tone="text-blue-700 dark:text-blue-400" />
             {r.challenge && <p className="rounded-lg border-l-4 border-violet-500 bg-violet-50 px-3 py-2 text-sm font-semibold dark:bg-violet-500/10">🎯 {r.challenge}</p>}
+            {r.calendarTip && <p className="rounded-lg border-l-4 border-sky-500 bg-sky-50 px-3 py-2 text-sm dark:bg-sky-500/10">🗓️ {r.calendarTip}</p>}
           </div>
           <div className="mt-3 flex gap-2 border-t border-stone-100 pt-3 dark:border-white/5">
             <input value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={500} placeholder="Dopytaj o ten raport / strategię…" aria-label="Pytanie do Trenera" className="h-9 min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-2 text-sm dark:border-white/10 dark:bg-neutral-800" />

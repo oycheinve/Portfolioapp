@@ -19,6 +19,10 @@ import { freshShorts, matchShorts, shortsMessage } from '../src/lib/shorts.js';
 import { fetchKnfShorts } from './_lib/knf.js';
 import { loadCoachRaw } from './_lib/coach.js';
 import { OBSERVATION_DAYS, learningDue, observationDay, reportDue, warsawClock, warsawDay } from './_lib/coachPhase.js';
+import { CRON_GAP_MIN, calendarConfigured, syncCalendar } from './_lib/calendar.js';
+import { isOwnerUser } from './_lib/owner.js';
+import { addDay, classifyDays, parseCalendarContext, studyStatus, upcomingDeadline } from '../src/lib/calendarCoach.js';
+import { freeOnDay } from '../src/lib/freePeriods.js';
 
 const MAX_TOPICS = 30; // spółki z portfela (do 15) + Twoje frazy z Newsów
 const SHORTS_HOUR = 17; // rejestr KNF aktualizowany w ciągu dnia – sprawdzenie od 17:00 (do 21:59), raz dziennie
@@ -240,6 +244,11 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
     }
   }
   try {
+    report.push(...(await calendarCronSync({ sb, now, dry, loaders })));
+  } catch (e) {
+    report.push({ kind: 'calendar-sync', error: e.message });
+  }
+  try {
     report.push(...(await coachGuard({ cfg, sb, now, dry, loaders, subs: subs || [], send })));
   } catch (e) {
     report.push({ kind: 'coach-guard', error: e.message });
@@ -252,26 +261,58 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
   return report;
 }
 
-// ── Strażnik Trenera (0 wywołań AI w cronie): konto właściciela w fazie „active”, raz dziennie 18:00–20:59 ──
+// ── Kalendarz iCal właściciela (co godzinę, bez AI): wycinek wydarzeń + zadania z prefiksów „! ” / „T: ”.
+// Tylko gdy GOOGLE_CALENDAR_ICS_URL jest ustawiona; konto musi być właścicielem (OWNER_EMAIL, adres potwierdzony).
+export async function calendarCronSync({ sb, now, dry, loaders }) {
+  const out = [];
+  if (!loaders.calendarSync && !calendarConfigured()) return out;
+  const ids = new Set();
+  for (const t of ['owner_calendar_cache', 'owner_coach_profile']) {
+    const { data } = await sb.from(t).select('user_id');
+    for (const r of data || []) ids.add(r.user_id);
+  }
+  for (const userId of ids) {
+    if (!loaders.calendarSync) {
+      const { data: u } = await sb.auth.admin.getUserById(userId);
+      if (!isOwnerUser(u?.user)) continue;
+    }
+    if (dry) {
+      out.push({ kind: 'calendar-sync', user: userId, dry: true });
+      continue;
+    }
+    const r = await (loaders.calendarSync || ((id) => syncCalendar(sb, id, { minGapMin: CRON_GAP_MIN, now })))(userId);
+    out.push({ kind: 'calendar-sync', user: userId, ok: r.ok, skipped: r.skipped, events: r.events, created: r.created, updated: r.updated, removed: r.removed, error: r.error });
+  }
+  return out;
+}
+
+// ── Strażnik Trenera (0 wywołań AI w cronie): konto właściciela, raz dziennie 18:00–20:59 ──
 // Bez sztywnych przypomnień o dniu wykonania zadań (zadania tygodniowe można robić w dowolny dzień). Alarmy wymagające
-// komentarza AI → osobny endpoint /api/coach-intervention (CRON_SECRET, fastFail), bez czekania na odpowiedź modelu.
+// komentarza AI (tylko faza „active”) → osobny endpoint /api/coach-intervention (CRON_SECRET, fastFail), bez czekania
+// na odpowiedź modelu. Kalendarz: dzień „Wyjazd” wycisza alarmy; w mieście bazowym – jedno przypomnienie o terminie
+// (Kolokwium / Deadline za 1–3 dni) przy nauce nieodhaczonej od ≥ 2 dni (stały tekst, 0 tokenów, raz na termin).
 const GUARD_COOLDOWN_H = 60;
 async function coachGuard({ cfg, sb, now, dry, loaders, subs, send }) {
   const out = [];
-  const { data: owners, error } = await sb.from('owner_coach_profile').select('user_id, coach_phase, interventions_on, last_intervention_at, guard_state').eq('coach_phase', 'active');
+  const { data: owners, error } = await sb.from('owner_coach_profile').select('user_id, coach_phase, interventions_on, last_intervention_at, guard_state');
   if (error || !owners?.length) return out;
   for (const o of owners) {
     const mine = subs.filter((s) => s.user_id === o.user_id && normalizePrefs(s.prefs).enabled);
     if (!mine.length) continue;
+    const active = o.coach_phase === 'active';
     const clock = localClock(now, mine[0].tz || 'Europe/Warsaw');
     if (!loaders.anyTime && (clock.hour < 18 || clock.hour >= 21)) continue;
     if (o.guard_state?.day === clock.day) continue;
+    if (!active && !loaders.loadCoachRaw && !calendarConfigured()) continue; // bez kalendarza – jak dotąd tylko faza „active”
     const raw = await (loaders.loadCoachRaw || loadCoachRaw)(sb, o.user_id, { days: 70 });
+    // Poza fazą „active” – tylko przypomnienie z kalendarza (gdy jest wycinek)
+    if (!active && !raw.calendar) continue;
     const pill = computeCoachPill(raw, { now });
     // Bez przypomnień „zwykle dziś robisz…” – dni z Planera / historii są orientacyjne, nie terminy
     const entry = { kind: 'coach-guard', user: o.user_id, day: clock.day, alarms: [] };
-    const alarms = coachAlarms(pill, now).filter((a) => a.ai);
+    const alarms = active ? coachAlarms(pill, now).filter((a) => a.ai) : [];
     entry.alarms = alarms.map((a) => a.id);
+    if (pill.calendar?.today?.trip) entry.calendarTrip = true;
     const cooled = !o.last_intervention_at || now.getTime() - new Date(o.last_intervention_at).getTime() >= GUARD_COOLDOWN_H * 3600000;
     if (alarms.length && o.interventions_on !== false && cooled && !dry) {
       // Wywołanie bez czekania na AI (1,5 s na wysłanie zapytania) – endpoint kończy pracę jako osobna funkcja
@@ -279,10 +320,46 @@ async function coachGuard({ cfg, sb, now, dry, loaders, subs, send }) {
       if (cfg.baseUrl || loaders.callIntervention) await Promise.resolve(call({ userId: o.user_id, alarms, notes: String(pill.finance.manualExpenseNotes || '').slice(0, 500) })).catch(() => {});
       entry.intervention = true;
     }
-    if (!dry) await sb.from('owner_coach_profile').update({ guard_state: { ...(o.guard_state || {}), day: clock.day, alarms: entry.alarms } }).eq('user_id', o.user_id);
+    const reminders = { ...(o.guard_state?.deadlineReminders || {}) };
+    const dl = !entry.intervention && o.interventions_on !== false ? deadlineReminder(raw, clock.day, reminders) : null;
+    if (dl) {
+      entry.deadline = { inDays: dl.inDays, msg: dl.message };
+      if (!dry) {
+        for (const s of mine) {
+          const r = await send(s, dl.message);
+          if (r?.ok) entry.deadline.sent = (entry.deadline.sent || 0) + 1;
+        }
+      }
+      reminders[dl.key] = clock.day;
+    }
+    // Pamięć przypomnień – ostatnie 30 terminów
+    const keptReminders = Object.fromEntries(Object.entries(reminders).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 30));
+    if (!dry) await sb.from('owner_coach_profile').update({ guard_state: { ...(o.guard_state || {}), day: clock.day, alarms: entry.alarms, deadlineReminders: keptReminders } }).eq('user_id', o.user_id);
     out.push(entry);
   }
   return out;
+}
+
+// Przypomnienie o terminie z kalendarza (null – brak powodu). Warunki: kalendarz jest, dziś nie „Wyjazd” i nie okres
+// „Wolne”, Kolokwium / Deadline za 1–3 dni, nawyk nauki śledzony i nieodhaczony od ≥ 2 kolejnych dni, termin bez
+// wcześniejszego przypomnienia
+export function deadlineReminder(raw, today, sent = {}) {
+  if (!raw?.calendar?.events) return null;
+  const ctx = parseCalendarContext(raw.calendar.context || {});
+  const labels = classifyDays(raw.calendar.events, ctx, today, addDay(today, 3));
+  if (labels[today]?.label === 'trip' || freeOnDay(today, raw.free || EMPTY_FREE)) return null;
+  const dl = upcomingDeadline(labels, today, 3);
+  if (!dl) return null;
+  const key = `${dl.id || dl.name}|${dl.day}`;
+  if (sent[key]) return null;
+  const study = studyStatus(raw.tasks, raw.rules || {}, today, ctx.study, raw.free || EMPTY_FREE);
+  if (!study.tracked || study.missedDays < 2) return null;
+  const when = dl.inDays === 1 ? 'Jutro' : `Za ${dl.inDays} dni`;
+  return {
+    key,
+    inDays: dl.inDays,
+    message: { title: `📚 ${when}: ${dl.name}`.slice(0, 60), body: `Nauka nieodhaczona od ${study.missedDays} dni. Krótka sesja dziś (np. 25 min) zdejmie presję przed terminem.`, url: '/#/tasks', tag: 'coach-deadline' },
+  };
 }
 
 // ── Trener w tle (co godzinę, 7:00–21:59 w Polsce, bez otwierania aplikacji): gdy coś jest należne – przejście do

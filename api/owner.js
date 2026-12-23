@@ -5,6 +5,9 @@
 //   POST /api/owner?op=expense – zdarzenie wydatku / paragonu (zachcianki, zgodność z Listą zakupów); DELETE &id=…
 //   POST /api/owner?op=budget-snapshot – migawka limitów budżetu dnia (baza miesiąca, realokacja / pompowanie)
 //   GET  /api/owner?op=export · POST ?op=import – tabele właściciela w kopii zapasowej
+//   GET  /api/owner?op=calendar – stan kalendarza iCal i kontekst parsera; PUT – zapis kontekstu (tylko właściciel)
+//   POST /api/owner?op=calendar-sync (alias /api/calendar-sync) – synchronizacja .ics (GOOGLE_CALENDAR_ICS_URL) i zadania
+//        z prefiksów „! ” / „T: ” (tylko właściciel; bez zapytań AI) – api/_lib/calendar.js
 // Wszystkie operacje poza „check” – tylko właściciel (inne konta: 403), bez zapytań AI.
 // Tabela public.owner_coach_profile (supabase/owner_coach_profile.sql): RLS bez polityk dla klientów – odczyt i zapis
 // wyłącznie tutaj, kluczem serwisowym, po requireOwner. Rozruch Trenera (28 dni, bez zapytań AI): 21 dni obserwacji
@@ -14,6 +17,9 @@ import { STATS_TABLES, budgetSnapshot, deleteExpense, exportOwnerTables, importO
 import { askCoach, computeCoachPill, loadCoachRaw, readMemory, sampleReady, weeklyReport } from './_lib/coach.js';
 import { OBSERVATION_DAYS, coachState, coachTick, latestReport, observationDay, warsawDay } from './_lib/coachPhase.js';
 import { sanitizeCoachPayload } from '../src/lib/coachAnalytics.js';
+import { calendarConfigured, cleanContext, loadCalendarRow, saveCalendarContext, syncCalendar } from './_lib/calendar.js';
+import { classifyDays, parseCalendarContext, upcomingLines } from '../src/lib/calendarCoach.js';
+import { addDaysIso } from './_lib/ical.js';
 
 export const config = { maxDuration: 60 }; // nauka / raport Trenera (jedno wywołanie AI)
 
@@ -94,14 +100,14 @@ async function loadRow(db, userId) {
 
 export default async function handler(req, res) {
   const url = new URL(req.url || '/', 'http://x');
-  const op = url.searchParams.get('op') || (/owner-check/.test(url.pathname) ? 'check' : /owner-profile/.test(url.pathname) ? 'profile' : '');
+  const op = url.searchParams.get('op') || (/owner-check/.test(url.pathname) ? 'check' : /owner-profile/.test(url.pathname) ? 'profile' : /calendar-sync/.test(url.pathname) ? 'calendar-sync' : '');
   try {
     if (op === 'check') {
       if (req.method !== 'GET') return send(res, 405, { error: 'Użyj GET' });
       const user = await userFromRequest(req);
       return send(res, 200, { isOwner: isOwnerUser(user) });
     }
-    if (!['profile', 'expense', 'budget-snapshot', 'export', 'import', 'planner', 'coach', 'coach-tick', 'coach-start', 'coach-report', 'coach-ask', 'coach-settings', 'memory'].includes(op)) return send(res, 404, { error: 'Nieznana operacja' });
+    if (!['profile', 'expense', 'budget-snapshot', 'export', 'import', 'planner', 'coach', 'coach-tick', 'coach-start', 'coach-report', 'coach-ask', 'coach-settings', 'memory', 'calendar', 'calendar-sync'].includes(op)) return send(res, 404, { error: 'Nieznana operacja' });
     // Statystyki wydatków (zdarzenia, migawki planu, ich kopia zapasowa) – każde zalogowane konto, wyłącznie własne
     // wiersze (user_id z tokenu); profil, Trener i Planer – tylko właściciel (403 dla innych)
     const STATS_OPS = ['expense', 'budget-snapshot', 'export', 'import'];
@@ -138,6 +144,10 @@ export default async function handler(req, res) {
       const { error } = await db.from('owner_planner').upsert({ user_id: gate.userId, data: planner, updated_at: updatedAt }, { onConflict: 'user_id' });
       if (error) throw error;
       return send(res, 200, { ok: true, updatedAt });
+    }
+    if (op === 'calendar' || op === 'calendar-sync') {
+      const r = await calendarOp(op, req, db, gate.userId);
+      return send(res, r.status, r.body);
     }
     if (op.startsWith('coach') || op === 'memory') {
       const r = await coachOp(op, req, url, db, gate.userId);
@@ -186,7 +196,7 @@ export default async function handler(req, res) {
     if (missingTable(e)) {
       // Dokładnie której tabeli brakuje (z komunikatu Supabase) → właściwy plik SQL
       const table = (String(e?.message || '').match(/owner_[a-z_]+/) || [])[0] || '';
-      const FILES = { owner_coach_profile: 'owner_coach_profile', owner_ai_memory: 'owner_coach', owner_planner: 'owner_planner', owner_expense_events: 'owner_budget_tracking', owner_budget_baselines: 'owner_budget_tracking', owner_budget_snapshots: 'owner_budget_tracking' };
+      const FILES = { owner_calendar_cache: 'owner_calendar', owner_coach_profile: 'owner_coach_profile', owner_ai_memory: 'owner_coach', owner_planner: 'owner_planner', owner_expense_events: 'owner_budget_tracking', owner_budget_baselines: 'owner_budget_tracking', owner_budget_snapshots: 'owner_budget_tracking' };
       const file = FILES[table] || (op === 'profile' ? 'owner_coach_profile' : op === 'planner' ? 'owner_planner' : op.startsWith('coach') || op === 'memory' ? 'owner_coach' : 'owner_budget_tracking');
       return send(res, 503, { error: `Brak tabeli ${table || 'w bazie'} – uruchom supabase/${file}.sql w Supabase (SQL Editor)`, missingTable: true });
     }
@@ -260,4 +270,25 @@ async function coachOp(op, req, url, db, userId) {
     if (rep) out.latestReport = { foodChartsInsight: rep.foodChartsInsight || '', createdAt: rep.createdAt };
   }
   return { status: 200, body: out };
+}
+
+// ── Kalendarz iCal (tylko właściciel; brama requireOwner wyżej). Adres .ics wyłącznie w zmiennej serwera. ──
+async function calendarOp(op, req, db, userId) {
+  if (op === 'calendar-sync') {
+    if (req.method !== 'POST') return { status: 405, body: { error: 'Użyj POST' } };
+    const body = await readBody(req).catch(() => ({}));
+    return { status: 200, body: await syncCalendar(db, userId, { force: body?.force === true }) };
+  }
+  if (req.method === 'PUT' || req.method === 'POST') return saveCalendarContext(db, userId, (await readBody(req))?.context || {});
+  if (req.method !== 'GET') return { status: 405, body: { error: 'Użyj GET albo PUT' } };
+  const row = await loadCalendarRow(db, userId);
+  if (row?.missingTable) return { status: 200, body: { configured: calendarConfigured(), setup: ['owner_calendar.sql'], context: cleanContext({}) } };
+  const context = cleanContext(row?.context || {});
+  const today = warsawDay();
+  const events = Array.isArray(row?.events) ? row.events : [];
+  const labels = events.length ? classifyDays(events, parseCalendarContext(context), today, addDaysIso(today, 7)) : {};
+  return {
+    status: 200,
+    body: { configured: calendarConfigured(), context, syncedAt: row?.synced_at || null, status: row?.status || 'new', error: row?.error || null, events: events.length, stats: row?.stats || {}, upcoming: events.length ? upcomingLines(labels, today) : [], today: labels[today]?.label || null },
+  };
 }

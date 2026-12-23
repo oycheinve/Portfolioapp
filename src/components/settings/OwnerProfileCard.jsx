@@ -3,6 +3,7 @@ import { UserRound } from 'lucide-react';
 import { loadProfile, ownerApi, saveProfile, useOwner } from '../../lib/owner.js';
 import { formatDate, formatPLN } from '../../lib/format.js';
 import { Card, Field, Input } from '../ui.jsx';
+import OwnerCalendarSection from './OwnerCalendarSection.jsx';
 
 const area = 'w-full min-w-0 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 dark:border-white/10 dark:bg-neutral-800';
 const TEXT_MAX = 6000;
@@ -75,6 +76,7 @@ export default function OwnerProfileCard() {
         {text('strategy', 'Strategia finansowa i inwestycyjna', 'np. podział majątku, horyzont, zasady kupna / sprzedaży')}
         {text('habitsContext', 'Nawyki i prokrastynacja – kontekst', 'co działa, co przeszkadza, pory dnia, wyzwalacze')}
         {text('budgetRules', 'Zasady mojego budżetu i wyjątki dla AI', 'reguły stylu życia – AI nie traktuje ich jako błędów ani przekroczeń', 5)}
+        <OwnerCalendarSection />
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2 text-[11px] text-stone-500 dark:border-white/5 dark:text-stone-400">
           <span>
             {coachLabel(p)}
