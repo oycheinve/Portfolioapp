@@ -1,5 +1,8 @@
-// Kalendarz właściciela (Google / Samsung przez tajny link iCal) – WYŁĄCZNIE serwer. Adres: zmienna środowiskowa
-// GOOGLE_CALENDAR_ICS_URL (Vercel; nigdy z prefiksem VITE_, nigdy w kodzie aplikacji ani w repozytorium).
+// Kalendarz właściciela (Google / Samsung przez tajny link iCal) – WYŁĄCZNIE serwer. Adresy: zmienna środowiskowa
+// GOOGLE_CALENDAR_ICS_URLS (kilka adresów po przecinku, np. główny + wyjazdy / bilety) albo – gdy jej brak –
+// GOOGLE_CALENDAR_ICS_URL (jeden adres). Vercel; nigdy z prefiksem VITE_, nigdy w kodzie aplikacji, bazie ani repozytorium.
+// Źródła pobierane równolegle (Promise.allSettled): błąd jednego nie blokuje pozostałych, a jego ostatni dobry wycinek
+// zostaje. Identyfikatory wystąpień z prefiksem źródła („cal0:”, „cal1:” …) – ten sam UID w dwóch kontach się nie nadpisuje.
 // Synchronizacja (otwarcie aplikacji przez /api/calendar-sync i cron /api/push-cron co godzinę):
 //   1. pobranie i parsowanie .ics (api/_lib/ical.js) – wycinek: 30 dni wstecz + 14 dni naprzód, do 500 wystąpień,
 //   2. zapis wycinka w public.owner_calendar_cache (supabase/owner_calendar.sql; RLS bez polityk – tylko serwer),
@@ -34,8 +37,25 @@ export function cleanContext(input = {}, base = DEFAULT_CALENDAR_CONTEXT) {
   return out;
 }
 
-export const icsUrl = () => env('GOOGLE_CALENDAR_ICS_URL').replace(/^webcal:\/\//i, 'https://');
-export const calendarConfigured = () => /^https:\/\//i.test(icsUrl());
+// Lista adresów: GOOGLE_CALENDAR_ICS_URLS (po przecinku; spacje przycięte, puste wpisy pominięte) → fallback na
+// GOOGLE_CALENDAR_ICS_URL. webcal:// → https://; tylko adresy https. Kolejność = indeks źródła (cal0, cal1, …).
+export function icsUrls() {
+  const raw = env('GOOGLE_CALENDAR_ICS_URLS') || env('GOOGLE_CALENDAR_ICS_URL');
+  return raw
+    .split(',')
+    .map((u) => u.trim().replace(/^webcal:\/\//i, 'https://'))
+    .filter((u) => /^https:\/\/\S+$/i.test(u))
+    .slice(0, 10);
+}
+export const icsUrl = () => icsUrls()[0] || '';
+export const calendarConfigured = () => icsUrls().length > 0;
+// Źródło identyfikatora wystąpienia / zadania: „calN:…” → N; bez prefiksu (zapis sprzed wielu kalendarzy) → 0
+const SRC_RE = /^cal(\d+):/;
+export const sourceOf = (id) => {
+  const m = String(id || '').match(SRC_RE);
+  return m ? Number(m[1]) : 0;
+};
+const legacyId = (id) => String(id || '').replace(SRC_RE, '');
 
 const missing = (e) => ['42P01', 'PGRST205', '42703', 'PGRST204'].includes(e?.code) || /does not exist|could not find/i.test(e?.message || '');
 
@@ -69,12 +89,16 @@ async function fetchIcs(url, fetcher = fetch) {
   return text;
 }
 
-// Odchudzone wystąpienia (bez opisu, uczestników i linków)
-const slim = (o) => ({ id: String(o.id).slice(0, 300), title: String(o.title || '').slice(0, 100), location: String(o.location || '').slice(0, 60), day: o.day, endDay: o.endDay, allDay: o.allDay, start: o.start, end: o.end, hours: o.hours });
+const errText = (e) => String(e?.name === 'TimeoutError' ? 'kalendarz nie odpowiedział w 8 s' : e?.message || 'błąd pobierania').replace(/https?:\/\/\S+/g, '[adres]').slice(0, 200);
+
+// Odchudzone wystąpienia (bez opisu, uczestników i linków); src – indeks źródła (prefiks identyfikatora)
+const slim = (o, src = 0) => ({ id: `cal${src}:${String(o.id)}`.slice(0, 300), title: String(o.title || '').slice(0, 100), location: String(o.location || '').slice(0, 60), day: o.day, endDay: o.endDay, allDay: o.allDay, start: o.start, end: o.end, hours: o.hours });
 
 // ── Zadania z prefiksów ──
 // occ – wszystkie wystąpienia wycinka. Zwraca { created, updated, removed, setup? }
-export async function importCalendarTasks(db, userId, occ, today) {
+// okSources – indeksy źródeł pobranych w tym przebiegu (null – wszystkie): zadania źródeł z błędem nie są usuwane.
+// Zadania sprzed wielu kalendarzy (identyfikator bez prefiksu) należą do źródła 0 i dostają prefiks „cal0:” w miejscu.
+export async function importCalendarTasks(db, userId, occ, today, okSources = null) {
   const out = { created: 0, updated: 0, removed: 0 };
   const curWeek = weekId(new Date(`${today}T12:00:00`));
   const weekOf = (day) => weekId(new Date(`${day}T12:00:00`));
@@ -93,7 +117,11 @@ export async function importCalendarTasks(db, userId, occ, today) {
       if (missing(error)) return { ...out, setup: 'owner_calendar.sql (kolumna calendar_event_uid w zadaniach)' };
       throw error;
     }
-    const existing = new Map((rows || []).map((r) => [r.calendar_event_uid, r]));
+    const existing = new Map();
+    for (const r of rows || []) {
+      const key = SRC_RE.test(r.calendar_event_uid) ? r.calendar_event_uid : `cal0:${r.calendar_event_uid}`;
+      if (!existing.has(key) || SRC_RE.test(r.calendar_event_uid)) existing.set(key, r);
+    }
     const ids = (rows || []).map((r) => r.id);
     const done = new Set();
     for (let i = 0; i < ids.length; i += 200) {
@@ -106,6 +134,7 @@ export async function importCalendarTasks(db, userId, occ, today) {
       const row = existing.get(uid);
       if (row) {
         const patch = {};
+        if (row.calendar_event_uid !== uid) patch.calendar_event_uid = uid; // migracja na prefiks źródła (bez duplikatu)
         if (row.title !== w.title) patch.title = w.title;
         // Termin przesuwany tylko dla zadań nieodhaczonych i na przyszłość (przeniesione ręcznie zaległe – bez zmian)
         if (!done.has(row.id) && period >= t.current && row[t.period] !== period) patch[t.period] = period;
@@ -125,6 +154,7 @@ export async function importCalendarTasks(db, userId, occ, today) {
     // Wydarzenie usunięte z kalendarza albo bez prefiksu: nieodhaczone zadanie na dziś / przyszłość znika
     for (const [uid, row] of existing) {
       if (want[kind].has(uid) || done.has(row.id)) continue;
+      if (okSources && !okSources.has(sourceOf(uid))) continue; // źródło chwilowo niedostępne – zadanie zostaje
       if (row[t.period] < t.current || row[t.period] > t.maxPeriod) continue;
       const { error: e } = await db.from(t.table).delete().eq('id', row.id).eq('user_id', userId);
       if (!e) out.removed += 1;
@@ -141,27 +171,36 @@ export async function syncCalendar(db, userId, { force = false, minGapMin = MIN_
   if (!force && row?.synced_at && now.getTime() - new Date(row.synced_at).getTime() < minGapMin * 60000) return { configured: true, ok: true, skipped: 'fresh', syncedAt: row.synced_at, events: (row.events || []).length };
   const today = warsawDayOf(now.getTime());
   const context = cleanContext(row?.context || {});
-  let occ;
-  try {
-    const text = await fetchIcs(icsUrl(), fetcher);
-    occ = expandEvents(parseIcs(text), addDaysIso(today, -PAST_DAYS), addDaysIso(today, AHEAD_DAYS), { max: MAX_EVENTS }).map(slim);
-  } catch (e) {
-    // Ostatni poprawny wycinek zostaje; tylko adnotacja błędu (bez adresu kalendarza w treści)
-    const msg = String(e?.name === 'TimeoutError' ? 'kalendarz nie odpowiedział w 8 s' : e?.message || 'błąd pobierania').replace(/https?:\/\/\S+/g, '[adres]').slice(0, 200);
-    await db.from('owner_calendar_cache').upsert({ user_id: userId, events: row?.events || [], context, synced_at: row?.synced_at || null, status: 'error', error: msg, checked_at: now.toISOString() }, { onConflict: 'user_id' });
-    return { configured: true, ok: false, error: msg, syncedAt: row?.synced_at || null, events: (row?.events || []).length };
+  const urls = icsUrls();
+  const from = addDaysIso(today, -PAST_DAYS);
+  const to = addDaysIso(today, AHEAD_DAYS);
+  // Równolegle; błąd jednego źródła nie przerywa pozostałych
+  const results = await Promise.allSettled(urls.map((u) => fetchIcs(u, fetcher).then((text) => expandEvents(parseIcs(text), from, to, { max: MAX_EVENTS }))));
+  const okSources = new Set(results.map((r, i) => (r.status === 'fulfilled' ? i : -1)).filter((i) => i >= 0));
+  const errors = results.map((r, i) => (r.status === 'rejected' ? { source: i + 1, error: errText(r.reason) } : null)).filter(Boolean);
+  const sources = { total: urls.length, ok: okSources.size, errors };
+  if (!okSources.size) {
+    // Żadne źródło nie odpowiedziało – ostatni poprawny wycinek zostaje; tylko adnotacja błędu (bez adresów)
+    const msg = errors.map((e) => (urls.length > 1 ? `źródło ${e.source}: ${e.error}` : e.error)).join('; ').slice(0, 300);
+    await db.from('owner_calendar_cache').upsert({ user_id: userId, events: row?.events || [], context, synced_at: row?.synced_at || null, status: 'error', error: msg, checked_at: now.toISOString(), stats: { ...(row?.stats || {}), sources } }, { onConflict: 'user_id' });
+    return { configured: true, ok: false, error: msg, syncedAt: row?.synced_at || null, events: (row?.events || []).length, sources };
   }
+  // Scalenie: świeże wystąpienia źródeł pobranych + ostatni dobry wycinek źródeł z błędem (z poprzedniego zapisu)
+  const fresh = results.flatMap((r, i) => (r.status === 'fulfilled' ? r.value.map((o) => slim(o, i)) : []));
+  const kept = (row?.events || []).filter((e) => !okSources.has(sourceOf(e.id)) && sourceOf(e.id) < urls.length).map((e) => (SRC_RE.test(e.id) ? e : { ...e, id: `cal0:${legacyId(e.id)}` }));
+  const occ = [...fresh, ...kept].sort((a, b) => a.day.localeCompare(b.day) || String(a.start || '').localeCompare(String(b.start || ''))).slice(0, MAX_EVENTS);
   let tasks = { created: 0, updated: 0, removed: 0 };
   try {
-    tasks = await importCalendarTasks(db, userId, occ, today);
+    tasks = await importCalendarTasks(db, userId, occ, today, okSources);
   } catch (e) {
     tasks.error = String(e?.message || e).slice(0, 200);
   }
   const syncedAt = now.toISOString();
-  const stats = { created: tasks.created, updated: tasks.updated, removed: tasks.removed, prefixed: occ.filter((o) => taskPrefix(o.title)).length };
-  const { error } = await db.from('owner_calendar_cache').upsert({ user_id: userId, events: occ, context, synced_at: syncedAt, checked_at: syncedAt, status: 'ok', error: tasks.error || null, stats }, { onConflict: 'user_id' });
+  const stats = { created: tasks.created, updated: tasks.updated, removed: tasks.removed, prefixed: occ.filter((o) => taskPrefix(o.title)).length, sources };
+  const partialMsg = errors.length ? errors.map((e) => `źródło ${e.source}: ${e.error}`).join('; ') : '';
+  const { error } = await db.from('owner_calendar_cache').upsert({ user_id: userId, events: occ, context, synced_at: syncedAt, checked_at: syncedAt, status: errors.length ? 'partial' : 'ok', error: [partialMsg, tasks.error].filter(Boolean).join('; ').slice(0, 300) || null, stats }, { onConflict: 'user_id' });
   if (error) throw error;
-  return { configured: true, ok: true, syncedAt, events: occ.length, ...stats, ...(tasks.setup ? { setup: [tasks.setup] } : {}), tasksChanged: tasks.created + tasks.updated + tasks.removed > 0 };
+  return { configured: true, ok: true, ...(errors.length ? { partial: true, error: partialMsg } : {}), syncedAt, events: occ.length, ...stats, ...(tasks.setup ? { setup: [tasks.setup] } : {}), tasksChanged: tasks.created + tasks.updated + tasks.removed > 0 };
 }
 
 // Zapis kontekstu z profilu (miasto bazowe, miejsca luźne, słowa obciążenia, słowa nauki)

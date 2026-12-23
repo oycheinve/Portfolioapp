@@ -97,7 +97,35 @@ export function classifyDays(events, context, fromDay, toDay) {
     const label = trip ? 'trip' : deadline ? 'deadline' : hours >= HEAVY_HOURS || slots.length >= HEAVY_COUNT ? 'heavy' : 'normal';
     out[d] = { label, hours, events: today.length, ...(trip ? { place: trip.key, placeDesc: trip.desc } : {}), ...(deadline ? { deadline } : {}) };
   }
+  fillTripSpans(out, evs, ctx, fromDay, toDay);
   return out;
+}
+
+// Bilety (np. Koleo w osobnym kalendarzu) dają tylko dni podróży: „Wrocław → Gdańsk” (tam) i „Gdańsk → Wrocław”
+// (powrót). Dni pomiędzy wyjazdem a powrotem do tego samego miejsca (do 14 dni) też są „Wyjazd”. Kierunek z kolejności
+// nazw w tytule / lokalizacji: miasto bazowe przed miejscem = wyjazd, miejsce przed miastem bazowym = powrót.
+function fillTripSpans(out, evs, ctx, fromDay, toDay) {
+  const base = fold(ctx.baseCity);
+  if (!base) return;
+  const legs = [];
+  for (const e of evs) {
+    const text = fold(`${e.title} ${e.location}`);
+    const b = text.search(new RegExp(`(^|[^a-z0-9])${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    if (b < 0) continue;
+    for (const p of ctx.places) {
+      const i = text.search(new RegExp(`(^|[^a-z0-9])${p.fold.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+      if (i >= 0) legs.push({ day: e.day, place: p, dir: b < i ? 'out' : 'back' });
+    }
+  }
+  legs.sort((a, b) => a.day.localeCompare(b.day));
+  for (const leg of legs.filter((l) => l.dir === 'out')) {
+    const back = legs.find((l) => l.dir === 'back' && l.place.key === leg.place.key && l.day >= leg.day && l.day <= addDay(leg.day, 14));
+    if (!back) continue;
+    for (let d = leg.day; d <= back.day; d = addDay(d, 1)) {
+      if (d < fromDay || d > toDay || !out[d] || out[d].label === 'trip') continue;
+      out[d] = { ...out[d], label: 'trip', place: leg.place.key, placeDesc: leg.place.desc };
+    }
+  }
 }
 
 // ── Nawyk nauki (zadania dzienne cykliczne ze słowem nauki w nazwie) ──

@@ -11,6 +11,15 @@ const ago = (iso) => {
   return min < 1 ? 'przed chwilą' : min < 60 ? `${min} min temu` : min < 1440 ? `${Math.round(min / 60)} h temu` : new Date(iso).toLocaleDateString('pl-PL');
 };
 
+// Liczba podpiętych źródeł i wynik ostatniej synchronizacji (bez adresów), np. „źródła 2/2 OK”, „źródła 1/2 – błąd”
+const sourcesText = (info) => {
+  const s = info.stats?.sources;
+  const total = info.sourceCount || s?.total || 0;
+  if (!total) return '';
+  if (!s || s.total !== total) return ` · źródła: ${total}`;
+  return ` · źródła ${s.ok}/${s.total}${s.ok === s.total ? ' OK' : ' – błąd'}`;
+};
+
 // „Mój Profil i Strategia” → Kalendarz (iCal) – tylko właściciel (komponent renderowany wewnątrz OwnerProfileCard).
 // Adres kalendarza jest wyłącznie w zmiennej serwera GOOGLE_CALENDAR_ICS_URL – tutaj tylko stan i kontekst parsera.
 export default function OwnerCalendarSection() {
@@ -44,10 +53,10 @@ export default function OwnerCalendarSection() {
       const r = await ownerApi('calendar-sync', { method: 'POST', body: { force: true } });
       const b = r.body || {};
       if (r.status !== 200) setMsg(b.error || `Błąd ${r.status}`);
-      else if (!b.configured) setMsg('Brak GOOGLE_CALENDAR_ICS_URL na serwerze');
+      else if (!b.configured) setMsg('Brak GOOGLE_CALENDAR_ICS_URLS / GOOGLE_CALENDAR_ICS_URL na serwerze');
       else if (b.setup?.length) setMsg(`Uruchom supabase/${b.setup[0].split(' ')[0]} w Supabase`);
       else if (!b.ok) setMsg(`Nie udało się: ${b.error}`);
-      else setMsg(`OK · ${b.events} wydarzeń · zadania: +${b.created || 0} / zmienione ${b.updated || 0} / usunięte ${b.removed || 0}`);
+      else setMsg(`${b.partial ? `Częściowo (${b.sources?.ok}/${b.sources?.total})` : 'OK'} · ${b.events} wydarzeń · zadania: +${b.created || 0} / zmienione ${b.updated || 0} / usunięte ${b.removed || 0}`);
       if (b.tasksChanged) window.dispatchEvent(new CustomEvent(TASKS_RELOAD_EVENT));
       await load();
     } finally {
@@ -58,10 +67,10 @@ export default function OwnerCalendarSection() {
   const status = info.error
     ? info.error
     : !info.configured
-      ? 'Nieskonfigurowany – dodaj GOOGLE_CALENDAR_ICS_URL w Vercelu (Settings → Environment Variables).'
+      ? 'Nieskonfigurowany – dodaj GOOGLE_CALENDAR_ICS_URLS (adresy po przecinku) albo GOOGLE_CALENDAR_ICS_URL w Vercelu (Settings → Environment Variables).'
       : info.setup?.length
         ? 'Uruchom supabase/owner_calendar.sql w Supabase (SQL Editor).'
-        : `Synchronizacja: ${ago(info.syncedAt)} · ${info.events || 0} wydarzeń${info.status === 'error' && info.error ? ` · ostatnio błąd: ${info.error}` : ''}`;
+        : `Synchronizacja: ${ago(info.syncedAt)} · ${info.events || 0} wydarzeń${sourcesText(info)}${(info.status === 'error' || info.status === 'partial') && info.error ? ` · ostatnio błąd: ${info.error}` : ''}`;
   return (
     <details className="group rounded-lg border border-stone-200 px-3 py-2 dark:border-white/10">
       <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold">

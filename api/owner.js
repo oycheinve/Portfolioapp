@@ -17,7 +17,7 @@ import { STATS_TABLES, budgetSnapshot, deleteExpense, exportOwnerTables, importO
 import { askCoach, computeCoachPill, loadCoachRaw, readMemory, sampleReady, weeklyReport } from './_lib/coach.js';
 import { OBSERVATION_DAYS, coachState, coachTick, latestReport, observationDay, warsawDay } from './_lib/coachPhase.js';
 import { sanitizeCoachPayload } from '../src/lib/coachAnalytics.js';
-import { calendarConfigured, cleanContext, loadCalendarRow, saveCalendarContext, syncCalendar } from './_lib/calendar.js';
+import { calendarConfigured, cleanContext, icsUrls, loadCalendarRow, saveCalendarContext, syncCalendar } from './_lib/calendar.js';
 import { classifyDays, parseCalendarContext, upcomingLines } from '../src/lib/calendarCoach.js';
 import { addDaysIso } from './_lib/ical.js';
 
@@ -289,6 +289,6 @@ async function calendarOp(op, req, db, userId) {
   const labels = events.length ? classifyDays(events, parseCalendarContext(context), today, addDaysIso(today, 7)) : {};
   return {
     status: 200,
-    body: { configured: calendarConfigured(), context, syncedAt: row?.synced_at || null, status: row?.status || 'new', error: row?.error || null, events: events.length, stats: row?.stats || {}, upcoming: events.length ? upcomingLines(labels, today) : [], today: labels[today]?.label || null },
+    body: { configured: calendarConfigured(), sourceCount: icsUrls().length, context, syncedAt: row?.synced_at || null, status: row?.status || 'new', error: row?.error || null, events: events.length, stats: row?.stats || {}, upcoming: events.length ? upcomingLines(labels, today) : [], today: labels[today]?.label || null },
   };
 }
