@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { HandCoins, Pencil, PiggyBank, Plus, Table2, Trash2 } from 'lucide-react';
+import { Check, HandCoins, Pencil, PiggyBank, Plus, Table2, Trash2, X } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { CAPITALIZATION } from '../../lib/constants.js';
 import { getCpiTable } from '../../lib/bonds.js';
@@ -10,6 +10,49 @@ import { formatAxisPLN, formatDate, formatPLN, formatPercent, todayISO } from '.
 import { Badge, Button, Card, ChartTooltip, EmptyState, Field, IconButton, Input, Segmented, Select, Toggle } from '../ui.jsx';
 import { AccountFormModal, DeleteAccountModal, SAVINGS_NAME } from '../settings/AccountForm.jsx';
 import { Legend } from '../charts/chartUtils.jsx';
+
+// Szybka zmiana salda konta oszczędnościowego (Poduszka): różnica do podanej kwoty zapisywana jak „Ustal saldo” w Kasie –
+// dzisiejsza wpłata / wypłata ze źródłem BALANCE (transfer w obrębie oszczędności, nie wpłata ani wypłata w statystykach)
+export function useSetSavingsBalance() {
+  const { actions } = useApp();
+  return (account, current, target) => {
+    const diff = Math.round((target - current) * 100) / 100;
+    if (!account || !Number.isFinite(target) || target < 0 || Math.abs(diff) < 0.005) return false;
+    actions.upsert('cashflows', { date: todayISO(), accountId: account.id, type: diff > 0 ? 'DEPOSIT' : 'WITHDRAWAL', amount: Math.abs(diff), note: `Zmiana salda do ${formatPLN(target)}`, source: 'BALANCE' });
+    return true;
+  };
+}
+
+// Pole edycji kwoty w miejscu (✓ zapisz, ✕ anuluj); przecinek i spacje dozwolone
+export function InlineAmountEdit({ initial, onSave, onCancel, label }) {
+  const [v, setV] = useState(initial ? String(Math.round(initial * 100) / 100).replace('.', ',') : '');
+  return (
+    <form
+      className="flex items-center gap-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(Number(String(v).replace(/\s/g, '').replace(',', '.')));
+      }}
+    >
+      <input
+        autoFocus
+        inputMode="decimal"
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        placeholder="0,00"
+        aria-label={label}
+        className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white px-2 py-1 text-base tabular dark:border-white/15 dark:bg-neutral-800"
+      />
+      <span className="text-xs text-stone-500">zł</span>
+      <button type="submit" aria-label="Zapisz" className="rounded p-1.5 text-emerald-700 hover:bg-stone-200/70 dark:text-emerald-400 dark:hover:bg-white/10">
+        <Check size={16} />
+      </button>
+      <button type="button" aria-label="Anuluj" className="rounded p-1.5 hover:bg-stone-200/70 dark:hover:bg-white/10" onClick={onCancel}>
+        <X size={16} />
+      </button>
+    </form>
+  );
+}
 
 const emptySavings = () => ({ name: SAVINGS_NAME, type: 'SAVINGS', institution: '', currency: 'PLN', openedAt: todayISO(), interestRate: 0, capitalization: 'MONTHLY' });
 
@@ -56,6 +99,8 @@ function SavingsCard({ account, onEdit, onDelete, onAdd }) {
   const { state, actions } = useApp();
   const p = useMemo(() => savingsProjection(state, account), [state, account]);
   const update = (patch) => actions.upsert('accounts', { ...account, ...patch });
+  const setBalance = useSetSavingsBalance();
+  const [editBal, setEditBal] = useState(false);
 
   return (
     <Card
@@ -78,9 +123,28 @@ function SavingsCard({ account, onEdit, onDelete, onAdd }) {
         <div>
           <div className="text-xs text-stone-500 dark:text-stone-400">Wartość na dziś</div>
           <div className="text-3xl font-semibold tracking-tight tabular">{formatPLN(p.valueToday)}</div>
-          <div className="text-[11px] text-stone-500 tabular dark:text-stone-400">
-            saldo {formatPLN(p.balance)} + narosłe odsetki {formatPLN(p.accruedNet)} (codziennie)
-          </div>
+          {editBal ? (
+            <div className="mt-1 max-w-[16rem]">
+              <InlineAmountEdit
+                initial={p.balance}
+                label={`Nowe saldo – ${account.name}`}
+                onCancel={() => setEditBal(false)}
+                onSave={(t) => {
+                  if (Number.isFinite(t) && t >= 0) {
+                    setBalance(account, p.balance, t);
+                    setEditBal(false);
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <div className="flex items-center gap-1 text-[11px] text-stone-500 tabular dark:text-stone-400">
+              saldo {formatPLN(p.balance)} + narosłe odsetki {formatPLN(p.accruedNet)} (codziennie)
+              <button type="button" aria-label="Zmień saldo" className="rounded p-1 hover:bg-stone-200/70 dark:hover:bg-white/10" onClick={() => setEditBal(true)}>
+                <Pencil size={12} />
+              </button>
+            </div>
+          )}
         </div>
         <Badge tone={p.deferred ? 'violet' : p.belka === 0 ? 'green' : 'amber'}>
           {p.deferred ? 'Belka odroczona (PIT)' : account.belkaEnabled === false ? 'bez Belki (brutto)' : `Belka ${Math.round(p.belka * 100)}%`}

@@ -495,6 +495,7 @@ Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamię
 
 ## Poduszka finansowa – gotówka
 
+- **Saldo konta oszczędnościowego** – ołówek przy koncie na kafelku „Konta oszczędnościowe” (Poduszka) i przy „saldo …” w zakładce Oszczędności: wpisujesz nowe saldo, a różnica zapisuje się jak „Ustal saldo” w Kasie (dzisiejsza zmiana salda, źródło `BALANCE` – nie liczy się jako wpłata ani wypłata w statystykach; widoczna i edytowalna w Kasie).
 - Czwarty składnik poduszki obok obligacji, kont oszczędnościowych i PPK: **Gotówka** (np. w domu, w portfelu) – kwota wpisywana ręcznie ołówkiem na kafelku w Poduszce (`settings.cushionCash.amount`, PLN; puste / 0 = brak). Wliczana do sumy poduszki, celu poduszki i Majątku Całkowitego (część „bezpieczna”, wkład = wartość, bez wyniku). Bez SQL.
 
 ## Nowe dywidendy – powiadomienie Push (bez AI)

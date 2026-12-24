@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Banknote, Briefcase, Check, Landmark, Pencil, PiggyBank, Shield, Wallet, X } from 'lucide-react';
+import { Banknote, Briefcase, Landmark, Pencil, PiggyBank, Shield, Wallet } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { ACCOUNT_TYPES } from '../lib/constants.js';
 import { getCpiTable, valueBond } from '../lib/bonds.js';
@@ -14,7 +14,7 @@ import BondsSection from '../components/bonds/BondsSection.jsx';
 import SafeGoalCard from '../components/bonds/SafeGoalCard.jsx';
 import { CushionGrowthCard, CushionWeightsCard } from '../components/bonds/CushionPlanCards.jsx';
 import PpkCard from '../components/bonds/PpkCard.jsx';
-import { CpiCard, SavingsCards } from '../components/bonds/SavingsSection.jsx';
+import { CpiCard, InlineAmountEdit, SavingsCards, useSetSavingsBalance } from '../components/bonds/SavingsSection.jsx';
 
 // Poduszka finansowa = konta oszczędnościowe, konta obligacji skarbowych (obligacje + gotówka na nich), PPK i gotówka
 // (kwota wpisana ręcznie – np. w domu / w portfelu; settings.cushionCash).
@@ -30,7 +30,9 @@ const SAFE_TAB_KEY = 'wealth-app-safe-tab';
 
 export default function SafeCapitalView() {
   const { state, actions, isDark } = useApp();
-  const [cashEdit, setCashEdit] = useState(null); // edycja kwoty gotówki (tekst pola) albo null
+  const [cashEdit, setCashEdit] = useState(null); // edycja kwoty gotówki: true albo null
+  const [balEdit, setBalEdit] = useState(null); // id konta oszczędnościowego w edycji salda
+  const setBalance = useSetSavingsBalance();
   const [tab, setTabState] = useState(() => {
     try {
       return localStorage.getItem(SAFE_TAB_KEY) || 'bonds';
@@ -65,7 +67,7 @@ export default function SafeCapitalView() {
       .sort((a, b) => b.value - a.value)
       .map((b) => ({ key: b.id, label: `${b.series || b.type} · ${b.quantity} szt.`, value: b.value }));
     const savingsItems = savingsAccounts
-      .map((a) => ({ key: a.id, label: a.name, value: v.byAccount[a.id]?.cash || 0 }))
+      .map((a) => ({ key: a.id, label: a.name, value: v.byAccount[a.id]?.cash || 0, account: a, balance: savingsProjection(state, a, today).balance }))
       .sort((a, b) => b.value - a.value);
     // PPK – bieżące saldo (saldo z instytucji + szacowane wpłaty od daty salda); grupa widoczna, gdy saldo > 0
     const ppk = ppkCurrentValue(state.settings.ppk, new Date(`${today}T12:00:00`));
@@ -129,38 +131,23 @@ export default function SafeCapitalView() {
                   <Icon size={13} /> {g.label}
                   <span className="ml-auto tabular">{formatPercent(data.safe > 0 ? g.value / data.safe : 0, { digits: 0 })}</span>
                   {g.key === 'cash' && cashEdit === null && (
-                    <button type="button" aria-label="Zmień kwotę gotówki" className="-my-1 rounded p-1 hover:bg-stone-200/70 dark:hover:bg-white/10" onClick={() => setCashEdit(g.value ? String(g.value).replace('.', ',') : '')}>
+                    <button type="button" aria-label="Zmień kwotę gotówki" className="-my-1 rounded p-1 hover:bg-stone-200/70 dark:hover:bg-white/10" onClick={() => setCashEdit(true)}>
                       <Pencil size={12} />
                     </button>
                   )}
                 </div>
                 {g.key === 'cash' && cashEdit !== null ? (
-                  <form
-                    className="mt-1 flex items-center gap-1"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = Number(String(cashEdit).replace(/\s/g, '').replace(',', '.'));
-                      actions.updateSettings({ cushionCash: { ...(state.settings.cushionCash || {}), amount: Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0 } });
-                      setCashEdit(null);
-                    }}
-                  >
-                    <input
-                      autoFocus
-                      inputMode="decimal"
-                      value={cashEdit}
-                      onChange={(e) => setCashEdit(e.target.value)}
-                      placeholder="0,00"
-                      aria-label="Gotówka w zł"
-                      className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white px-2 py-1 text-base tabular dark:border-white/15 dark:bg-neutral-800"
+                  <div className="mt-1">
+                    <InlineAmountEdit
+                      initial={g.value}
+                      label="Gotówka w zł"
+                      onCancel={() => setCashEdit(null)}
+                      onSave={(v) => {
+                        actions.updateSettings({ cushionCash: { ...(state.settings.cushionCash || {}), amount: Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0 } });
+                        setCashEdit(null);
+                      }}
                     />
-                    <span className="text-xs text-stone-500">zł</span>
-                    <button type="submit" aria-label="Zapisz" className="rounded p-1.5 text-emerald-700 hover:bg-stone-200/70 dark:text-emerald-400 dark:hover:bg-white/10">
-                      <Check size={16} />
-                    </button>
-                    <button type="button" aria-label="Anuluj" className="rounded p-1.5 hover:bg-stone-200/70 dark:hover:bg-white/10" onClick={() => setCashEdit(null)}>
-                      <X size={16} />
-                    </button>
-                  </form>
+                  </div>
                 ) : (
                   <div className="mt-0.5 text-lg font-semibold tabular">{formatPLN(g.value)}</div>
                 )}
@@ -168,12 +155,34 @@ export default function SafeCapitalView() {
                   cashEdit === null && <div className="mt-1 text-xs text-stone-500">{g.value > 0 ? 'Wpisana ręcznie (np. w domu, w portfelu)' : g.empty}</div>
                 ) : g.items.length > 0 ? (
                   <ul className="mt-1.5 space-y-0.5 border-t border-stone-200/70 pt-1.5 text-xs dark:border-white/5">
-                    {g.items.map((it) => (
-                      <li key={it.key} className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-stone-600 dark:text-stone-300">{it.label}</span>
-                        <span className="tabular">{formatPLN(it.value)}</span>
-                      </li>
-                    ))}
+                    {g.items.map((it) =>
+                      it.account && balEdit === it.key ? (
+                        <li key={it.key}>
+                          <div className="mb-0.5 truncate text-stone-600 dark:text-stone-300">{it.label} – nowe saldo</div>
+                          <InlineAmountEdit
+                            initial={it.balance}
+                            label={`Nowe saldo – ${it.label}`}
+                            onCancel={() => setBalEdit(null)}
+                            onSave={(t) => {
+                              if (Number.isFinite(t) && t >= 0) {
+                                setBalance(it.account, it.balance, t);
+                                setBalEdit(null);
+                              }
+                            }}
+                          />
+                        </li>
+                      ) : (
+                        <li key={it.key} className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-stone-600 dark:text-stone-300">{it.label}</span>
+                          <span className="tabular">{formatPLN(it.value)}</span>
+                          {it.account && (
+                            <button type="button" aria-label={`Zmień saldo – ${it.label}`} className="-my-1 rounded p-1 hover:bg-stone-200/70 dark:hover:bg-white/10" onClick={() => setBalEdit(it.key)}>
+                              <Pencil size={12} />
+                            </button>
+                          )}
+                        </li>
+                      ),
+                    )}
                   </ul>
                 ) : (
                   <div className="mt-1 text-xs text-stone-500">{g.empty}</div>
