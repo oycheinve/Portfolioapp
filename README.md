@@ -493,6 +493,10 @@ Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właści
 
 Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamiętywane razem z filtrem, `simple` w `wealth-app-portfolio-filters`): zamiast szerokiej tabeli 4 kolumny mieszczące się na ekranie telefonu (np. Samsung S24 FE, 412 px) – Walor (ticker + nazwa, czerwona kropka przy krótkiej pozycji KNF), Wartość [zł], Zysk (stopa zwrotu i kwota), Dziś. Sekcje zwijane jak w pełnej tabeli; dotknięcie pozycji otwiera menu: historia transakcji, dywidendy, krótkie pozycje, wykres notowań, edycja. Odznaczenie – powrót do pełnej tabeli bez zmian; widok „Karty” działa jak dotąd.
 
+## Poduszka finansowa – gotówka
+
+- Czwarty składnik poduszki obok obligacji, kont oszczędnościowych i PPK: **Gotówka** (np. w domu, w portfelu) – kwota wpisywana ręcznie ołówkiem na kafelku w Poduszce (`settings.cushionCash.amount`, PLN; puste / 0 = brak). Wliczana do sumy poduszki, celu poduszki i Majątku Całkowitego (część „bezpieczna”, wkład = wartość, bez wyniku). Bez SQL.
+
 ## Nowe dywidendy – powiadomienie Push (bez AI)
 
 - **Co**: nowo odnotowana dywidenda spółki / ETF-u **obecnie posiadanego** (ilość > 0; bez sprzedanych, bez kont KO / obligacji) – `src/lib/dividendAlerts.js`. Źródła: historia dywidend z Yahoo (`range=1y`, dzień dywidendy + stawka) i harmonogram dywidend z rejestru (ogłoszone / zweryfikowane wypłaty z dniem wypłaty; prognozy pomijane).

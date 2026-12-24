@@ -500,6 +500,12 @@ export function valuePortfolio(state, { asOf, accountIds, priceLookup }) {
   };
 }
 
+// Gotówka w poduszce (np. w domu / w portfelu) – kwota wpisywana ręcznie w Poduszce (settings.cushionCash.amount, PLN)
+export function cushionCashValue(settings) {
+  const v = Number(settings?.cushionCash?.amount);
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
+
 // Nieruchomości i ruchomości zawsze wliczają się do Majątku Całkowitego (wartość − zobowiązania).
 // Przełączniki decydują tylko o widoczności w zakładce Portfel (showInPortfolio + ustawienie globalne).
 // Surowce i Krypto (BETA) – doliczane do Majątku Całkowitego, o ile nie wyłączono tego w module (altValue).
@@ -511,13 +517,15 @@ export function otherAssetsValue(state) {
   const altValue = alt.inNetWorth ? alt.value : 0;
   // PPK (Poduszka): bieżące saldo – 0 zł, dopóki użytkownik nie uzupełni danych (ppkCalc.ppkCurrentValue)
   const ppkValue = ppkCurrentValue(state.settings?.ppk).included;
+  const cashValue = cushionCashValue(state.settings);
   return {
     items,
-    includedValue: total + altValue + ppkValue,
-    totalValue: total + altValue + ppkValue,
+    includedValue: total + altValue + ppkValue + cashValue,
+    totalValue: total + altValue + ppkValue + cashValue,
     realValue: total,
     altValue,
     ppkValue,
+    cashValue,
     portfolioItems: state.settings.includeOtherAssets === false ? [] : items.filter((a) => a.showInPortfolio !== false),
   };
 }

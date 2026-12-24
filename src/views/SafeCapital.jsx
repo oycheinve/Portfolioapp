@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Briefcase, Landmark, PiggyBank, Shield, Wallet } from 'lucide-react';
+import { Banknote, Briefcase, Check, Landmark, Pencil, PiggyBank, Shield, Wallet, X } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { ACCOUNT_TYPES } from '../lib/constants.js';
 import { getCpiTable, valueBond } from '../lib/bonds.js';
-import { isSafeAccount, isoDay, livePriceLookup, otherAssetsValue, valuePortfolio } from '../lib/engine.js';
+import { cushionCashValue, isSafeAccount, isoDay, livePriceLookup, otherAssetsValue, valuePortfolio } from '../lib/engine.js';
 import { savingsProjection } from '../lib/savings.js';
 import { ppkCurrentValue } from '../lib/ppkCalc.js';
 import { bondBelkaRate } from '../lib/tax.js';
@@ -16,7 +16,8 @@ import { CushionGrowthCard, CushionWeightsCard } from '../components/bonds/Cushi
 import PpkCard from '../components/bonds/PpkCard.jsx';
 import { CpiCard, SavingsCards } from '../components/bonds/SavingsSection.jsx';
 
-// Poduszka finansowa = konta oszczędnościowe i konta obligacji skarbowych (obligacje + gotówka na nich).
+// Poduszka finansowa = konta oszczędnościowe, konta obligacji skarbowych (obligacje + gotówka na nich), PPK i gotówka
+// (kwota wpisana ręcznie – np. w domu / w portfelu; settings.cushionCash).
 // Oba instrumenty są wbudowane (nie konta tworzone w ustawieniach); gotówka na kontach inwestycyjnych pokazana osobno.
 const SAFE_TABS = [
   { id: 'bonds', label: 'Obligacje' },
@@ -28,7 +29,8 @@ const SAFE_TABS = [
 const SAFE_TAB_KEY = 'wealth-app-safe-tab';
 
 export default function SafeCapitalView() {
-  const { state, isDark } = useApp();
+  const { state, actions, isDark } = useApp();
+  const [cashEdit, setCashEdit] = useState(null); // edycja kwoty gotówki (tekst pola) albo null
   const [tab, setTabState] = useState(() => {
     try {
       return localStorage.getItem(SAFE_TAB_KEY) || 'bonds';
@@ -68,11 +70,14 @@ export default function SafeCapitalView() {
     // PPK – bieżące saldo (saldo z instytucji + szacowane wpłaty od daty salda); grupa widoczna, gdy saldo > 0
     const ppk = ppkCurrentValue(state.settings.ppk, new Date(`${today}T12:00:00`));
     const ppkItems = ppk.included > 0.005 ? [{ key: 'ppk', label: ppk.months ? `Saldo ${formatPLN(ppk.start)} + wpłaty ${ppk.months} mies.${ppk.gains > 0.005 ? ' + zysk' : ''}` : 'Saldo z instytucji', value: ppk.included }] : [];
-    // Trzy równorzędne składniki poduszki: obligacje, konta oszczędnościowe i PPK (od 0 zł, dopóki nie uzupełnisz danych)
+    const cash = cushionCashValue(state.settings);
+    const cashItems = cash > 0 ? [{ key: 'cash', label: state.settings.cushionCash?.label || 'Gotówka', value: cash }] : [];
+    // Równorzędne składniki poduszki: obligacje, konta oszczędnościowe, PPK (od 0 zł, dopóki nie uzupełnisz danych) i gotówka
     const groups = [
       { key: 'bonds', label: 'Obligacje skarbowe', icon: Landmark, slot: 2, items: bondItems, empty: 'Brak – dodaj w zakładce Obligacje' },
       { key: 'savings', label: 'Konta oszczędnościowe', icon: PiggyBank, slot: 3, items: savingsItems, empty: 'Brak – dodaj w zakładce Oszczędności' },
       { key: 'ppk', label: 'PPK', icon: Briefcase, slot: 7, items: ppkItems, empty: '0 zł – uzupełnij w zakładce PPK' },
+      { key: 'cash', label: 'Gotówka', icon: Banknote, slot: 5, items: cashItems, empty: '0 zł – wpisz kwotę (ołówek)' },
     ].map((g) => ({ ...g, value: g.items.reduce((sum, it) => sum + it.value, 0) }));
     const safeIds = new Set(state.accounts.filter(isSafeAccount).map((a) => a.id));
     // Poza poduszką: wolna gotówka na kontach inwestycyjnych
@@ -114,7 +119,7 @@ export default function SafeCapitalView() {
               <div key={g.key} className="h-full" style={{ width: `${(g.value / (data.safe || 1)) * 100}%`, background: seriesColor(g.slot, isDark) }} />
             ))}
         </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {data.groups.map((g) => {
             const Icon = g.icon;
             return (
@@ -123,9 +128,45 @@ export default function SafeCapitalView() {
                   <span className="h-2 w-2 rounded-full" style={{ background: seriesColor(g.slot, isDark) }} />
                   <Icon size={13} /> {g.label}
                   <span className="ml-auto tabular">{formatPercent(data.safe > 0 ? g.value / data.safe : 0, { digits: 0 })}</span>
+                  {g.key === 'cash' && cashEdit === null && (
+                    <button type="button" aria-label="Zmień kwotę gotówki" className="-my-1 rounded p-1 hover:bg-stone-200/70 dark:hover:bg-white/10" onClick={() => setCashEdit(g.value ? String(g.value).replace('.', ',') : '')}>
+                      <Pencil size={12} />
+                    </button>
+                  )}
                 </div>
-                <div className="mt-0.5 text-lg font-semibold tabular">{formatPLN(g.value)}</div>
-                {g.items.length > 0 ? (
+                {g.key === 'cash' && cashEdit !== null ? (
+                  <form
+                    className="mt-1 flex items-center gap-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = Number(String(cashEdit).replace(/\s/g, '').replace(',', '.'));
+                      actions.updateSettings({ cushionCash: { ...(state.settings.cushionCash || {}), amount: Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0 } });
+                      setCashEdit(null);
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      inputMode="decimal"
+                      value={cashEdit}
+                      onChange={(e) => setCashEdit(e.target.value)}
+                      placeholder="0,00"
+                      aria-label="Gotówka w zł"
+                      className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white px-2 py-1 text-base tabular dark:border-white/15 dark:bg-neutral-800"
+                    />
+                    <span className="text-xs text-stone-500">zł</span>
+                    <button type="submit" aria-label="Zapisz" className="rounded p-1.5 text-emerald-700 hover:bg-stone-200/70 dark:text-emerald-400 dark:hover:bg-white/10">
+                      <Check size={16} />
+                    </button>
+                    <button type="button" aria-label="Anuluj" className="rounded p-1.5 hover:bg-stone-200/70 dark:hover:bg-white/10" onClick={() => setCashEdit(null)}>
+                      <X size={16} />
+                    </button>
+                  </form>
+                ) : (
+                  <div className="mt-0.5 text-lg font-semibold tabular">{formatPLN(g.value)}</div>
+                )}
+                {g.key === 'cash' ? (
+                  cashEdit === null && <div className="mt-1 text-xs text-stone-500">{g.value > 0 ? 'Wpisana ręcznie (np. w domu, w portfelu)' : g.empty}</div>
+                ) : g.items.length > 0 ? (
                   <ul className="mt-1.5 space-y-0.5 border-t border-stone-200/70 pt-1.5 text-xs dark:border-white/5">
                     {g.items.map((it) => (
                       <li key={it.key} className="flex items-center gap-2">

@@ -5,7 +5,7 @@ import { useApp } from '../../state/AppContext.jsx';
 import { assetClassColor, chartChrome, seriesColor } from '../../lib/colors.js';
 import { formatAxisPLN, formatDate, formatPLN, formatPercent } from '../../lib/format.js';
 import { ChartTooltip, Segmented } from '../ui.jsx';
-import { isoDay, netFlows, otherAssetsValue } from '../../lib/engine.js';
+import { cushionCashValue, isoDay, netFlows, otherAssetsValue } from '../../lib/engine.js';
 import { alternativesValue } from '../../lib/alternatives.js';
 import { ppkCurrentValue } from '../../lib/ppkCalc.js';
 
@@ -29,8 +29,9 @@ export function netWorthBreakdown(state, valuation) {
   const altContrib = altIn ? (alt.cost || 0) + altNoCost : 0;
   const altValue = altIn ? alt.value : 0;
   const ppkValue = ppkIn ? ppk.included : 0;
-  const invested = accountsValue + ppkValue + altValue;
-  const contributions = accountsContrib + ppkContrib + altContrib;
+  const cashValue = cushionCashValue(state.settings); // gotówka w poduszce: wkład = wartość (bez wyniku)
+  const invested = accountsValue + ppkValue + altValue + cashValue;
+  const contributions = accountsContrib + ppkContrib + altContrib + cashValue;
   const profit = invested - contributions;
   return {
     accrued,
@@ -41,6 +42,7 @@ export function netWorthBreakdown(state, valuation) {
       { key: 'accounts', label: 'Konta i obligacje', value: accountsValue, contrib: accountsContrib },
       ...(ppkIn ? [{ key: 'ppk', label: 'PPK', value: ppkValue, contrib: ppkContrib }] : []),
       ...(altIn ? [{ key: 'alt', label: 'Surowce i krypto', value: altValue, contrib: altContrib }] : []),
+      ...(cashValue > 0 ? [{ key: 'cash', label: 'Gotówka', value: cashValue, contrib: cashValue }] : []),
     ],
   };
 }
@@ -73,11 +75,13 @@ export default function NetWorthPanel({ valuation, compact = false }) {
     { key: 'ALT', label: 'Surowce i krypto', value: other.altValue, risk: 'Inne' },
     // PPK – część poduszki (bezpieczne); 0 zł, dopóki nie uzupełniono danych w Poduszce
     { key: 'PPK', label: 'PPK', value: other.ppkValue || 0, risk: 'Bezpieczne' },
+    { key: 'CUSHION_CASH', label: 'Gotówka', value: other.cashValue || 0, risk: 'Bezpieczne' },
   ].filter((s) => s.value > 0.005);
 
   const ppkValue = other.ppkValue || 0;
-  const safeValue = t.safe - nw.accrued + ppkValue;
-  const otherValue = other.includedValue - ppkValue;
+  const cushionCash = other.cashValue || 0;
+  const safeValue = t.safe - nw.accrued + ppkValue + cushionCash;
+  const otherValue = other.includedValue - ppkValue - cushionCash;
   const safeShare = netWorth > 0 ? safeValue / netWorth : 0;
   const marketShare = netWorth > 0 ? t.market / netWorth : 0;
   const otherShare = netWorth > 0 ? otherValue / netWorth : 0;
@@ -169,6 +173,12 @@ export default function NetWorthPanel({ valuation, compact = false }) {
                 <>
                   {' '}· PPK:{' '}
                   <span className="font-medium tabular text-stone-700 dark:text-stone-300">{formatPLN(ppkValue)}</span>
+                </>
+              )}
+              {cushionCash > 0 && (
+                <>
+                  {' '}· Gotówka:{' '}
+                  <span className="font-medium tabular text-stone-700 dark:text-stone-300">{formatPLN(cushionCash)}</span>
                 </>
               )}
               {other.realValue !== 0 && (
