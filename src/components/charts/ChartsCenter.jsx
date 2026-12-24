@@ -367,7 +367,7 @@ export default function ChartsCenter({ param }) {
   const setKinds = (kinds) => setSelection((s) => ({ ...s, kinds, instruments: [], compare: false }));
   const presets = [
     { id: 'all', label: 'Cały majątek', apply: () => setSelection(defaultSelection()) },
-    ...['IKE', 'IKZE', 'BROKERAGE', 'BONDS']
+    ...['IKE', 'IKZE', 'OKI', 'BROKERAGE', 'BONDS']
       .filter((t) => state.accounts.some((a) => a.type === t))
       .map((t) => ({
         id: `type-${t}`,

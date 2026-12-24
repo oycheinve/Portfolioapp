@@ -2,12 +2,13 @@
 import { Trash2 } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { ACCOUNT_TYPES, CAPITALIZATION, XTB_FX_FEE_PCT } from '../../lib/constants.js';
-import { belkaRateForAccount } from '../../lib/tax.js';
+import { belkaRateForAccount, limitForAccount } from '../../lib/tax.js';
+import { formatPLN } from '../../lib/format.js';
 import { accountFxPct } from '../../lib/engine.js';
 import { Badge, Button, Field, Input, Modal, Select, Toggle } from '../ui.jsx';
 
 // Konta tworzone przez użytkownika. Obligacje skarbowe i konta oszczędnościowe są wbudowane w Poduszkę finansową.
-export const INVEST_ACCOUNT_TYPES = ['IKE', 'IKZE', 'BROKERAGE'];
+export const INVEST_ACCOUNT_TYPES = ['IKE', 'IKZE', 'OKI', 'BROKERAGE'];
 export const SAVINGS_NAME = 'Konto oszczędnościowe';
 
 // Nazwa konta oszczędnościowego: „Konto oszczędnościowe”, przy kilku kontach z numerem („Konto oszczędnościowe 2”)
@@ -19,6 +20,37 @@ export function savingsName(accounts, id) {
     const name = n === 1 ? SAVINGS_NAME : `${SAVINGS_NAME} ${n}`;
     if (!used.has(name)) return name;
   }
+}
+
+// Warunki rodzajów kont inwestycyjnych (przy wyborze typu w formularzu); limity IKE / IKZE z ustawień bieżącego roku
+function accountRules(type, settings) {
+  const year = new Date().getFullYear();
+  const lim = (t, extra = {}) => formatPLN(limitForAccount({ type: t }, { ...settings, ...extra }, year));
+  if (type === 'BROKERAGE')
+    return [
+      'Bez limitu wpłat; wypłaty w dowolnym momencie.',
+      'Podatek Belki 19% od zysku ze sprzedaży, dywidend i odsetek.',
+      'Rozliczenie w PIT-38 (polski broker wystawia PIT-8C; zagraniczny – rozliczasz samodzielnie).',
+    ];
+  if (type === 'IKE')
+    return [
+      `Limit wpłat ${year}: ${lim('IKE')} (3× przeciętne wynagrodzenie); jedno IKE na osobę.`,
+      'Bez Belki przy wypłacie po 60. r.ż. (lub od 55 lat z uprawnieniami emerytalnymi) i wpłatach w co najmniej 5 latach kalendarzowych.',
+      'Wcześniejsza wypłata (zwrot) – Belka 19% od zysku.',
+    ];
+  if (type === 'IKZE')
+    return [
+      `Limit wpłat ${year}: ${lim('IKZE', { selfEmployed: false })} (1,2× przeciętne wynagrodzenie; JDG ${lim('IKZE', { selfEmployed: true })}); jedno IKZE na osobę.`,
+      'Wpłaty odliczasz od dochodu w PIT – zwrot wg Twojej stawki (12% / 32% / 19%).',
+      'Wypłata po 65. r.ż. i wpłatach w co najmniej 5 latach – ryczałt 10% od całości; wcześniej – podatek dochodowy od całej kwoty.',
+    ];
+  if (type === 'OKI')
+    return [
+      'Od 1.01.2027 (ustawa z 3.07.2026). Bez limitu wpłat; wypłaty w dowolnym momencie.',
+      'Bez Belki do 100 000 zł aktywów – limit na osobę, łącznie dla wszystkich OKI (w tym do 25 000 zł aktywów oszczędnościowych).',
+      'Od nadwyżki ponad limit: roczny podatek 19% stopy referencyjnej NBP (min. 0,1%; ok. 0,85% w 2027) od średniej wartości. Aplikacja liczy Belkę 0% i nie nalicza podatku od nadwyżki.',
+    ];
+  return [];
 }
 
 export function AccountFormModal({ form, setForm, types = INVEST_ACCOUNT_TYPES }) {
@@ -72,6 +104,13 @@ export function AccountFormModal({ form, setForm, types = INVEST_ACCOUNT_TYPES }
               <Field label="Instytucja">
                 <Input value={form.institution || ''} onChange={(e) => setForm({ ...form, institution: e.target.value })} placeholder="np. XTB, mBank" />
               </Field>
+              {accountRules(form.type, state.settings).length > 0 && (
+                <ul className="list-disc space-y-0.5 rounded-lg bg-stone-50 py-2 pl-7 pr-3 text-xs text-stone-600 sm:col-span-2 dark:bg-white/[0.03] dark:text-stone-300" aria-label={`Warunki: ${ACCOUNT_TYPES[form.type]?.fullName}`}>
+                  {accountRules(form.type, state.settings).map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              )}
             </>
           )}
           <Field label="Data otwarcia">

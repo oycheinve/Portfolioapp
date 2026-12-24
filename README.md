@@ -493,6 +493,11 @@ Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właści
 
 Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamiętywane razem z filtrem, `simple` w `wealth-app-portfolio-filters`): zamiast szerokiej tabeli 4 kolumny mieszczące się na ekranie telefonu (np. Samsung S24 FE, 412 px) – Walor (ticker + nazwa, czerwona kropka przy krótkiej pozycji KNF), Wartość [zł], Zysk (stopa zwrotu i kwota), Dziś. Sekcje zwijane jak w pełnej tabeli; dotknięcie pozycji otwiera menu: historia transakcji, dywidendy, krótkie pozycje, wykres notowań, edycja. Odznaczenie – powrót do pełnej tabeli bez zmian; widok „Karty” działa jak dotąd.
 
+## Rodzaje kont inwestycyjnych (zwykłe, IKE, IKZE, OKI)
+
+- Przy dodawaniu / edycji konta (Ustawienia → Konta, import XTB) typy: **IKE**, **IKZE**, **OKI** i **Maklerskie** (zwykłe), pod wyborem krótka lista warunków wybranego typu (limity IKE / IKZE z ustawień bieżącego roku).
+- **OKI** (Osobiste Konto Inwestycyjne, ustawa z 3.07.2026, od 1.01.2027): bez limitu wpłat, wypłaty w dowolnym momencie, bez Belki do 100 000 zł aktywów na osobę; od nadwyżki roczny podatek 19% stopy referencyjnej NBP (min. 0,1%) od średniej wartości. W aplikacji: Belka 0% (dywidendy, zyski, oszczędność podatku jak przy IKE / IKZE), podatku od nadwyżki ponad 100 000 zł aplikacja nie nalicza. Dawna migracja „OKI → konto maklerskie” wyłączona (wcześniej zamienione konta pozostają maklerskimi – typ można zmienić w edycji konta).
+
 ## Poduszka finansowa – gotówka
 
 - **Saldo konta oszczędnościowego** – ołówek przy koncie na kafelku „Konta oszczędnościowe” (Poduszka) i przy „saldo …” w zakładce Oszczędności: wpisujesz nowe saldo, a różnica zapisuje się jak „Ustal saldo” w Kasie (dzisiejsza zmiana salda, źródło `BALANCE` – nie liczy się jako wpłata ani wypłata w statystykach; widoczna i edytowalna w Kasie).

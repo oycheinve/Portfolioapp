@@ -11,7 +11,7 @@ import { NOTIFY_TITLE, plural } from './notifyPlan.js';
 export const DIVIDENDS_HOUR = 9; // raz dziennie od 9:00 (do 20:59) – po porannej aktualizacji danych Yahoo
 export const DIV_RECENT_DAYS = 45; // nowe zdarzenia: dzień dywidendy najwyżej 45 dni wstecz (bieżący / kolejny rok)
 const KEEP_DAYS = 550; // pamięć kluczy (stare – usuwane)
-const TAX_FREE = new Set(['IKE', 'IKZE']);
+const TAX_FREE = new Set(['IKE', 'IKZE', 'OKI']);
 const BELKA = 0.19;
 const DAY = 86400000;
 

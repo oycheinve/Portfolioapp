@@ -23,6 +23,17 @@ export const ACCOUNT_TYPES = {
     taxDeductible: true,
     color: '#6250d6',
   },
+  // OKI – Osobiste Konto Inwestycyjne (ustawa z 3.07.2026, od 1.01.2027): bez Belki do 100 000 zł aktywów na osobę,
+  // od nadwyżki roczny podatek 19% stopy referencyjnej NBP (min. 0,1%) – aplikacja liczy Belkę 0%, nadwyżki nie nalicza
+  OKI: {
+    id: 'OKI',
+    label: 'OKI',
+    fullName: 'Osobiste Konto Inwestycyjne',
+    belkaRate: 0,
+    hasLimit: false,
+    exemptLimit: 100000,
+    color: '#008300',
+  },
   BROKERAGE: {
     id: 'BROKERAGE',
     label: 'Maklerskie',

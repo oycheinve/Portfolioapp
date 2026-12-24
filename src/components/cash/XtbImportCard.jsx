@@ -13,7 +13,7 @@ const KIND_OPTIONS = [
   { value: 'ETF', label: 'ETF/ETC/ETN' },
 ];
 const CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP', 'CHF'];
-const NEW_ACCOUNT_TYPES = ['IKE', 'IKZE', 'BROKERAGE'];
+const NEW_ACCOUNT_TYPES = ['IKE', 'IKZE', 'OKI', 'BROKERAGE'];
 
 function defaultAccount(accounts) {
   return (accounts.find((a) => /xtb/i.test(a.institution || '') || /xtb/i.test(a.name)) || accounts[0])?.id || '';

@@ -12,7 +12,7 @@ import { dividendHistory, dividendPositions, evaluateScheduleItem, matchingIncom
 import { grossInterest, nextCapitalizationDate, savingsProjection } from './savings.js';
 import { belkaRateForAccount, bondBelkaRate, limitForAccount } from './tax.js';
 
-const WRAPPERS = new Set(['IKE', 'IKZE']);
+const WRAPPERS = new Set(['IKE', 'IKZE', 'OKI']);
 const parse = (iso) => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d);

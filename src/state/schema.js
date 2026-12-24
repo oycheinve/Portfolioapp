@@ -198,18 +198,13 @@ export function migrateState(raw) {
   return out;
 }
 
-// Porządki w kontach: OKI usunięte z systemu (puste konto znika, z historią → konto maklerskie),
-// konto maklerskie zawierające wyłącznie obligacje → typ „Obligacje skarbowe”.
+// Porządki w kontach: konto maklerskie zawierające wyłącznie obligacje → typ „Obligacje skarbowe”.
+// (Dawniej OKI zamieniane na konto maklerskie – od ustawy z 3.07.2026 OKI jest znów zwykłym typem konta.)
 function migrateAccounts(state) {
   const used = (id, collections) => collections.some((c) => state[c].some((x) => x.accountId === id));
   const out = [];
   for (const a of state.accounts) {
     if (!a || typeof a !== 'object') continue;
-    if (a.type === 'OKI') {
-      if (!used(a.id, ['trades', 'cashflows', 'income', 'bonds'])) continue;
-      out.push({ ...a, type: 'BROKERAGE' });
-      continue;
-    }
     if (a.type === 'BROKERAGE' && !a.typeMigrated && used(a.id, ['bonds']) && !used(a.id, ['trades', 'income'])) {
       out.push({ ...a, type: 'BONDS', typeMigrated: true });
       continue;
