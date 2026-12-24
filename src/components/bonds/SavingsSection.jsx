@@ -189,7 +189,12 @@ function SavingsCard({ account, onEdit, onDelete, onAdd }) {
         <Mini label="Odsetki netto / rok" value={formatPLN(p.yearlyNet)} sub={`efektywnie ${formatPercent(p.earNet, { digits: 2 })} netto`} />
         <Mini label="Efektywnie brutto (EAR)" value={formatPercent(p.ear, { digits: 2 })} sub={CAPITALIZATION[p.capitalization]?.label.toLowerCase() + ' kapitalizacja'} />
         <Mini label="Naliczone w bieżącym okresie" value={formatPLN(p.accruedNet)} sub={`od ${formatDate(p.periodStart)} (netto)`} />
-        <Mini label="Najbliższa kapitalizacja" value={formatDate(p.nextCapitalization)} />
+        {p.capitalization === 'DAILY' ? (
+          // Dzienna: odsetki doliczane codziennie (wartość na dziś, procent składany), a w historii jeden zbiorczy wpis co miesiąc
+          <Mini label="Najbliższa kapitalizacja" value="Jutro (codziennie)" sub={`wpis odsetek ${formatDate(p.nextCapitalization)}`} />
+        ) : (
+          <Mini label="Najbliższa kapitalizacja" value={formatDate(p.nextCapitalization)} />
+        )}
         <Mini label="Otrzymane – 12 mies." value={formatPLN(p.last12Net)} sub={`brutto ${formatPLN(p.last12Gross)}`} />
       </div>
 
