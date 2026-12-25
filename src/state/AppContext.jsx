@@ -14,6 +14,7 @@ import { computeLimitsForYear } from '../lib/tax.js';
 import { uid } from '../lib/format.js';
 import { reconcileDividends } from '../lib/dividends.js';
 import { setActiveTheme } from '../lib/colors.js';
+import { setFxDefaults } from '../lib/engine.js';
 import { fixedDividendPlan } from '../lib/dividendFacts.js';
 import { runDividendSync } from '../lib/dividendSync.js';
 import { MARKET_OPEN_MIN, isWarsawMarketOpen, mayAutoFetch, warsawClock } from '../lib/marketHours.js';
@@ -114,6 +115,7 @@ export function AppProvider({ children, cloud = null }) {
   const isDark = state.settings.theme === 'dark' || (state.settings.theme === 'system' && systemDark);
   const isPink = state.settings.theme === 'pink';
   setActiveTheme(isPink ? 'pink' : isDark ? 'dark' : 'light'); // przed renderem widoków – kolory wykresów
+  setFxDefaults(state.settings.fxDefaults); // domyślne przewalutowanie z Ustawień – przed wyceną w widokach
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
     document.documentElement.classList.toggle('theme-pink', isPink);

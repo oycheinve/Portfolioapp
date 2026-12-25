@@ -493,6 +493,11 @@ Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właści
 
 Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamiętywane razem z filtrem, `simple` w `wealth-app-portfolio-filters`): zamiast szerokiej tabeli 4 kolumny mieszczące się na ekranie telefonu (np. Samsung S24 FE, 412 px) – Walor (ticker + nazwa, czerwona kropka przy krótkiej pozycji KNF), Wartość [zł], Zysk (stopa zwrotu i kwota), Dziś. Sekcje zwijane jak w pełnej tabeli; dotknięcie pozycji otwiera menu: historia transakcji, dywidendy, krótkie pozycje, wykres notowań, edycja. Odznaczenie – powrót do pełnej tabeli bez zmian; widok „Karty” działa jak dotąd.
 
+## Prowizje maklerskie i koszt przewalutowania
+
+- **Prowizja maklerska konta** (opcjonalna; edycja konta inwestycyjnego): `%` od wartości transakcji w PLN i minimum w zł (`commissionPct`, `commissionMin`). Przy **nowej** transakcji na tym koncie podpowiadana w polu „Prowizja” i doliczana, dopóki pole jest puste (wpisanie własnej kwoty / 0 ma pierwszeństwo); zapisane transakcje i import XTB bez zmian.
+- **Domyślny koszt przewalutowania** (Ustawienia → Konta inwestycyjne): osobno XTB / IKE i pozostałe konta (`settings.fxDefaults`). Puste = bazowo jak dotąd: 0,05% i 0%. Dotyczy kont bez własnej wartości w edycji konta (ta ma pierwszeństwo); zmiana przelicza koszty dotychczasowych transakcji tych kont.
+
 ## Rodzaje kont inwestycyjnych (zwykłe, IKE, IKZE, OKI)
 
 - Przy dodawaniu / edycji konta (Ustawienia → Konta, import XTB) typy: **IKE**, **IKZE**, **OKI** i **Maklerskie** (zwykłe), pod wyborem krótka lista warunków wybranego typu (limity IKE / IKZE z ustawień bieżącego roku).

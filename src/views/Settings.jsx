@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeftRight, BarChart3, Bell, Building2, CalendarCheck2, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudDownload, Database, Filter, Landmark, Layers, LayoutGrid, LineChart, Palette, Pencil, PiggyBank, Plus, Radio, ScanLine, Scale, Sparkles, Target, Upload, UserRound, Trash2, Wallet, Gauge, GraduationCap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { ACCOUNT_TYPES, OTHER_ASSET_CATEGORIES, TAX_BRACKETS, XTB_FX_FEE_PCT } from '../lib/constants.js';
-import { accountFxPct } from '../lib/engine.js';
+import { accountCommission, accountFxPct, getFxDefaults } from '../lib/engine.js';
 import { formatDateTime, formatPLN, todayISO } from '../lib/format.js';
 import { Badge, Button, Card, Field, IconButton, Input, Modal, Select, Toggle } from '../components/ui.jsx';
 import LimitsCard from '../components/settings/LimitsCard.jsx';
@@ -248,7 +248,7 @@ function AccountsSection() {
   return (
     <Card
       title="Konta inwestycyjne"
-      subtitle="IKE / IKZE – 0% podatku Belki · Maklerskie – 19%"
+      subtitle="IKE / IKZE / OKI – 0% podatku Belki · Maklerskie – 19%"
       icon={Wallet}
       actions={
         <Button variant="primary" icon={Plus} onClick={() => setForm({ name: '', type: 'BROKERAGE', institution: '', currency: 'PLN', openedAt: todayISO(), interestRate: 0, capitalization: 'MONTHLY' })}>
@@ -258,6 +258,7 @@ function AccountsSection() {
       bodyClassName="p-0 sm:p-0"
     >
       <XtbIkeToggle />
+      <FxDefaultsRow />
       <ul className="divide-y divide-stone-100 dark:divide-white/5">
         {investAccounts.length === 0 && <li className="px-5 py-6 text-center text-sm text-stone-500">Brak kont inwestycyjnych.</li>}
         {investAccounts.map((a) => {
@@ -272,6 +273,7 @@ function AccountsSection() {
                   <Badge>{t?.label}</Badge>
                   <BelkaBadge account={a} />
                   {accountFxPct(a) > 0 && <Badge tone="violet">przewalutowanie {String(accountFxPct(a)).replace('.', ',')}%</Badge>}
+                  {accountCommission(a, 1e9) > 0 && <Badge>prowizja {String(Number(a.commissionPct) || 0).replace('.', ',')}%{Number(a.commissionMin) > 0 ? ` (min. ${String(a.commissionMin).replace('.', ',')} zł)` : ''}</Badge>}
                 </div>
                 <div className="truncate text-xs text-stone-500 dark:text-stone-400">
                   {a.institution || '—'} · {c.flows} wpłat/wypłat · {c.trades} transakcji
@@ -323,23 +325,45 @@ function DeferredBelkaPanel() {
   );
 }
 
+// Domyślne przewalutowanie (gdy konto nie ma własnej wartości): XTB / IKE i pozostałe konta. Puste = jak dotąd (0,05% / 0%)
+function FxDefaultsRow() {
+  const { state, actions } = useApp();
+  const cur = state.settings.fxDefaults || {};
+  const set = (key, v) => actions.updateSettings({ fxDefaults: { ...cur, [key]: v === '' ? undefined : Math.max(0, Math.min(5, Number(v) || 0)) } });
+  return (
+    <div className="border-b border-stone-100 px-4 py-3 sm:px-5 dark:border-white/5">
+      <div className="text-sm font-medium">Domyślny koszt przewalutowania (%)</div>
+      <p className="mb-2 text-xs text-stone-500 dark:text-stone-400">Dla kont bez własnej wartości (edycja konta). Puste = bazowo: XTB / IKE {String(XTB_FX_FEE_PCT).replace('.', ',')}%, pozostałe 0%. Zmiana przelicza też dotychczasowe transakcje tych kont.</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="XTB / IKE">
+          <Input type="number" inputMode="decimal" step="0.01" min="0" max="5" value={cur.xtb ?? ''} placeholder={String(XTB_FX_FEE_PCT)} onChange={(e) => set('xtb', e.target.value)} />
+        </Field>
+        <Field label="Pozostałe konta">
+          <Input type="number" inputMode="decimal" step="0.01" min="0" max="5" value={cur.other ?? ''} placeholder="0" onChange={(e) => set('other', e.target.value)} />
+        </Field>
+      </div>
+    </div>
+  );
+}
+
 // Szybkie ustawienie: zakupy na IKE w XTB rozliczane w PLN z prowizją 0,05% za przewalutowanie
 function XtbIkeToggle() {
   const { state, actions } = useApp();
   const ike = state.accounts.filter((a) => a.type === 'IKE');
   if (ike.length === 0) return null;
-  const on = ike.every((a) => accountFxPct(a) === XTB_FX_FEE_PCT);
+  const base = getFxDefaults().xtb || XTB_FX_FEE_PCT;
+  const on = ike.every((a) => accountFxPct(a) > 0);
   const set = (v) => {
-    for (const a of ike) actions.upsert('accounts', { ...a, fxConversionPct: v ? XTB_FX_FEE_PCT : 0 });
-    actions.notify(v ? 'IKE: zakupy w PLN z przewalutowaniem 0,05% wliczanym w koszt' : 'IKE: wyłączono prowizję za przewalutowanie', 'info');
+    for (const a of ike) actions.upsert('accounts', { ...a, fxConversionPct: v ? (getFxDefaults().xtb > 0 ? undefined : base) : 0 });
+    actions.notify(v ? `IKE: zakupy w PLN z przewalutowaniem ${String(base).replace('.', ',')}% wliczanym w koszt` : 'IKE: wyłączono prowizję za przewalutowanie', 'info');
   };
   return (
     <div className="border-b border-stone-100 px-4 py-3 sm:px-5 dark:border-white/5">
       <Toggle
         checked={on}
         onChange={set}
-        label="IKE w XTB: zakupy w złotówkach (przewalutowanie 0,05%)"
-        description="Zagraniczne ETF-y (USD/EUR) kupowane i sprzedawane z rachunku PLN – prowizja 0,05% doliczana przy zakupie (baza kosztowa) i potrącana przy sprzedaży. Domyślnie włączone; wartość dla każdego konta można zmienić w jego edycji."
+        label={`IKE w XTB: zakupy w złotówkach (przewalutowanie ${String(base).replace('.', ',')}%)`}
+        description="Zagraniczne ETF-y (USD/EUR) kupowane i sprzedawane z rachunku PLN – prowizja za przewalutowanie doliczana przy zakupie (baza kosztowa) i potrącana przy sprzedaży. Domyślnie włączone; wartość dla każdego konta można zmienić w jego edycji."
       />
     </div>
   );

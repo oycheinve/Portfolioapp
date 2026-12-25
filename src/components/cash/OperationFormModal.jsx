@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
 import { ACCOUNT_TYPES } from '../../lib/constants.js';
-import { accountFxPct, bondIncomeEvents, computeCashBalances, fxConversionPct, incomeEventsWithTax, limitDeposits, tradeAmounts } from '../../lib/engine.js';
+import { accountCommission, accountFxPct, bondIncomeEvents, computeCashBalances, fxConversionPct, incomeEventsWithTax, limitDeposits, tradeAmounts } from '../../lib/engine.js';
 import { belkaRateForAccount, limitForAccount } from '../../lib/tax.js';
 import { formatPLN, todayISO } from '../../lib/format.js';
 import { Button, Field, Input, Modal, Segmented, Select } from '../ui.jsx';
@@ -100,7 +100,9 @@ export default function OperationFormModal({ form, setForm, onSave, inline = fal
   const tradeCcy = instrument?.currency || (f.instrumentId === '__new' ? newInst.currency : 'PLN');
   const defaultFx = tradeCcy === 'PLN' ? 1 : state.prices.fx?.rates?.[tradeCcy] || 1;
   const fxRate = f.fxRate === '' ? defaultFx : num(f.fxRate);
-  const tradeDraft = { quantity: num(f.quantity), price: num(f.price), fxRate, fee: num(f.fee), currency: tradeCcy };
+  // Prowizja z ustawień konta – tylko dla nowej transakcji z pustym polem (edycja zapisanych bez zmian)
+  const autoFee = !f.id && f.fee === '' ? accountCommission(account, num(f.quantity) * num(f.price) * (tradeCcy === 'PLN' ? 1 : fxRate)) : 0;
+  const tradeDraft = { quantity: num(f.quantity), price: num(f.price), fxRate, fee: autoFee || num(f.fee), currency: tradeCcy };
   const tradeCalc = tradeAmounts(tradeDraft, account, instrument || { currency: tradeCcy });
   const fxPct = fxConversionPct(account, instrument || { currency: tradeCcy }, tradeDraft);
   const held = instrument
@@ -181,7 +183,7 @@ export default function OperationFormModal({ form, setForm, onSave, inline = fal
           price: num(f.price),
           currency: tradeCcy,
           fxRate,
-          fee: num(f.fee),
+          fee: autoFee || num(f.fee),
           note: f.note.trim(),
         },
       });
@@ -311,7 +313,7 @@ export default function OperationFormModal({ form, setForm, onSave, inline = fal
                 <Input type="number" min="0" step="any" value={tradeCcy === 'PLN' ? '1' : f.fxRate === '' ? String(defaultFx) : f.fxRate} disabled={tradeCcy === 'PLN'} onChange={(e) => set({ fxRate: e.target.value })} />
               </Field>
               <Field label="Prowizja (PLN)">
-                <Input type="number" min="0" step="0.01" value={f.fee} onChange={(e) => set({ fee: e.target.value })} placeholder="0" />
+                <Input type="number" min="0" step="0.01" value={f.fee} onChange={(e) => set({ fee: e.target.value })} placeholder={autoFee ? String(autoFee) : '0'} />
               </Field>
             </div>
             <div className="rounded-lg bg-stone-50 px-3 py-2 text-sm tabular dark:bg-white/[0.03]">

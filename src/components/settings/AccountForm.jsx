@@ -1,10 +1,10 @@
 // Formularz konta (Ustawienia: konta inwestycyjne; Poduszka finansowa: konta oszczędnościowe) i usuwanie konta
 import { Trash2 } from 'lucide-react';
 import { useApp } from '../../state/AppContext.jsx';
-import { ACCOUNT_TYPES, CAPITALIZATION, XTB_FX_FEE_PCT } from '../../lib/constants.js';
+import { ACCOUNT_TYPES, CAPITALIZATION } from '../../lib/constants.js';
 import { belkaRateForAccount, limitForAccount } from '../../lib/tax.js';
 import { formatPLN } from '../../lib/format.js';
-import { accountFxPct } from '../../lib/engine.js';
+import { accountFxPct, getFxDefaults } from '../../lib/engine.js';
 import { Badge, Button, Field, Input, Modal, Select, Toggle } from '../ui.jsx';
 
 // Konta tworzone przez użytkownika. Obligacje skarbowe i konta oszczędnościowe są wbudowane w Poduszkę finansową.
@@ -74,6 +74,8 @@ export function AccountFormModal({ form, setForm, types = INVEST_ACCOUNT_TYPES }
                 name: form.type === 'SAVINGS' ? savingsName(state.accounts, form.id) : form.name.trim(),
                 interestRate: Number(form.interestRate) || 0,
                 fxConversionPct: fx === '' || fx === undefined || fx === null ? undefined : Number(fx) || 0,
+                commissionPct: form.commissionPct === '' || form.commissionPct == null ? undefined : Math.max(0, Number(form.commissionPct) || 0),
+                commissionMin: form.commissionMin === '' || form.commissionMin == null ? undefined : Math.max(0, Number(form.commissionMin) || 0),
               };
               actions.upsert('accounts', item);
               actions.notify('Zapisano konto', 'success');
@@ -119,7 +121,7 @@ export function AccountFormModal({ form, setForm, types = INVEST_ACCOUNT_TYPES }
           {form.type !== 'SAVINGS' && form.type !== 'BONDS' && (
             <Field
               label="Przewalutowanie przy kupnie i sprzedaży (%)"
-              hint={`Konto w PLN, a instrument w USD/EUR – prowizja doliczana przy zakupie i potrącana przy sprzedaży. Puste = domyślnie ${String(accountFxPct({ ...form, fxConversionPct: undefined })).replace('.', ',')}% (XTB/IKE: ${String(XTB_FX_FEE_PCT).replace('.', ',')}%)`}
+              hint={`Konto w PLN, a instrument w USD/EUR – prowizja doliczana przy zakupie i potrącana przy sprzedaży. Puste = domyślnie ${String(accountFxPct({ ...form, fxConversionPct: undefined })).replace('.', ',')}% (XTB/IKE: ${String(getFxDefaults().xtb).replace('.', ',')}%, pozostałe: ${String(getFxDefaults().other).replace('.', ',')}% – Ustawienia)`}
               className="sm:col-span-2"
             >
               <Input
@@ -132,6 +134,17 @@ export function AccountFormModal({ form, setForm, types = INVEST_ACCOUNT_TYPES }
                 onChange={(e) => setForm({ ...form, fxConversionPct: e.target.value })}
               />
             </Field>
+          )}
+          {form.type !== 'SAVINGS' && form.type !== 'BONDS' && (
+            <>
+              <Field label="Prowizja maklerska (%)" hint="opcjonalnie – od wartości transakcji">
+                <Input type="number" inputMode="decimal" step="0.01" min="0" max="5" value={form.commissionPct ?? ''} placeholder="0" onChange={(e) => setForm({ ...form, commissionPct: e.target.value })} />
+              </Field>
+              <Field label="Prowizja minimalna (zł)" hint="np. 3 zł lub 5 zł; puste = brak">
+                <Input type="number" inputMode="decimal" step="0.01" min="0" value={form.commissionMin ?? ''} placeholder="0" onChange={(e) => setForm({ ...form, commissionMin: e.target.value })} />
+              </Field>
+              <p className="-mt-1 text-[11px] text-stone-500 sm:col-span-2 dark:text-stone-400">Podpowiadana w polu „Prowizja” przy nowych transakcjach na tym koncie (możesz ją zmienić). Dotychczasowe transakcje bez zmian.</p>
+            </>
           )}
           {form.type !== 'SAVINGS' && (
             <div className="sm:col-span-2">

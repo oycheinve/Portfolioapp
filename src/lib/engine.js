@@ -169,12 +169,29 @@ export function incomeEventsWithTax(state) {
 
 // Koszty transakcji w PLN: wartość, prowizja oraz prowizja za przewalutowanie (np. XTB IKE 0,05%) –
 // naliczana, gdy konto rozlicza się w PLN, a instrument notowany jest w walucie obcej.
-// Prowizja za przewalutowanie konta (w %). Brak ustawienia = domyślnie XTB 0,05% dla IKE i rachunków w XTB.
+// Domyślne przewalutowanie (Ustawienia → Konta inwestycyjne; settings.fxDefaults): XTB / IKE i pozostałe konta.
+// Bez ustawienia jak dotąd: XTB / IKE 0,05%, pozostałe 0%. Ustawiane przez AppProvider przed renderem (setFxDefaults).
+const pctOr = (v, d) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? d : Number(v));
+let fxDefaults = { xtb: XTB_FX_FEE_PCT, other: 0 };
+export function setFxDefaults(cfg) {
+  fxDefaults = { xtb: pctOr(cfg?.xtb, XTB_FX_FEE_PCT), other: pctOr(cfg?.other, 0) };
+}
+export const getFxDefaults = () => fxDefaults;
+
+// Prowizja za przewalutowanie konta (w %). Brak ustawienia w koncie = domyślna z Ustawień (XTB / IKE albo pozostałe).
 export function accountFxPct(account) {
   if (!account || account.type === 'SAVINGS' || account.type === 'BONDS') return 0;
   const raw = account.fxConversionPct;
   if (raw !== undefined && raw !== null && raw !== '') return Number(raw) || 0;
-  return account.type === 'IKE' || /xtb/i.test(account.institution || '') ? XTB_FX_FEE_PCT : 0;
+  return account.type === 'IKE' || /xtb/i.test(account.institution || '') ? fxDefaults.xtb : fxDefaults.other;
+}
+
+// Prowizja maklerska konta (opcjonalna): % wartości transakcji w PLN, nie mniej niż minimum (zł); 0 = brak
+export function accountCommission(account, grossPln) {
+  const pct = Number(account?.commissionPct) || 0;
+  const min = Number(account?.commissionMin) || 0;
+  if ((pct <= 0 && min <= 0) || !(grossPln > 0)) return 0;
+  return Math.round(Math.max((grossPln * pct) / 100, min) * 100) / 100;
 }
 
 export function fxConversionPct(account, instrument, trade) {
