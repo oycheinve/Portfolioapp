@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, CalendarCheck, CheckCircle2, GraduationCap, Lock, Minus, Pencil, Plus, Repeat, Target, Trash2, Unlock, Zap } from 'lucide-react';
+import { Archive, CalendarCheck, CheckCircle2, GraduationCap, Lock, Minus, Pencil, Plus, Repeat, Target, Trash2, Unlock } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
-import { GOAL_CATEGORIES, GOAL_SOURCES, VALUE_SOURCES, autoGoalValue, goalAccountLabel, goalDirection, goalsSummary, yearStartValue } from '../lib/goals.js';
+import { GOAL_CATEGORIES, GOAL_SOURCES, VALUE_SOURCES, autoGoalValue, goalDirection, goalsSummary, yearStartValue } from '../lib/goals.js';
 import { ACCOUNT_TYPES } from '../lib/constants.js';
 import { seriesColor } from '../lib/colors.js';
 import { formatNumber, formatPercent } from '../lib/format.js';
@@ -240,11 +240,6 @@ export default function GoalsView() {
                                 </>
                               )}
                             </div>
-                            {auto && (
-                              <Badge tone="violet" className="mt-1">
-                                <Zap size={10} /> auto: {goal.source === 'ACCOUNT_VALUE' ? `wartość: ${goalAccountLabel(state, goal.accountRef)}` : GOAL_SOURCES[goal.source]?.label.toLowerCase()}
-                              </Badge>
-                            )}
                           </div>
                           <div className="flex shrink-0 items-start gap-0.5">
                             <span className={`mr-1 text-base font-bold tabular ${done ? 'text-emerald-700 dark:text-emerald-400' : pct < 0 ? 'text-red-600 dark:text-red-400' : ''}`}>{formatPercent(pct, { digits: 0 })}</span>
