@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Archive, CalendarCheck, CheckCircle2, GraduationCap, Lock, Minus, Pencil, Plus, Repeat, Target, Trash2, Unlock, Zap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
-import { GOAL_CATEGORIES, GOAL_SOURCES, autoGoalValue, goalAccountLabel, goalDirection, goalsSummary } from '../lib/goals.js';
+import { GOAL_CATEGORIES, GOAL_SOURCES, VALUE_SOURCES, autoGoalValue, goalAccountLabel, goalDirection, goalsSummary, yearStartValue } from '../lib/goals.js';
 import { ACCOUNT_TYPES } from '../lib/constants.js';
 import { seriesColor } from '../lib/colors.js';
 import { formatNumber, formatPercent } from '../lib/format.js';
@@ -29,6 +29,15 @@ export default function GoalsView() {
       if (g.status === 'ARCHIVED' || g.startValue !== undefined) continue;
       const startValue = counters.has(g.source) ? 0 : g.source && g.source !== 'MANUAL' ? autoGoalValue(state, g) : Number(g.current) || 0;
       actions.upsert('goals', { ...g, startValue });
+    }
+  }, [state.goals]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Cele wartościowe na przyszły rok: oczekują na 1 stycznia (także utworzone wcześniej); po Nowym Roku start = stan z 1.01
+  useEffect(() => {
+    const y = new Date().getFullYear();
+    for (const g of state.goals) {
+      if (g.status === 'ARCHIVED' || !VALUE_SOURCES.has(g.source)) continue;
+      if (Number(g.year) > y && !g.startPending) actions.upsert('goals', { ...g, startPending: true });
+      else if (Number(g.year) <= y && g.startPending) actions.upsert('goals', { ...g, startPending: false, startValue: yearStartValue(state, g) });
     }
   }, [state.goals]); // eslint-disable-line react-hooks/exhaustive-deps
   const currentYear = new Date().getFullYear();
@@ -87,6 +96,7 @@ export default function GoalsView() {
     const startValue = keepStart ? prev.startValue : form.source && form.source !== 'MANUAL' ? autoGoalValue(state, { ...form, year: Number(form.year) }) : current;
     actions.upsert('goals', {
       ...form,
+      startPending: VALUE_SOURCES.has(form.source) && Number(form.year) > new Date().getFullYear() ? true : keepStart ? !!prev.startPending : false,
       name: form.name.trim(),
       year: Number(form.year),
       target,
@@ -194,7 +204,7 @@ export default function GoalsView() {
                 <p className="px-5 py-6 text-center text-sm text-stone-500">Brak celów w tej kategorii.</p>
               ) : (
                 <ul className="divide-y divide-stone-100 dark:divide-white/5">
-                  {c.rows.map(({ goal, current, target, start, pct, capped, done }) => {
+                  {c.rows.map(({ goal, current, target, start, pct, capped, done, pending }) => {
                     const archived = goal.status === 'ARCHIVED';
                     const auto = goal.source && goal.source !== 'MANUAL' && !archived;
                     return (
@@ -221,12 +231,12 @@ export default function GoalsView() {
                               {goalDirection(goal) === 'DOWN' ? (
                                 <>
                                   ↓ spadek do {fmtValue(target, goal.unit)} · teraz {fmtValue(current, goal.unit)}
-                                  {goal.startValue !== undefined && ` · start ${fmtValue(Number(goal.startValue), goal.unit)}`}
+                                  {pending ? ` · liczony od 1.01.${goal.year}` : goal.startValue !== undefined && ` · start ${fmtValue(Number(goal.startValue), goal.unit)}`}
                                 </>
                               ) : (
                                 <>
                                   {fmtValue(current, goal.unit)} z {fmtValue(target, goal.unit)}
-                                  {start > 0 && ` · start ${fmtValue(start, goal.unit)} (0%)`}
+                                  {pending ? ` · liczony od 1.01.${goal.year}` : start > 0 && ` · start ${fmtValue(start, goal.unit)} (0%)`}
                                 </>
                               )}
                             </div>

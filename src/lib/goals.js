@@ -1,6 +1,6 @@
 // Etap 6: cele roczne – kategorie, postęp % (ręczny lub automatyczny z danych portfela) i wskaźnik zbiorczy
 import { ACCOUNT_TYPES } from './constants.js';
-import { computeLimitUsage, incomeEventsWithTax, isSafeAccount, safeInterestFilter, isoDay, livePriceLookup, otherAssetsValue, resolveAccountIds, valuePortfolio } from './engine.js';
+import { computeLimitUsage, incomeEventsWithTax, isSafeAccount, safeInterestFilter, isoDay, livePriceLookup, otherAssetsValue, resolveAccountIds, snapshotValueAt, valuePortfolio } from './engine.js';
 
 export const GOAL_CATEGORIES = {
   FINANCIAL: { id: 'FINANCIAL', label: 'Finansowe', slot: 0 },
@@ -34,6 +34,22 @@ export function goalAccountIds(state, ref) {
 export function goalAccountLabel(state, ref) {
   if (String(ref || '').startsWith('type:')) return `wszystkie ${ACCOUNT_TYPES[String(ref).slice(5)]?.label || ''}`.trim();
   return state.accounts.find((a) => a.id === ref)?.name || 'konto usunięte';
+}
+
+// Cele „wartościowe” (stan na dziś) – postęp od wartości z 1 stycznia roku celu: cel na przyszły rok czeka
+// (startPending), a po Nowym Roku start = wartość z migawki z 31.12 (do 3 dni wstecz) albo bieżąca
+export const VALUE_SOURCES = new Set(['INVEST_VALUE', 'SAFE_VALUE', 'NET_WORTH', 'ACCOUNT_VALUE']);
+export function yearStartValue(state, goal) {
+  const year = Number(goal.year);
+  const ids =
+    goal.source === 'ACCOUNT_VALUE'
+      ? goalAccountIds(state, goal.accountRef)
+      : goal.source === 'NET_WORTH'
+        ? state.accounts.map((a) => a.id)
+        : resolveAccountIds(state, goal.source === 'INVEST_VALUE' ? 'INVEST' : 'SAFE');
+  const snap = ids.length ? snapshotValueAt(state, ids, `${year - 1}-12-31`, 3) : null;
+  if (!snap) return autoGoalValue(state, goal);
+  return snap.value + (goal.source === 'NET_WORTH' ? otherAssetsValue(state).includedValue : 0);
 }
 
 export function autoGoalValue(state, goal) {
@@ -121,6 +137,10 @@ export function goalProgress(state, goal) {
     return { ...measure(goal, Number(goal.result.current) || 0, target), archived: true };
   }
   const current = goal.source && goal.source !== 'MANUAL' ? autoGoalValue(state, goal) : Number(goal.current) || 0;
+  // Cel wartościowy na rok, który się jeszcze nie zaczął – 0%, liczony od 1 stycznia
+  if (goal.startPending && VALUE_SOURCES.has(goal.source) && Number(goal.year) > new Date().getFullYear()) {
+    return { ...measure({ ...goal, startValue: current }, current, target), pct: 0, capped: 0, done: false, pending: true };
+  }
   return measure(goal, current, target);
 }
 
