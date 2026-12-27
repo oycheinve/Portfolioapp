@@ -231,12 +231,12 @@ export default function GoalsView() {
                               {goalDirection(goal) === 'DOWN' ? (
                                 <>
                                   ↓ spadek do {fmtValue(target, goal.unit)} · teraz {fmtValue(current, goal.unit)}
-                                  {pending ? ` · liczony od 1.01.${goal.year}` : goal.startValue !== undefined && ` · start ${fmtValue(Number(goal.startValue), goal.unit)}`}
+                                  {!pending && goal.startValue !== undefined && ` · start ${fmtValue(Number(goal.startValue), goal.unit)}`}
                                 </>
                               ) : (
                                 <>
                                   {fmtValue(current, goal.unit)} z {fmtValue(target, goal.unit)}
-                                  {pending ? ` · liczony od 1.01.${goal.year}` : start > 0 && ` · start ${fmtValue(start, goal.unit)} (0%)`}
+                                  {!pending && start > 0 && ` · start ${fmtValue(start, goal.unit)} (0%)`}
                                 </>
                               )}
                             </div>

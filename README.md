@@ -500,7 +500,7 @@ Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamię
 ## Cele roczne – wartość wybranego konta
 
 - Nowe źródło postępu celu: **„Wartość wybranego konta”** – konkretne konto (np. IKE – XTB) albo „Wszystkie konta IKE / …” (`goal.accountRef`: id konta lub `type:IKE`). Wartość z wyceny konta (akcje, ETF, obligacje, gotówka), więc postęp i odhaczenie (✓ po osiągnięciu wartości docelowej) zmieniają się same po dopłatach i zmianach kursów. Obok dotychczasowych źródeł „Wartość portfela inwestycyjnego”, „Poduszka finansowa” i „Majątek całkowity”.
-- **Start od 1 stycznia**: cele wartościowe (portfel inwestycyjny, poduszka, majątek, wybrane konto) na przyszły rok – także utworzone wcześniej – pokazują 0% i „liczony od 1.01.RRRR” (`startPending`); po Nowym Roku start = wartość z migawki z 31.12 (do 3 dni wstecz) albo bieżąca przy pierwszym otwarciu Celów. Liczniki roczne (wpłaty, dywidendy, limity) jak dotąd liczą tylko rok celu.
+- **Start od 1 stycznia**: cele wartościowe (portfel inwestycyjny, poduszka, majątek, wybrane konto) na przyszły rok – także utworzone wcześniej – pokazują 0% (`startPending`); po Nowym Roku start = wartość z migawki z 31.12 (do 3 dni wstecz) albo bieżąca przy pierwszym otwarciu Celów. Liczniki roczne (wpłaty, dywidendy, limity) jak dotąd liczą tylko rok celu.
 
 ## Prowizje maklerskie i koszt przewalutowania
 
