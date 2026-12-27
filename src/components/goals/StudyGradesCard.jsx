@@ -26,7 +26,7 @@ export function courseStatus(c) {
   return { sum, left, missing, passed, perTest, impossible, max: num(c.maxPerTest) > 0 ? num(c.maxPerTest) * c.tests : null };
 }
 
-export default function StudyGradesCard() {
+export default function StudyGradesCard({ embedded = false }) {
   const { state, actions } = useApp();
   const courses = state.settings.studyGrades?.courses || [];
   const [form, setForm] = useState(null);
@@ -43,18 +43,14 @@ export default function StudyGradesCard() {
     setForm(null);
   };
 
+  const addBtn = (
+    <Button size="sm" icon={Plus} onClick={() => setForm({ name: '', tests: 2, threshold: '', maxPerTest: '' })}>
+      Przedmiot
+    </Button>
+  );
+  const Wrap = embedded ? EmbeddedWrap : CardWrap; // stałe komponenty – pola punktów nie tracą fokusu
   return (
-    <Card
-      title="Zaliczenia"
-      subtitle="Punkty z kolokwiów i próg zaliczenia – widoczne tylko dla Ciebie"
-      icon={GraduationCap}
-      actions={
-        <Button size="sm" icon={Plus} onClick={() => setForm({ name: '', tests: 2, threshold: '', maxPerTest: '' })}>
-          Przedmiot
-        </Button>
-      }
-      bodyClassName="p-0 sm:p-0"
-    >
+    <Wrap addBtn={addBtn}>
       {courses.length === 0 ? (
         <p className="px-4 py-5 text-center text-sm text-stone-500">Dodaj przedmiot: liczba kolokwiów i próg zaliczenia, potem dopisujesz punkty.</p>
       ) : (
@@ -135,6 +131,26 @@ export default function StudyGradesCard() {
           </div>
         )}
       </Modal>
+    </Wrap>
+  );
+}
+
+function EmbeddedWrap({ children, addBtn }) {
+  return (
+    <div className="-mx-5 -mt-2">
+      <div className="flex items-center justify-between gap-2 px-5 pb-2">
+        <span className="text-xs text-stone-500 dark:text-stone-400">Widoczne tylko dla Ciebie</span>
+        {addBtn}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function CardWrap({ children, addBtn }) {
+  return (
+    <Card title="Zaliczenia" subtitle="Punkty z kolokwiów i próg zaliczenia – widoczne tylko dla Ciebie" icon={GraduationCap} actions={addBtn} bodyClassName="p-0 sm:p-0">
+      {children}
     </Card>
   );
 }

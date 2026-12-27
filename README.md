@@ -495,7 +495,7 @@ Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamię
 
 ## Zaliczenia (tylko właściciel)
 
-- W Celach, na dole, przycisk **„Zaliczenia”** (widoczny tylko przy `isOwner`; stan rozwinięcia zapamiętany na urządzeniu) – `src/components/goals/StudyGradesCard.jsx`. Przedmiot: nazwa, liczba kolokwiów, próg zaliczenia, opcjonalnie maks. pkt z kolokwium; punkty dopisujesz w polach K1, K2, … Pokazuje sumę / próg, ile brakuje i średnią potrzebną na pozostałych kolokwiach, ✓ po zaliczeniu, ostrzeżenie, gdy próg jest nieosiągalny. Dane w `settings.studyGrades` (stan konta, synchronizowany jak reszta; bez SQL).
+- W Celach, u góry obok „Nowy cel”, przycisk 🎓 **„Zaliczenia”** (widoczny tylko przy `isOwner`) otwiera okno – `src/components/goals/StudyGradesCard.jsx`. Przedmiot: nazwa, liczba kolokwiów, próg zaliczenia, opcjonalnie maks. pkt z kolokwium; punkty dopisujesz w polach K1, K2, … Pokazuje sumę / próg, ile brakuje i średnią potrzebną na pozostałych kolokwiach, ✓ po zaliczeniu, ostrzeżenie, gdy próg jest nieosiągalny. Dane w `settings.studyGrades` (stan konta, synchronizowany jak reszta; bez SQL).
 
 ## Cele roczne – wartość wybranego konta
 
