@@ -1,4 +1,5 @@
 // Etap 6: cele roczne – kategorie, postęp % (ręczny lub automatyczny z danych portfela) i wskaźnik zbiorczy
+import { ACCOUNT_TYPES } from './constants.js';
 import { computeLimitUsage, incomeEventsWithTax, isSafeAccount, safeInterestFilter, isoDay, livePriceLookup, otherAssetsValue, resolveAccountIds, valuePortfolio } from './engine.js';
 
 export const GOAL_CATEGORIES = {
@@ -16,9 +17,24 @@ export const GOAL_SOURCES = {
   DIVIDENDS: { id: 'DIVIDENDS', label: 'Dywidendy netto w roku', unit: 'zł' },
   PASSIVE: { id: 'PASSIVE', label: 'Dochód pasywny netto w roku', unit: 'zł' },
   NET_WORTH: { id: 'NET_WORTH', label: 'Majątek całkowity (dziś)', unit: 'zł' },
+  ACCOUNT_VALUE: { id: 'ACCOUNT_VALUE', label: 'Wartość wybranego konta (dziś)', unit: 'zł' },
   IKE_LIMIT: { id: 'IKE_LIMIT', label: 'Wpłaty na IKE w roku', unit: 'zł' },
   IKZE_LIMIT: { id: 'IKZE_LIMIT', label: 'Wpłaty na IKZE w roku', unit: 'zł' },
 };
+
+// Konto celu „Wartość wybranego konta”: id konta albo „type:IKE” (wszystkie konta danego typu)
+export function goalAccountIds(state, ref) {
+  if (!ref) return [];
+  if (String(ref).startsWith('type:')) {
+    const t = String(ref).slice(5);
+    return state.accounts.filter((a) => a.type === t).map((a) => a.id);
+  }
+  return state.accounts.some((a) => a.id === ref) ? [ref] : [];
+}
+export function goalAccountLabel(state, ref) {
+  if (String(ref || '').startsWith('type:')) return `wszystkie ${ACCOUNT_TYPES[String(ref).slice(5)]?.label || ''}`.trim();
+  return state.accounts.find((a) => a.id === ref)?.name || 'konto usunięte';
+}
 
 export function autoGoalValue(state, goal) {
   const year = Number(goal.year) || new Date().getFullYear();
@@ -46,6 +62,11 @@ export function autoGoalValue(state, goal) {
       return incomeEventsWithTax(state)
         .filter((i) => (i.type === 'DIVIDEND' || isInterest(i)) && i.date.startsWith(y) && i.date <= isoDay(new Date()))
         .reduce((s, i) => s + i.net, 0);
+    }
+    case 'ACCOUNT_VALUE': {
+      const ids = goalAccountIds(state, goal.accountRef);
+      if (!ids.length) return 0;
+      return valuePortfolio(state, { asOf: isoDay(new Date()), accountIds: ids, priceLookup: livePriceLookup(state) }).totals.total;
     }
     case 'NET_WORTH': {
       const v = valuePortfolio(state, { asOf: isoDay(new Date()), accountIds: null, priceLookup: livePriceLookup(state) });

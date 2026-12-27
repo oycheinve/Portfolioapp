@@ -493,6 +493,10 @@ Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właści
 
 Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamiętywane razem z filtrem, `simple` w `wealth-app-portfolio-filters`): zamiast szerokiej tabeli 4 kolumny mieszczące się na ekranie telefonu (np. Samsung S24 FE, 412 px) – Walor (ticker + nazwa, czerwona kropka przy krótkiej pozycji KNF), Wartość [zł], Zysk (stopa zwrotu i kwota), Dziś. Sekcje zwijane jak w pełnej tabeli; dotknięcie pozycji otwiera menu: historia transakcji, dywidendy, krótkie pozycje, wykres notowań, edycja. Odznaczenie – powrót do pełnej tabeli bez zmian; widok „Karty” działa jak dotąd.
 
+## Cele roczne – wartość wybranego konta
+
+- Nowe źródło postępu celu: **„Wartość wybranego konta (dziś)”** – konkretne konto (np. IKE – XTB) albo „Wszystkie konta IKE / …” (`goal.accountRef`: id konta lub `type:IKE`). Wartość z wyceny konta (akcje, ETF, obligacje, gotówka), więc postęp i odhaczenie (✓ po osiągnięciu wartości docelowej) zmieniają się same po dopłatach i zmianach kursów. Obok dotychczasowych źródeł „Wartość portfela inwestycyjnego”, „Poduszka finansowa” i „Majątek całkowity”.
+
 ## Prowizje maklerskie i koszt przewalutowania
 
 - **Prowizja maklerska konta** (opcjonalna; edycja konta inwestycyjnego): `%` od wartości transakcji w PLN i minimum w zł (`commissionPct`, `commissionMin`). Przy **nowej** transakcji na tym koncie podpowiadana w polu „Prowizja” i doliczana, dopóki pole jest puste (wpisanie własnej kwoty / 0 ma pierwszeństwo); zapisane transakcje i import XTB bez zmian.

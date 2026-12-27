@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Archive, CalendarCheck, CheckCircle2, Lock, Minus, Pencil, Plus, Repeat, Target, Trash2, Unlock, Zap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
-import { GOAL_CATEGORIES, GOAL_SOURCES, autoGoalValue, goalDirection, goalsSummary } from '../lib/goals.js';
+import { GOAL_CATEGORIES, GOAL_SOURCES, autoGoalValue, goalAccountLabel, goalDirection, goalsSummary } from '../lib/goals.js';
+import { ACCOUNT_TYPES } from '../lib/constants.js';
 import { seriesColor } from '../lib/colors.js';
 import { formatNumber, formatPercent } from '../lib/format.js';
 import { Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, Select } from '../components/ui.jsx';
@@ -78,7 +79,7 @@ export default function GoalsView() {
     const current = Number(form.current) || 0;
     // Wartość na starcie celu (zapamiętywana przy utworzeniu albo zmianie wartości docelowej) – wyznacza kierunek „auto”
     const prev = form.id ? state.goals.find((g) => g.id === form.id) : null;
-    const keepStart = prev && prev.startValue !== undefined && Number(prev.target) === target && prev.source === form.source;
+    const keepStart = prev && prev.startValue !== undefined && Number(prev.target) === target && prev.source === form.source && (prev.accountRef || '') === (form.accountRef || '');
     const startValue = keepStart ? prev.startValue : form.source && form.source !== 'MANUAL' ? autoGoalValue(state, { ...form, year: Number(form.year) }) : current;
     actions.upsert('goals', {
       ...form,
@@ -226,7 +227,7 @@ export default function GoalsView() {
                             </div>
                             {auto && (
                               <Badge tone="violet" className="mt-1">
-                                <Zap size={10} /> auto: {GOAL_SOURCES[goal.source]?.label.toLowerCase()}
+                                <Zap size={10} /> auto: {goal.source === 'ACCOUNT_VALUE' ? `wartość: ${goalAccountLabel(state, goal.accountRef)}` : GOAL_SOURCES[goal.source]?.label.toLowerCase()}
                               </Badge>
                             )}
                           </div>
@@ -306,7 +307,8 @@ export default function GoalsView() {
                 value={form.source}
                 onChange={(e) => {
                   const src = GOAL_SOURCES[e.target.value];
-                  setForm({ ...form, source: e.target.value, unit: src?.unit || form.unit, step: src?.unit === 'zł' ? 100 : form.step });
+                  const accountRef = e.target.value === 'ACCOUNT_VALUE' ? form.accountRef || state.accounts.find((a) => a.type === 'IKE')?.id || state.accounts[0]?.id : form.accountRef;
+                  setForm({ ...form, source: e.target.value, accountRef, unit: src?.unit || form.unit, step: src?.unit === 'zł' ? 100 : form.step });
                 }}
               >
                 {Object.values(GOAL_SOURCES).map((s) => (
@@ -316,6 +318,24 @@ export default function GoalsView() {
                 ))}
               </Select>
             </Field>
+            {form.source === 'ACCOUNT_VALUE' && (
+              <Field label="Konto" className="col-span-2" hint="Wartość konta (akcje, ETF, obligacje i gotówka) – postęp i odhaczenie aktualizują się same po wpłatach i zmianach kursów">
+                <Select value={form.accountRef || ''} onChange={(e) => setForm({ ...form, accountRef: e.target.value })}>
+                  {state.accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({ACCOUNT_TYPES[a.type]?.label || a.type})
+                    </option>
+                  ))}
+                  {[...new Set(state.accounts.map((a) => a.type))]
+                    .filter((t) => state.accounts.filter((a) => a.type === t).length > 1)
+                    .map((t) => (
+                      <option key={`type:${t}`} value={`type:${t}`}>
+                        Wszystkie konta {ACCOUNT_TYPES[t]?.label || t}
+                      </option>
+                    ))}
+                </Select>
+              </Field>
+            )}
             <Field label="Wartość docelowa (Y)" hint="Postęp rośnie od stanu w chwili ustawienia celu (ten stan = 0%)">
               <Input type="number" min="0" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} />
             </Field>
