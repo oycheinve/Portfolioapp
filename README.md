@@ -493,6 +493,10 @@ Przy „Dodaj zakup” w Budżecie (statystyki wydatków włączone – właści
 
 Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamiętywane razem z filtrem, `simple` w `wealth-app-portfolio-filters`): zamiast szerokiej tabeli 4 kolumny mieszczące się na ekranie telefonu (np. Samsung S24 FE, 412 px) – Walor (ticker + nazwa, czerwona kropka przy krótkiej pozycji KNF), Wartość [zł], Zysk (stopa zwrotu i kwota), Dziś. Sekcje zwijane jak w pełnej tabeli; dotknięcie pozycji otwiera menu: historia transakcji, dywidendy, krótkie pozycje, wykres notowań, edycja. Odznaczenie – powrót do pełnej tabeli bez zmian; widok „Karty” działa jak dotąd.
 
+## Zaliczenia (tylko właściciel)
+
+- W Celach, na dole, przycisk **„Zaliczenia”** (widoczny tylko przy `isOwner`; stan rozwinięcia zapamiętany na urządzeniu) – `src/components/goals/StudyGradesCard.jsx`. Przedmiot: nazwa, liczba kolokwiów, próg zaliczenia, opcjonalnie maks. pkt z kolokwium; punkty dopisujesz w polach K1, K2, … Pokazuje sumę / próg, ile brakuje i średnią potrzebną na pozostałych kolokwiach, ✓ po zaliczeniu, ostrzeżenie, gdy próg jest nieosiągalny. Dane w `settings.studyGrades` (stan konta, synchronizowany jak reszta; bez SQL).
+
 ## Cele roczne – wartość wybranego konta
 
 - Nowe źródło postępu celu: **„Wartość wybranego konta (dziś)”** – konkretne konto (np. IKE – XTB) albo „Wszystkie konta IKE / …” (`goal.accountRef`: id konta lub `type:IKE`). Wartość z wyceny konta (akcje, ETF, obligacje, gotówka), więc postęp i odhaczenie (✓ po osiągnięciu wartości docelowej) zmieniają się same po dopłatach i zmianach kursów. Obok dotychczasowych źródeł „Wartość portfela inwestycyjnego”, „Poduszka finansowa” i „Majątek całkowity”.

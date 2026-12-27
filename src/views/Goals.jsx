@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, CalendarCheck, CheckCircle2, Lock, Minus, Pencil, Plus, Repeat, Target, Trash2, Unlock, Zap } from 'lucide-react';
+import { Archive, CalendarCheck, CheckCircle2, ChevronDown, GraduationCap, Lock, Minus, Pencil, Plus, Repeat, Target, Trash2, Unlock, Zap } from 'lucide-react';
 import { useApp } from '../state/AppContext.jsx';
 import { GOAL_CATEGORIES, GOAL_SOURCES, autoGoalValue, goalAccountLabel, goalDirection, goalsSummary } from '../lib/goals.js';
 import { ACCOUNT_TYPES } from '../lib/constants.js';
@@ -10,6 +10,8 @@ import Ring from '../components/goals/Ring.jsx';
 import MilestonesCard from '../components/goals/MilestonesCard.jsx';
 import YearReviewModal from '../components/goals/YearReviewModal.jsx';
 import { reopenYear } from '../lib/goalsRollover.js';
+import { useOwner } from '../lib/owner.js';
+import StudyGradesCard from '../components/goals/StudyGradesCard.jsx';
 
 function fmtValue(v, unit) {
   const digits = unit === 'zł' ? 0 : 2;
@@ -33,6 +35,22 @@ export default function GoalsView() {
   const [year, setYear] = useState(currentYear);
   const [form, setForm] = useState(null);
   const [toDelete, setToDelete] = useState(null);
+  const { isOwner } = useOwner();
+  const [studyOpen, setStudyOpenState] = useState(() => {
+    try {
+      return localStorage.getItem('fintrack-study-open') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setStudyOpen = (v) => {
+    setStudyOpenState(v);
+    try {
+      localStorage.setItem('fintrack-study-open', v ? '1' : '0');
+    } catch {
+      // brak localStorage
+    }
+  };
   const summary = useMemo(() => goalsSummary(state, year), [state, year]);
   const [review, setReview] = useState(null);
   // Zakładka kategorii (zapamiętana na urządzeniu): „Wszystkie” albo jedna kategoria
@@ -269,6 +287,18 @@ export default function GoalsView() {
               )}
             </Card>
           ))}
+        </div>
+      )}
+
+      {/* Zaliczenia – tylko właściciel, schowane pod przyciskiem (stan rozwinięcia zapamiętany na urządzeniu) */}
+      {isOwner && (
+        <div className="space-y-3">
+          <div className="flex justify-center">
+            <Button size="sm" variant="ghost" icon={GraduationCap} onClick={() => setStudyOpen(!studyOpen)} aria-expanded={studyOpen}>
+              Zaliczenia <ChevronDown size={14} className={`transition-transform ${studyOpen ? 'rotate-180' : ''}`} />
+            </Button>
+          </div>
+          {studyOpen && <StudyGradesCard />}
         </div>
       )}
 
