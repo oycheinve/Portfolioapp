@@ -499,7 +499,7 @@ Filtruj portfel → na dole „Uproszczona wersja (bez przewijania)” (zapamię
 
 ## Cele roczne – wartość wybranego konta
 
-- Nowe źródło postępu celu: **„Wartość wybranego konta (dziś)”** – konkretne konto (np. IKE – XTB) albo „Wszystkie konta IKE / …” (`goal.accountRef`: id konta lub `type:IKE`). Wartość z wyceny konta (akcje, ETF, obligacje, gotówka), więc postęp i odhaczenie (✓ po osiągnięciu wartości docelowej) zmieniają się same po dopłatach i zmianach kursów. Obok dotychczasowych źródeł „Wartość portfela inwestycyjnego”, „Poduszka finansowa” i „Majątek całkowity”.
+- Nowe źródło postępu celu: **„Wartość wybranego konta”** – konkretne konto (np. IKE – XTB) albo „Wszystkie konta IKE / …” (`goal.accountRef`: id konta lub `type:IKE`). Wartość z wyceny konta (akcje, ETF, obligacje, gotówka), więc postęp i odhaczenie (✓ po osiągnięciu wartości docelowej) zmieniają się same po dopłatach i zmianach kursów. Obok dotychczasowych źródeł „Wartość portfela inwestycyjnego”, „Poduszka finansowa” i „Majątek całkowity”.
 
 ## Prowizje maklerskie i koszt przewalutowania
 

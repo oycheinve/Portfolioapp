@@ -12,12 +12,12 @@ export const GOAL_CATEGORIES = {
 export const GOAL_SOURCES = {
   MANUAL: { id: 'MANUAL', label: 'Ręcznie (+ / −)' },
   DEPOSITS: { id: 'DEPOSITS', label: 'Wpłaty netto na portfel inwestycyjny w roku', unit: 'zł' },
-  INVEST_VALUE: { id: 'INVEST_VALUE', label: 'Wartość portfela inwestycyjnego (dziś)', unit: 'zł' },
-  SAFE_VALUE: { id: 'SAFE_VALUE', label: 'Poduszka finansowa (dziś)', unit: 'zł' },
+  INVEST_VALUE: { id: 'INVEST_VALUE', label: 'Wartość portfela inwestycyjnego', unit: 'zł' },
+  SAFE_VALUE: { id: 'SAFE_VALUE', label: 'Poduszka finansowa', unit: 'zł' },
   DIVIDENDS: { id: 'DIVIDENDS', label: 'Dywidendy netto w roku', unit: 'zł' },
   PASSIVE: { id: 'PASSIVE', label: 'Dochód pasywny netto w roku', unit: 'zł' },
-  NET_WORTH: { id: 'NET_WORTH', label: 'Majątek całkowity (dziś)', unit: 'zł' },
-  ACCOUNT_VALUE: { id: 'ACCOUNT_VALUE', label: 'Wartość wybranego konta (dziś)', unit: 'zł' },
+  NET_WORTH: { id: 'NET_WORTH', label: 'Majątek całkowity', unit: 'zł' },
+  ACCOUNT_VALUE: { id: 'ACCOUNT_VALUE', label: 'Wartość wybranego konta', unit: 'zł' },
   IKE_LIMIT: { id: 'IKE_LIMIT', label: 'Wpłaty na IKE w roku', unit: 'zł' },
   IKZE_LIMIT: { id: 'IKZE_LIMIT', label: 'Wpłaty na IKZE w roku', unit: 'zł' },
 };
