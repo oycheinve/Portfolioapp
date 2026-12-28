@@ -160,8 +160,20 @@ function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
     e.preventDefault();
     const name = newCat.trim().slice(0, 40);
     if (!name || trip.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) return;
-    onChange((t) => ({ ...t, categories: [...t.categories, { id: tripId('c'), name, planned: 0 }] }));
+    const id = tripId('c');
+    onChange((t) => ({ ...t, categories: [...t.categories, { id, name, planned: 0 }] }));
+    if (!trip.categories.some((c) => c.id === exp.catId)) setExp({ ...exp, catId: id });
     setNewCat('');
+  };
+  // Usuwanie dowolnej kategorii (także domyślnej); z wydatkami – po potwierdzeniu razem z nimi
+  const removeCategory = (c) => {
+    const n = trip.expenses.filter((e) => e.catId === c.id).length;
+    if (n && !window.confirm(`Usunąć kategorię „${c.name}” razem z ${n} ${n === 1 ? 'wydatkiem' : 'wydatkami'}?`)) return;
+    onChange((t) => {
+      const categories = t.categories.filter((x) => x.id !== c.id);
+      return { ...t, categories, expenses: t.expenses.filter((e) => e.catId !== c.id) };
+    });
+    if (exp.catId === c.id) setExp({ ...exp, catId: trip.categories.find((x) => x.id !== c.id)?.id || '' });
   };
   const catName = (id) => trip.categories.find((c) => c.id === id)?.name || '—';
   return (
@@ -224,7 +236,7 @@ function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
         </div>
         <div className="flex items-center justify-end gap-2">
           {exp.currency !== cur && Number(exp.amount) > 0 && <span className="text-[11px] text-stone-500 tabular dark:text-stone-400">≈ {fmt(expenseIn({ amount: Number(exp.amount), currency: exp.currency }, cur, rates) ?? 0, cur)}</span>}
-          <button type="submit" className={btnPrimary} disabled={!(Number(exp.amount) > 0)}>
+          <button type="submit" className={btnPrimary} disabled={!(Number(exp.amount) > 0) || !trip.categories.some((c) => c.id === exp.catId)}>
             <Plus size={15} /> Dodaj
           </button>
         </div>
@@ -251,18 +263,16 @@ function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
                 <td className="px-1.5 py-1.5 text-right whitespace-nowrap sm:px-2.5">{fmt(c.spent, cur)}</td>
                 <td className={`px-1.5 py-1.5 text-right whitespace-nowrap sm:px-2.5 ${c.planned ? tone(c.left) : 'text-stone-400'}`}>{c.planned ? fmt(c.left, cur) : '—'}</td>
                 <td className="pr-1 text-right">
-                  {!c.builtin && !c.spent && (
-                    <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-stone-400 hover:text-red-600" onClick={() => onChange((t) => ({ ...t, categories: t.categories.filter((x) => x.id !== c.id) }))} aria-label={`Usuń kategorię ${c.name}`}>
-                      <Trash2 size={14} />
-                    </button>
-                  )}
+                  <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-stone-400 hover:text-red-600" onClick={() => removeCategory(c)} aria-label={`Usuń kategorię ${c.name}`}>
+                    <Trash2 size={14} />
+                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
         <form onSubmit={addCategory} className="flex gap-2 border-t border-stone-100 p-2 dark:border-white/5" aria-label="Nowa kategoria wyjazdu">
-          <input className={`${inputCls} flex-1`} placeholder="Własna kategoria, np. Ubezpieczenie" value={newCat} onChange={(e) => setNewCat(e.target.value)} aria-label="Nazwa nowej kategorii" maxLength={40} />
+          <input className={`${inputCls} flex-1`} placeholder="Nowa kategoria, np. Ubezpieczenie" value={newCat} onChange={(e) => setNewCat(e.target.value)} aria-label="Nazwa nowej kategorii" maxLength={40} />
           <button type="submit" className={btnGhost} disabled={!newCat.trim()}>
             <Plus size={15} /> Dodaj
           </button>
