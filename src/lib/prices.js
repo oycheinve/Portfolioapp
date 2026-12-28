@@ -5,6 +5,8 @@ import { fetchYahooData, mapLimited, normalizeYahooSymbol, resetYahooCooldowns, 
 
 const TIMEOUT_MS = 7000;
 const FX_CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF'];
+// Waluty podróżne (Budżet wakacyjny) – z tej samej tabeli NBP, osobno w fx.extra (kafelki kursów bez zmian)
+export const TRAVEL_CURRENCIES = ['CZK', 'HUF', 'NOK', 'SEK', 'DKK', 'TRY', 'JPY', 'CAD', 'AUD', 'RON', 'ISK', 'THB'];
 
 async function fetchJson(url) {
   const controller = new AbortController();
@@ -82,10 +84,12 @@ export async function fetchNbpRates() {
   const table = json?.[0];
   if (!table?.rates) throw new Error('Brak tabeli NBP');
   const rates = { PLN: 1 };
+  const extra = {};
   for (const r of table.rates) {
     if (FX_CURRENCIES.includes(r.code)) rates[r.code] = r.mid;
+    else if (TRAVEL_CURRENCIES.includes(r.code) && r.mid > 0) extra[r.code] = r.mid;
   }
-  return { rates, source: `NBP tabela ${table.no} (${table.effectiveDate})` };
+  return { rates, extra, source: `NBP tabela ${table.no} (${table.effectiveDate})` };
 }
 
 async function fetchYahooFx(corsProxy, fresh = false) {
@@ -175,7 +179,8 @@ export async function refreshAllPrices({ instruments, previous, corsProxy, mode 
       }
     }
   }
-  fx = { ...fx, updatedAt: now };
+  // Kursy podróżne: przy braku NBP (Yahoo / ostatnie znane) zostają poprzednie
+  fx = { ...fx, extra: { ...(previous?.fx?.extra || {}), ...(fx.extra || {}) }, updatedAt: now };
 
   await mapLimited(instruments, 4, async (inst) => {
     const prev = previous?.quotes?.[inst.id];

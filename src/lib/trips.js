@@ -29,13 +29,33 @@ export function writeTrips(trips) {
   }
 }
 
-export function makeTrip({ name, budget, from = '', to = '' }) {
+// Waluty wydatków: kwota zapisywana w walucie zakupu (+ kurs z dnia wpisu jako zapas), sumy w walucie wyjazdu
+// (trip.currency, domyślnie PLN) po aktualnych kursach NBP. Stare wydatki bez waluty = PLN.
+export const TRIP_CURRENCIES = ['PLN', 'EUR', 'USD', 'GBP', 'CHF', 'CZK', 'HUF', 'NOK', 'SEK', 'DKK', 'TRY', 'JPY', 'CAD', 'AUD', 'RON', 'ISK', 'THB'];
+export const tripRates = (fx) => ({ ...(fx?.extra || {}), ...(fx?.rates || {}), PLN: 1 });
+const plnPer = (cur, rates, fallback) => {
+  if (!cur || cur === 'PLN') return 1;
+  const r = Number(rates?.[cur]);
+  if (r > 0) return r;
+  const f = Number(fallback);
+  return f > 0 ? f : null;
+};
+// Kwota wydatku w walucie wyjazdu (null – brak kursu)
+export function expenseIn(e, tripCurrency, rates) {
+  const from = plnPer(e.currency, rates, e.rate);
+  const to = plnPer(tripCurrency, rates);
+  if (from === null || to === null) return null;
+  return (money(e.amount) * from) / to;
+}
+
+export function makeTrip({ name, budget, from = '', to = '', currency = 'PLN' }) {
   return {
     id: tripId('trip'),
     name: String(name || '').trim().slice(0, 60) || 'Wyjazd',
     budget: money(budget),
     from,
     to,
+    currency,
     createdAt: new Date().toISOString(),
     categories: TRIP_CATEGORIES.map((n) => ({ id: tripId('c'), name: n, planned: 0, builtin: true })),
     expenses: [],
@@ -43,9 +63,10 @@ export function makeTrip({ name, budget, from = '', to = '' }) {
 }
 
 // Podsumowanie wyjazdu: wydane per kategoria i łącznie, zaplanowane w kategoriach, nieprzydzielone, pozostało
-export function tripTotals(trip) {
+export function tripTotals(trip, rates = { PLN: 1 }) {
   const spentBy = {};
-  for (const e of trip.expenses || []) spentBy[e.catId] = money((spentBy[e.catId] || 0) + money(e.amount));
+  const cur = trip.currency || 'PLN';
+  for (const e of trip.expenses || []) spentBy[e.catId] = money((spentBy[e.catId] || 0) + (expenseIn(e, cur, rates) ?? 0));
   const cats = (trip.categories || []).map((c) => ({ ...c, spent: spentBy[c.id] || 0, left: money(money(c.planned) - (spentBy[c.id] || 0)) }));
   const spent = money(Object.values(spentBy).reduce((s, v) => s + v, 0));
   const planned = money(cats.reduce((s, c) => s + money(c.planned), 0));

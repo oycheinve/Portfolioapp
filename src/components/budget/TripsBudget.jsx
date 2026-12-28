@@ -1,12 +1,27 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, Plane, Plus, Trash2, X } from 'lucide-react';
-import { formatDate, formatPLN, todayISO } from '../../lib/format.js';
-import { makeTrip, readTrips, tripId, tripTotals, writeTrips } from '../../lib/trips.js';
+import { formatDate, formatMoney, todayISO } from '../../lib/format.js';
+import { TRIP_CURRENCIES, expenseIn, makeTrip, readTrips, tripId, tripRates, tripTotals, writeTrips } from '../../lib/trips.js';
+import { useApp } from '../../state/AppContext.jsx';
 
 const inputCls = 'h-9 min-w-0 rounded-lg border border-stone-200 bg-white px-2.5 text-sm outline-none focus:border-blue-500 dark:border-white/10 dark:bg-neutral-800';
 const btnPrimary = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950';
 const btnGhost = 'inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5';
 const tone = (v) => (v < -0.005 ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400');
+const fmt = (v, cur) => formatMoney(v, cur || 'PLN');
+// Waluty z dostępnym kursem NBP (PLN zawsze) + użyte już w wyjeździe
+const currencyOptions = (rates, used = []) => TRIP_CURRENCIES.filter((c) => c === 'PLN' || rates[c] > 0 || used.includes(c));
+function CurrencySelect({ value, onChange, options, label, className = '' }) {
+  return (
+    <select className={`${inputCls} ${className}`} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+      {options.map((c) => (
+        <option key={c} value={c}>
+          {c}
+        </option>
+      ))}
+    </select>
+  );
+}
 const range = (t) => (t.from || t.to ? `${t.from ? formatDate(t.from) : '…'} – ${t.to ? formatDate(t.to) : '…'}` : 'bez dat');
 
 function Bar({ value }) {
@@ -20,6 +35,8 @@ function Bar({ value }) {
 
 // Budżet Wakacyjny (BETA): lista wyjazdów → szczegóły wyjazdu (kategorie z planem, wydatki)
 export default function TripsBudget() {
+  const { state } = useApp();
+  const rates = tripRates(state.prices.fx);
   const [trips, setTrips] = useState(readTrips);
   const [openId, setOpenId] = useState(null);
   const [form, setForm] = useState(null);
@@ -31,6 +48,8 @@ export default function TripsBudget() {
     return (
       <TripDetail
         trip={open}
+        rates={rates}
+        fxSource={state.prices.fx?.source}
         onBack={() => setOpenId(null)}
         onChange={(fn) => update(open.id, fn)}
         onDelete={() => {
@@ -57,8 +76,9 @@ export default function TripsBudget() {
         <form onSubmit={add} className="space-y-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3 dark:border-blue-500/25 dark:bg-blue-500/10" aria-label="Nowy wyjazd">
           <div className="text-sm font-semibold">Nowe wakacje / wyjazd</div>
           <input className={`${inputCls} w-full`} placeholder="Nazwa, np. Lizbona 2027" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} aria-label="Nazwa wyjazdu" autoFocus maxLength={60} />
-          <div className="grid grid-cols-3 gap-2">
-            <input className={inputCls} type="number" inputMode="decimal" min="0" step="100" placeholder="Budżet (zł)" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} aria-label="Budżet ogólny wyjazdu" />
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <input className={inputCls} type="number" inputMode="decimal" min="0" step="100" placeholder={`Budżet (${form.currency})`} value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} aria-label="Budżet ogólny wyjazdu" />
+            <CurrencySelect value={form.currency} onChange={(currency) => setForm({ ...form, currency })} options={currencyOptions(rates)} label="Waluta budżetu i sum" />
             <input className={inputCls} type="date" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} aria-label="Data wyjazdu" />
             <input className={inputCls} type="date" value={form.to} min={form.from || undefined} onChange={(e) => setForm({ ...form, to: e.target.value })} aria-label="Data powrotu" />
           </div>
@@ -73,7 +93,7 @@ export default function TripsBudget() {
           </div>
         </form>
       ) : (
-        <button type="button" className={`${btnPrimary} w-full`} onClick={() => setForm({ name: '', budget: '', from: '', to: '' })}>
+        <button type="button" className={`${btnPrimary} w-full`} onClick={() => setForm({ name: '', budget: '', from: '', to: '', currency: 'PLN' })}>
           <Plus size={16} /> Dodaj nowe wakacje / wyjazd
         </button>
       )}
@@ -81,7 +101,8 @@ export default function TripsBudget() {
       {!sorted.length && !form && <p className="rounded-xl bg-stone-50 px-3 py-6 text-center text-sm text-stone-500 dark:bg-white/[0.03] dark:text-stone-400">Brak wyjazdów – dodaj pierwszy, aby planować i śledzić wydatki wakacyjne.</p>}
       <ul className="space-y-2" aria-label="Lista wyjazdów">
         {sorted.map((t) => {
-          const s = tripTotals(t);
+          const s = tripTotals(t, rates);
+          const cur = t.currency || 'PLN';
           return (
             <li key={t.id}>
               <button type="button" onClick={() => setOpenId(t.id)} className="w-full rounded-xl border border-stone-200 bg-white p-3 text-left hover:bg-stone-50 dark:border-white/10 dark:bg-neutral-900 dark:hover:bg-white/[0.03]" aria-label={`Wyjazd ${t.name}`}>
@@ -95,14 +116,14 @@ export default function TripsBudget() {
                     </div>
                   </div>
                   <div className="shrink-0 text-right text-sm tabular">
-                    <div className="font-semibold">{formatPLN(s.spent)}</div>
-                    <div className="text-[11px] text-stone-500 dark:text-stone-400">z {formatPLN(s.budget)}</div>
+                    <div className="font-semibold">{fmt(s.spent, cur)}</div>
+                    <div className="text-[11px] text-stone-500 dark:text-stone-400">z {fmt(s.budget, cur)}</div>
                   </div>
                 </div>
                 <div className="mt-2">
                   <Bar value={s.progress} />
                 </div>
-                <div className={`mt-1 text-[11px] font-medium tabular ${tone(s.left)}`}>{s.left >= 0 ? `Pozostało ${formatPLN(s.left)}` : `Przekroczono o ${formatPLN(-s.left)}`}</div>
+                <div className={`mt-1 text-[11px] font-medium tabular ${tone(s.left)}`}>{s.left >= 0 ? `Pozostało ${fmt(s.left, cur)}` : `Przekroczono o ${fmt(-s.left, cur)}`}</div>
               </button>
             </li>
           );
@@ -112,15 +133,27 @@ export default function TripsBudget() {
   );
 }
 
-function TripDetail({ trip, onBack, onChange, onDelete }) {
-  const s = tripTotals(trip);
-  const [exp, setExp] = useState({ catId: trip.categories[0]?.id || '', amount: '', note: '', date: todayISO() });
+function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
+  const s = tripTotals(trip, rates);
+  const cur = trip.currency || 'PLN';
+  const used = [...new Set((trip.expenses || []).map((e) => e.currency || 'PLN'))];
+  const options = currencyOptions(rates, [...used, cur]);
+  const [exp, setExp] = useState({ catId: trip.categories[0]?.id || '', amount: '', note: '', date: todayISO(), currency: trip.lastCurrency || cur });
+  // Zmiana waluty sum: budżet i plany kategorii przeliczane po bieżącym kursie (ta sama wartość, inna waluta)
+  const setTripCurrency = (next) => {
+    const k = expenseIn({ amount: 1, currency: cur }, next, rates);
+    if (!k) return;
+    const conv = (v) => Math.round((Number(v) || 0) * k * 100) / 100;
+    onChange((t) => ({ ...t, currency: next, budget: conv(t.budget), categories: t.categories.map((c) => ({ ...c, planned: conv(c.planned) })) }));
+  };
   const [newCat, setNewCat] = useState('');
   const addExpense = (e) => {
     e.preventDefault();
     const amount = Math.round(Number(exp.amount) * 100) / 100;
     if (!(amount > 0) || !exp.catId) return;
-    onChange((t) => ({ ...t, expenses: [{ id: tripId('e'), catId: exp.catId, amount, note: String(exp.note).trim().slice(0, 80), date: exp.date || todayISO() }, ...t.expenses] }));
+    const ecur = exp.currency || 'PLN';
+    const rate = ecur === 'PLN' ? 1 : Number(rates[ecur]) || undefined; // kurs z dnia wpisu – zapas, gdy zabraknie bieżącego
+    onChange((t) => ({ ...t, lastCurrency: ecur, expenses: [{ id: tripId('e'), catId: exp.catId, amount, currency: ecur, ...(rate ? { rate } : {}), note: String(exp.note).trim().slice(0, 80), date: exp.date || todayISO() }, ...t.expenses] }));
     setExp({ ...exp, amount: '', note: '' });
   };
   const addCategory = (e) => {
@@ -145,7 +178,13 @@ function TripDetail({ trip, onBack, onChange, onDelete }) {
         <div className="flex items-center gap-1.5 text-base font-semibold">
           <Plane size={17} className="text-blue-600 dark:text-blue-400" /> {trip.name}
         </div>
-        <div className="text-[11px] text-stone-500 dark:text-stone-400">{range(trip)}</div>
+        <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
+          <span>{range(trip)}</span>
+          <label className="flex items-center gap-1">
+            Sumy w
+            <CurrencySelect value={cur} onChange={setTripCurrency} options={options} label="Waluta budżetu i sum wyjazdu" className="!h-7 !px-1.5 text-xs" />
+          </label>
+        </div>
         <div className="mt-2 grid grid-cols-3 gap-2 text-center text-sm tabular">
           <label className="min-w-0">
             <span className="block text-[11px] text-stone-500 dark:text-stone-400">Budżet</span>
@@ -153,17 +192,17 @@ function TripDetail({ trip, onBack, onChange, onDelete }) {
           </label>
           <div>
             <span className="block text-[11px] text-stone-500 dark:text-stone-400">Wydano</span>
-            <span className="block py-1.5 font-semibold">{formatPLN(s.spent)}</span>
+            <span className="block py-1.5 font-semibold">{fmt(s.spent, cur)}</span>
           </div>
           <div>
             <span className="block text-[11px] text-stone-500 dark:text-stone-400">Pozostało</span>
-            <span className={`block py-1.5 font-semibold ${tone(s.left)}`}>{formatPLN(s.left)}</span>
+            <span className={`block py-1.5 font-semibold ${tone(s.left)}`}>{fmt(s.left, cur)}</span>
           </div>
         </div>
         <div className="mt-2">
           <Bar value={s.progress} />
         </div>
-        {s.unallocated > 0.005 && <p className="mt-1 text-[11px] text-stone-500 dark:text-stone-400">Nieprzydzielone do kategorii: {formatPLN(s.unallocated)}</p>}
+        {s.unallocated > 0.005 && <p className="mt-1 text-[11px] text-stone-500 dark:text-stone-400">Nieprzydzielone do kategorii: {fmt(s.unallocated, cur)}</p>}
       </div>
 
       <form onSubmit={addExpense} className="space-y-2 rounded-xl border border-stone-200 p-3 dark:border-white/10" aria-label="Nowy wydatek wyjazdu">
@@ -176,11 +215,15 @@ function TripDetail({ trip, onBack, onChange, onDelete }) {
               </option>
             ))}
           </select>
-          <input className={inputCls} type="number" inputMode="decimal" min="0" step="0.01" placeholder="Kwota (zł)" value={exp.amount} onChange={(e) => setExp({ ...exp, amount: e.target.value })} aria-label="Kwota wydatku" />
+          <div className="flex min-w-0 gap-1">
+            <input className={`${inputCls} w-full`} type="number" inputMode="decimal" min="0" step="0.01" placeholder="Kwota" value={exp.amount} onChange={(e) => setExp({ ...exp, amount: e.target.value })} aria-label="Kwota wydatku" />
+            <CurrencySelect value={exp.currency} onChange={(currency) => setExp({ ...exp, currency })} options={options} label="Waluta wydatku" className="w-[4.5rem] shrink-0 !px-1.5" />
+          </div>
           <input className={inputCls} placeholder="Notatka" value={exp.note} onChange={(e) => setExp({ ...exp, note: e.target.value })} aria-label="Notatka wydatku" maxLength={80} />
           <input className={inputCls} type="date" value={exp.date} onChange={(e) => setExp({ ...exp, date: e.target.value })} aria-label="Data wydatku" />
         </div>
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-2">
+          {exp.currency !== cur && Number(exp.amount) > 0 && <span className="text-[11px] text-stone-500 tabular dark:text-stone-400">≈ {fmt(expenseIn({ amount: Number(exp.amount), currency: exp.currency }, cur, rates) ?? 0, cur)}</span>}
           <button type="submit" className={btnPrimary} disabled={!(Number(exp.amount) > 0)}>
             <Plus size={15} /> Dodaj
           </button>
@@ -205,8 +248,8 @@ function TripDetail({ trip, onBack, onChange, onDelete }) {
                 <td className="px-1 py-1 text-right sm:px-2.5">
                   <input className="h-8 w-16 rounded-md sm:w-24 border border-stone-200 bg-white px-2 text-right text-sm dark:border-white/10 dark:bg-neutral-800" type="number" inputMode="decimal" min="0" step="10" value={c.planned || ''} placeholder="0" onChange={(e) => onChange((t) => ({ ...t, categories: t.categories.map((x) => (x.id === c.id ? { ...x, planned: Number(e.target.value) || 0 } : x)) }))} aria-label={`Plan – ${c.name}`} />
                 </td>
-                <td className="px-1.5 py-1.5 text-right whitespace-nowrap sm:px-2.5">{formatPLN(c.spent)}</td>
-                <td className={`px-1.5 py-1.5 text-right whitespace-nowrap sm:px-2.5 ${c.planned ? tone(c.left) : 'text-stone-400'}`}>{c.planned ? formatPLN(c.left) : '—'}</td>
+                <td className="px-1.5 py-1.5 text-right whitespace-nowrap sm:px-2.5">{fmt(c.spent, cur)}</td>
+                <td className={`px-1.5 py-1.5 text-right whitespace-nowrap sm:px-2.5 ${c.planned ? tone(c.left) : 'text-stone-400'}`}>{c.planned ? fmt(c.left, cur) : '—'}</td>
                 <td className="pr-1 text-right">
                   {!c.builtin && !c.spent && (
                     <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-stone-400 hover:text-red-600" onClick={() => onChange((t) => ({ ...t, categories: t.categories.filter((x) => x.id !== c.id) }))} aria-label={`Usuń kategorię ${c.name}`}>
@@ -235,7 +278,10 @@ function TripDetail({ trip, onBack, onChange, onDelete }) {
                 <span className="font-medium">{catName(e.catId)}</span>
                 {e.note && <span className="text-stone-500 dark:text-stone-400"> · {e.note}</span>}
               </span>
-              <span className="shrink-0 font-semibold tabular">{formatPLN(e.amount)}</span>
+              <span className="shrink-0 text-right tabular">
+                <span className="block font-semibold">{fmt(e.amount, e.currency)}</span>
+                {(e.currency || 'PLN') !== cur && <span className="block text-[11px] text-stone-500 dark:text-stone-400">≈ {fmt(expenseIn(e, cur, rates) ?? 0, cur)}</span>}
+              </span>
               <button type="button" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-stone-400 hover:text-red-600" onClick={() => onChange((t) => ({ ...t, expenses: t.expenses.filter((x) => x.id !== e.id) }))} aria-label={`Usuń wydatek ${catName(e.catId)} ${e.amount}`}>
                 <Trash2 size={14} />
               </button>
@@ -244,7 +290,7 @@ function TripDetail({ trip, onBack, onChange, onDelete }) {
         </ul>
       )}
       <p className="text-center text-[11px] text-stone-400">
-        Budżet wakacyjny – zapis na Twoim koncie (urządzenie i chmura).
+        Budżet wakacyjny – zapis na Twoim koncie (urządzenie i chmura).{used.some((c) => c !== cur) || cur !== 'PLN' ? ` Przeliczenia po bieżących kursach${fxSource ? ` (${fxSource})` : ''}.` : ''}
       </p>
     </div>
   );
