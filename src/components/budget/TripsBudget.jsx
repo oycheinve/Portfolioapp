@@ -270,6 +270,18 @@ function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
               </tr>
             ))}
           </tbody>
+          {s.cats.length > 0 && (
+            // Razem: suma planów kategorii, wydanych i pozostałych (plan − wydane), jak w Budżecie miesięcznym
+            <tfoot>
+              <tr className="border-t border-stone-200 bg-stone-50 font-semibold dark:border-white/10 dark:bg-white/[0.03]">
+                <td className="px-2 py-2 sm:px-2.5">Razem</td>
+                <td className="px-1.5 py-2 text-right whitespace-nowrap sm:px-2.5">{fmt(s.planned, cur)}</td>
+                <td className="px-1.5 py-2 text-right whitespace-nowrap sm:px-2.5">{fmt(s.spent, cur)}</td>
+                <td className={`px-1.5 py-2 text-right whitespace-nowrap sm:px-2.5 ${s.planned ? tone(s.planned - s.spent) : 'text-stone-400'}`}>{s.planned ? fmt(s.planned - s.spent, cur) : '—'}</td>
+                <td />
+              </tr>
+            </tfoot>
+          )}
         </table>
         <form onSubmit={addCategory} className="flex gap-2 border-t border-stone-100 p-2 dark:border-white/5" aria-label="Nowa kategoria wyjazdu">
           <input className={`${inputCls} flex-1`} placeholder="Nowa kategoria, np. Ubezpieczenie" value={newCat} onChange={(e) => setNewCat(e.target.value)} aria-label="Nazwa nowej kategorii" maxLength={40} />
