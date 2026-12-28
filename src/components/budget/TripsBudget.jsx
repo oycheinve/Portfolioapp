@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Plane, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Plane, Plus, Trash2, X } from 'lucide-react';
 import { formatDate, formatMoney, todayISO } from '../../lib/format.js';
 import { TRIP_CURRENCIES, expenseIn, makeTrip, readTrips, tripId, tripRates, tripTotals, writeTrips } from '../../lib/trips.js';
 import { useApp } from '../../state/AppContext.jsx';
@@ -76,13 +76,12 @@ export default function TripsBudget() {
         <form onSubmit={add} className="space-y-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3 dark:border-blue-500/25 dark:bg-blue-500/10" aria-label="Nowy wyjazd">
           <div className="text-sm font-semibold">Nowe wakacje / wyjazd</div>
           <input className={`${inputCls} w-full`} placeholder="Nazwa, np. Lizbona 2027" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} aria-label="Nazwa wyjazdu" autoFocus maxLength={60} />
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <input className={inputCls} type="number" inputMode="decimal" min="0" step="100" placeholder={`Budżet (${form.currency})`} value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} aria-label="Budżet ogólny wyjazdu" />
+          <div className="grid grid-cols-3 gap-2">
             <CurrencySelect value={form.currency} onChange={(currency) => setForm({ ...form, currency })} options={currencyOptions(rates)} label="Waluta budżetu i sum" />
             <input className={inputCls} type="date" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} aria-label="Data wyjazdu" />
             <input className={inputCls} type="date" value={form.to} min={form.from || undefined} onChange={(e) => setForm({ ...form, to: e.target.value })} aria-label="Data powrotu" />
           </div>
-          <p className="text-[11px] text-stone-500 dark:text-stone-400">Kategorie dodadzą się same: Loty, Mieszkanie, e-SIM, Pamiątki, Transport, Atrakcje, Jedzenie – możesz dopisać własne.</p>
+          <p className="text-[11px] text-stone-500 dark:text-stone-400">Kategorie dodadzą się same: Loty, Mieszkanie, e-SIM, Pamiątki, Transport, Atrakcje, Jedzenie – plan wpisujesz przy kategoriach (suma = budżet wyjazdu), możesz dodawać i usuwać kategorie.</p>
           <div className="flex justify-end gap-2">
             <button type="button" className={btnGhost} onClick={() => setForm(null)}>
               <X size={15} /> Anuluj
@@ -147,6 +146,7 @@ function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
     onChange((t) => ({ ...t, currency: next, budget: conv(t.budget), categories: t.categories.map((c) => ({ ...c, planned: conv(c.planned) })) }));
   };
   const [newCat, setNewCat] = useState('');
+  const [showExp, setShowExp] = useState(false); // lista wydatków domyślnie zwinięta
   const addExpense = (e) => {
     e.preventDefault();
     const amount = Math.round(Number(exp.amount) * 100) / 100;
@@ -198,10 +198,10 @@ function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
           </label>
         </div>
         <div className="mt-2 grid grid-cols-3 gap-2 text-center text-sm tabular">
-          <label className="min-w-0">
-            <span className="block text-[11px] text-stone-500 dark:text-stone-400">Budżet</span>
-            <input className={`${inputCls} w-full text-center font-semibold`} type="number" inputMode="decimal" min="0" step="100" value={trip.budget || ''} onChange={(e) => onChange((t) => ({ ...t, budget: Number(e.target.value) || 0 }))} aria-label="Budżet wyjazdu" />
-          </label>
+          <div>
+            <span className="block text-[11px] text-stone-500 dark:text-stone-400">Plan</span>
+            <span className="block py-1.5 font-semibold">{fmt(s.budget, cur)}</span>
+          </div>
           <div>
             <span className="block text-[11px] text-stone-500 dark:text-stone-400">Wydano</span>
             <span className="block py-1.5 font-semibold">{fmt(s.spent, cur)}</span>
@@ -214,7 +214,6 @@ function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
         <div className="mt-2">
           <Bar value={s.progress} />
         </div>
-        {s.unallocated > 0.005 && <p className="mt-1 text-[11px] text-stone-500 dark:text-stone-400">Nieprzydzielone do kategorii: {fmt(s.unallocated, cur)}</p>}
       </div>
 
       <form onSubmit={addExpense} className="space-y-2 rounded-xl border border-stone-200 p-3 dark:border-white/10" aria-label="Nowy wydatek wyjazdu">
@@ -292,6 +291,12 @@ function TripDetail({ trip, rates, fxSource, onBack, onChange, onDelete }) {
       </div>
 
       {trip.expenses.length > 0 && (
+        <button type="button" className={`${btnGhost} w-full justify-between rounded-xl border border-stone-200 dark:border-white/10`} onClick={() => setShowExp(!showExp)} aria-expanded={showExp}>
+          <span>Wydatki ({trip.expenses.length})</span>
+          <ChevronDown size={16} className={`transition-transform ${showExp ? 'rotate-180' : ''}`} />
+        </button>
+      )}
+      {trip.expenses.length > 0 && showExp && (
         <ul className="divide-y divide-stone-100 rounded-xl border border-stone-200 dark:divide-white/5 dark:border-white/10" aria-label="Wydatki wyjazdu">
           {trip.expenses.map((e) => (
             <li key={e.id} className="flex items-center gap-2 px-3 py-2 text-sm">

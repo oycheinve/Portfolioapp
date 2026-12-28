@@ -70,6 +70,7 @@ export function tripTotals(trip, rates = { PLN: 1 }) {
   const cats = (trip.categories || []).map((c) => ({ ...c, spent: spentBy[c.id] || 0, left: money(money(c.planned) - (spentBy[c.id] || 0)) }));
   const spent = money(Object.values(spentBy).reduce((s, v) => s + v, 0));
   const planned = money(cats.reduce((s, c) => s + money(c.planned), 0));
-  const budget = money(trip.budget);
+  // Budżet wyjazdu = suma planów kategorii (jak w Budżecie miesięcznym); stary budżet ogólny – tylko gdy brak planów
+  const budget = planned > 0 ? planned : money(trip.budget);
   return { cats, spent, planned, budget, left: money(budget - spent), unallocated: money(budget - planned), progress: budget > 0 ? spent / budget : null };
 }
