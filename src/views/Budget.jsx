@@ -14,6 +14,7 @@ import { habitsCommentFor } from '../lib/budgetAi.js';
 import { allocateImpulse, impulseLevel } from '../lib/impulse.js';
 import { deleteExpenseEvent, markShoppingDone, openShoppingItems, recordExpense } from '../lib/ownerTracking.js';
 import { noteListMatches } from '../lib/receiptMemory.js';
+import { COACH_PAUSED } from '../lib/features.js';
 
 const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
 const monthName = (key) => {
@@ -107,7 +108,7 @@ function MonthlyBudget() {
   // Komentarz nad wykresami: właściciel – Trener (foodChartsInsight z raportu tygodnia); inni ze statystykami –
   // komentarz do nawyków z miesięcznego podsumowania budżetu (bez dodatkowych zapytań AI)
   const coachInsight = useMemo(() => {
-    if (!statsOn || !isOwner) return null;
+    if (!statsOn || !isOwner || COACH_PAUSED) return null;
     try {
       const v = JSON.parse(localStorage.getItem('fintrack-coach-insight') || 'null');
       if (v?.text && Date.now() - new Date(v.at).getTime() < 9 * 86400000) return { label: 'Trener', text: v.text };

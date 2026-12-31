@@ -24,6 +24,7 @@ import { CRON_GAP_MIN, calendarConfigured, syncCalendar } from './_lib/calendar.
 import { isOwnerUser } from './_lib/owner.js';
 import { addDay, classifyDays, parseCalendarContext, studyStatus, upcomingDeadline } from '../src/lib/calendarCoach.js';
 import { freeOnDay } from '../src/lib/freePeriods.js';
+import { COACH_PAUSED } from '../src/lib/features.js';
 
 const MAX_TOPICS = 30; // spółki z portfela (do 15) + Twoje frazy z Newsów
 const SHORTS_HOUR = 17; // rejestr KNF aktualizowany w ciągu dnia – sprawdzenie od 17:00 (do 21:59), raz dziennie
@@ -333,15 +334,18 @@ export async function runPushCron({ cfg, sb, now = new Date(), dry = false, load
   } catch (e) {
     report.push({ kind: 'calendar-sync', error: e.message });
   }
-  try {
-    report.push(...(await coachGuard({ cfg, sb, now, dry, loaders, subs: subs || [], send })));
-  } catch (e) {
-    report.push({ kind: 'coach-guard', error: e.message });
-  }
-  try {
-    report.push(...(await coachTickGuard({ cfg, sb, now, dry, loaders })));
-  } catch (e) {
-    report.push({ kind: 'coach-tick', error: e.message });
+  // Trener wstrzymany (src/lib/features.js) – bez alarmów, przypomnień i kroków AI w cronie
+  if (!COACH_PAUSED || loaders.coachForce) {
+    try {
+      report.push(...(await coachGuard({ cfg, sb, now, dry, loaders, subs: subs || [], send })));
+    } catch (e) {
+      report.push({ kind: 'coach-guard', error: e.message });
+    }
+    try {
+      report.push(...(await coachTickGuard({ cfg, sb, now, dry, loaders })));
+    } catch (e) {
+      report.push({ kind: 'coach-tick', error: e.message });
+    }
   }
   return report;
 }

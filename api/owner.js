@@ -20,6 +20,7 @@ import { sanitizeCoachPayload } from '../src/lib/coachAnalytics.js';
 import { calendarConfigured, cleanContext, icsUrls, loadCalendarRow, saveCalendarContext, syncCalendar } from './_lib/calendar.js';
 import { classifyDays, parseCalendarContext, upcomingLines } from '../src/lib/calendarCoach.js';
 import { addDaysIso } from './_lib/ical.js';
+import { COACH_PAUSED, PLANNER_PAUSED } from '../src/lib/features.js';
 
 export const config = { maxDuration: 60 }; // nauka / raport Trenera (jedno wywołanie AI)
 
@@ -113,6 +114,8 @@ export default async function handler(req, res) {
     const STATS_OPS = ['expense', 'budget-snapshot', 'export', 'import'];
     const gate = STATS_OPS.includes(op) ? await requireUser(req) : await requireOwner(req);
     if (!gate.ok) return send(res, gate.status, { error: gate.error });
+    // Moduły wstrzymane (src/lib/features.js): Trener (kroki AI) i Planer – bez działania, dane w bazie zostają
+    if ((COACH_PAUSED && ['coach-tick', 'coach-start', 'coach-report', 'coach-ask'].includes(op)) || (PLANNER_PAUSED && op === 'planner')) return send(res, 409, { error: 'Moduł tymczasowo wyłączony', paused: true });
     const db = serviceDb();
     if (!db) return send(res, 503, { error: 'Brak SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY na serwerze' });
     if (op === 'expense') {

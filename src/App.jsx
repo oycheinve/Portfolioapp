@@ -24,6 +24,7 @@ import PlannerView from './views/Planner.jsx';
 import CoachView from './views/Coach.jsx';
 import { useOwner } from './lib/owner.js';
 import UpdatePrompt from './components/UpdatePrompt.jsx';
+import { PAUSED_MODULES } from './lib/features.js';
 
 const VIEWS = {
   dashboard: Dashboard,
@@ -67,7 +68,7 @@ function readHash() {
     }
   }
   const [id, param = null] = h.split('/');
-  return NAV_ITEMS.some((n) => n.id === id) ? { id, param } : { id: 'dashboard', param: null };
+  return NAV_ITEMS.some((n) => n.id === id) && !PAUSED_MODULES.includes(id) ? { id, param } : { id: 'dashboard', param: null };
 }
 
 export default function App() {

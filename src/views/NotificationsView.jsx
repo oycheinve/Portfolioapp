@@ -26,6 +26,7 @@ import { useHeldShorts } from '../lib/shortsClient.js';
 import { shortHolder, shortPct } from '../lib/shorts.js';
 import { computeHoldings, isoDay } from '../lib/engine.js';
 import { heldDividendPositions } from '../lib/dividendAlerts.js';
+import { COACH_PAUSED } from '../lib/features.js';
 
 const EVENING_HOURS = Array.from({ length: 12 }, (_, i) => i + 12); // 12:00 – 23:00 (zapisana inna godzina też na liście)
 const MAX_TOPICS = 15;
@@ -333,7 +334,7 @@ export default function NotificationsView() {
 
       <DividendsCard prefs={prefs} save={save} ready={ready} state={state} />
 
-      <CoachInterventionsCard ready={ready} />
+      {!COACH_PAUSED && <CoachInterventionsCard ready={ready} />}
 
       <Card title="Zmiany notowań" subtitle="Duży ruch ceny spółki lub ETF-u z portfela w ciągu dnia" icon={Activity}>
         <div className="space-y-3 text-sm">

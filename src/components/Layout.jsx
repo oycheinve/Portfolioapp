@@ -12,6 +12,7 @@ import { setExpenseStatsPref, useExpenseStats } from '../lib/expenseStats.js';
 import { BUDGET_KEY } from '../lib/budget.js';
 import { purgeRetiredPrefs } from '../lib/prefsMerge.js';
 import { runningTasks, setTaskNotifier, subscribeTasks } from '../lib/bgTasks.js';
+import { COACH_PAUSED, PAUSED_MODULES } from '../lib/features.js';
 
 // mobile: true = zakładka w dolnym pasku na telefonie; pozostałe w arkuszu „Więcej”
 // hidden: true = tymczasowo ukryta we wszystkich menu (widok i adres #/… nadal działają, kod bez zmian)
@@ -45,7 +46,7 @@ export const NAV_ITEMS = [
 // Kolejność zakładek w dolnym pasku (telefon) – niezależna od kolejności w menu bocznym; za nimi „Więcej”
 const MOBILE_ORDER = ['dashboard', 'portfolio', 'shopping', 'budget', 'tasks', 'news'];
 // Pozycje widoczne w menu (bez tymczasowo ukrytych i dostępnych z górnego paska)
-const MENU_ITEMS = NAV_ITEMS.filter((n) => !n.hidden && !n.topbar);
+const MENU_ITEMS = NAV_ITEMS.filter((n) => !n.hidden && !n.topbar && !PAUSED_MODULES.includes(n.id));
 // Moduły, które można ukryć w Ustawieniach (wszystkie z menu poza Pulpitem)
 export const TOGGLEABLE_MODULES = MENU_ITEMS.filter((n) => n.id !== 'dashboard' && !n.ownerOnly);
 export const isModuleHidden = (settings, id) => id !== 'dashboard' && id !== 'settings' && settings?.modules?.[id] === false;
@@ -166,9 +167,9 @@ export function Layout({ view, onNavigate, children }) {
         .then((r) => r.body?.tasksChanged && window.dispatchEvent(new CustomEvent(TASKS_RELOAD_EVENT)))
         .catch(() => {});
     };
-    const tickTimer = setTimeout(coachTick, 15000);
+    const tickTimer = COACH_PAUSED ? null : setTimeout(coachTick, 15000);
     const calTimer = setTimeout(calendarSync, 5000);
-    const onVisible = () => document.visibilityState === 'visible' && (coachTick(), calendarSync());
+    const onVisible = () => document.visibilityState === 'visible' && (COACH_PAUSED || coachTick(), calendarSync());
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearTimeout(tickTimer);

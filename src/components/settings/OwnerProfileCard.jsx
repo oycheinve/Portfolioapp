@@ -4,6 +4,7 @@ import { loadProfile, ownerApi, saveProfile, useOwner } from '../../lib/owner.js
 import { formatDate, formatPLN } from '../../lib/format.js';
 import { Card, Field, Input } from '../ui.jsx';
 import OwnerCalendarSection from './OwnerCalendarSection.jsx';
+import { COACH_PAUSED } from '../../lib/features.js';
 
 const area = 'w-full min-w-0 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 dark:border-white/10 dark:bg-neutral-800';
 const TEXT_MAX = 6000;
@@ -79,8 +80,8 @@ export default function OwnerProfileCard() {
         <OwnerCalendarSection />
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2 text-[11px] text-stone-500 dark:border-white/5 dark:text-stone-400">
           <span>
-            {coachLabel(p)}
-            {p.observationStartedAt && p.coachPhase === 'observing' && (
+            {!COACH_PAUSED && coachLabel(p)}
+            {!COACH_PAUSED && p.observationStartedAt && p.coachPhase === 'observing' && (
               <button
                 type="button"
                 onClick={async () => {

@@ -13,7 +13,9 @@ import DailyTasksPanel from '../components/tasks/DailyTasksPanel.jsx';
 import MonthlyTasksPanel from '../components/tasks/MonthlyTasksPanel.jsx';
 import { consistencyScore, loadAllTasks, moveTasks } from '../lib/taskStats.js';
 import { CARRY, markCarry, overdueTasks } from '../lib/taskCarry.js';
-import { FreeBanner, tagFreeTask, useFree } from '../components/tasks/FreePeriods.jsx';
+import { FreeBanner, FreePeriodsCard, tagFreeTask, useFree } from '../components/tasks/FreePeriods.jsx';
+import { PLANNER_PAUSED } from '../lib/features.js';
+import { useOwner } from '../lib/owner.js';
 import { freeForWeek, mondayOfWeekId } from '../lib/freePeriods.js';
 import { TASKS_RELOAD_EVENT } from '../lib/owner.js';
 
@@ -25,6 +27,7 @@ const TABS = ['DAILY', 'WEEKLY', 'MONTHLY'];
 // Zadania: wskaźnik konsekwencji na górze i przełącznik „Dzienne” / „Tygodniowe” / „Miesięczne” (wybór zapamiętany)
 export default function TasksView() {
   const { cloud, actions } = useApp();
+  const { isOwner } = useOwner();
   const userId = cloud?.enabled ? cloud.user?.id : null;
   const [tab, setTabState] = useState(() => {
     try {
@@ -104,6 +107,8 @@ export default function TasksView() {
       {tab === 'DAILY' && <DailyTasksPanel key={`d${panelKey}`} onDataChange={onDaily} />}
       {tab === 'WEEKLY' && <WeeklyTasksPanel key={`w${panelKey}`} onDataChange={onWeekly} />}
       {tab === 'MONTHLY' && <MonthlyTasksPanel key={`m${panelKey}`} onDataChange={onMonthly} />}
+      {/* Planer wstrzymany – ustawienie „Wolne” (dotąd w Planerze) tymczasowo tutaj, tylko właściciel */}
+      {PLANNER_PAUSED && isOwner && <FreePeriodsCard />}
     </div>
   );
 }

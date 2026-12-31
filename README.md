@@ -2,6 +2,8 @@
 
 React + Vite + Tailwind CSS v4 + Recharts + Lucide Icons. Dane trzymane lokalnie (`localStorage`) z eksportem/importem całego stanu do pliku JSON.
 
+
+> **Wstrzymane moduły** (`src/lib/features.js`): **Planer Tygodnia** i **Osobisty Trener** są tymczasowo wyłączone – brak w menu, adresy `#/planner` i `#/coach` prowadzą na Pulpit, bez zapytań w tle i bez kroków Trenera w cronie (0 tokenów AI; operacje `coach-tick` / `coach-start` / `coach-report` / `coach-ask` / `planner` → 409). Kod i dane w bazie zostają; ustawienie „Wolne” tymczasowo na dole zakładki Zadania (właściciel). Synchronizacja kalendarza iCal (zadania z prefiksów) działa dalej. Ponowne włączenie: `PLANNER_PAUSED` / `COACH_PAUSED = false`.
 ## Uruchomienie
 
 ```bash
